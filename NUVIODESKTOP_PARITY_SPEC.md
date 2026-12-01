@@ -20,9 +20,9 @@ matches SHA256SUMS.txt; verify_nuviodv_windows_msi.py: ProductVersion 1.1.4101,
 0.1.41-nuviodv.1/49, SIMKL/MDBList/Trakt client IDs, Supabase, updater
 Darkaxt/NuvioDesktopDV, RPDB key, runtime pins (libmpv-2.dll, ajn-mvtools.dll).
 
-PENDING: local install (supersedes the pending 0.1.39-nuviodv.2 install). The elevation
-broker declined the msiexec upgrade with fullscreen_active (launched=false); installed is
-still 1.1.3901. Retry only on the owner's request.
+Installed 2026-12-01 on the owner's "install" via the elevation broker (msiexec exit 0,
+launched/elevated true): DisplayVersion 1.1.4101; the installed composeApp-desktop jar
+SHA-256 f96aef53...cc02 equals the verified release jar; %APPDATA%/NuvioDV profile kept.
 
 Native mpv: Darkaxt/mpv master merged mpv-player/mpv 6a98198312 (7 commits: macOS
 menu/input, CI, a whitespace fix in player/loadfile.c) as 82d052dbfd; no Windows source
