@@ -21,13 +21,13 @@ internal object NativePlayerBridge {
         "concrt140.dll",
         "WebView2Loader.dll",
     )
+    // Declared before loadFailure so the value recorded while loading is not reset by a later initializer.
+    @Volatile
+    var nativeLibraryDirectory: File? = null
+        private set
     private val preloadStarted = AtomicBoolean(false)
 
     private val log = Logger.withTag("NativePlayerBridge")
-
-    /** Directory the bridge (and its libmpv) was loaded from; declared before [loadFailure] runs the load. */
-    @Volatile
-    private var loadedDirectory: File? = null
 
     private val loadFailure: Throwable? = try {
         loadNativeLibrary()
@@ -46,7 +46,7 @@ internal object NativePlayerBridge {
      * re-extraction of an identical libmpv. Hashed once per run; callers already run off the UI thread.
      */
     fun libmpvIdentity(): String {
-        val library = loadedDirectory?.resolve("libmpv-2.dll")?.takeIf(File::isFile) ?: return "libmpv-unknown"
+        val library = nativeLibraryDirectory?.resolve("libmpv-2.dll")?.takeIf(File::isFile) ?: return "libmpv-unknown"
         cachedLibmpvIdentity?.takeIf { it.first == library }?.let { return it.second }
         val identity = runCatching {
             val digest = java.security.MessageDigest.getInstance("SHA-256")
@@ -257,14 +257,14 @@ internal object NativePlayerBridge {
         findPackagedApplicationLibrary(platformDir, libraryName)?.let { packagedLibrary ->
             loadNativeRuntimeDependencies(platform, packagedLibrary.parentFile)
             System.load(packagedLibrary.absolutePath)
-            loadedDirectory = packagedLibrary.parentFile
+            nativeLibraryDirectory = packagedLibrary.parentFile
             return
         }
         findLocalBuildLibrary(platformDir, libraryName)?.let { localLibrary ->
             copyLocalRuntimeResources(platformDir, localLibrary.parentFile)
             loadNativeRuntimeDependencies(platform, localLibrary.parentFile)
             System.load(localLibrary.absolutePath)
-            loadedDirectory = localLibrary.parentFile
+            nativeLibraryDirectory = localLibrary.parentFile
             return
         }
 
@@ -277,7 +277,7 @@ internal object NativePlayerBridge {
         val directory = DesktopCache.installVersionedResources("native-player-bridge/$platformDir", resources).toFile()
         loadNativeRuntimeDependencies(platform, directory)
         System.load(directory.resolve(libraryName).absolutePath)
-        loadedDirectory = directory
+        nativeLibraryDirectory = directory
     }
 
     private fun findPackagedApplicationLibrary(platformDir: String, libraryName: String): File? {

@@ -108,6 +108,7 @@ const audioPanelTitle = document.getElementById("audioPanelTitle");
 const audioTrackList = document.getElementById("audioTrackList");
 const subtitleTrackList = document.getElementById("subtitleTrackList");
 const subtitlePanelTitle = document.getElementById("subtitlePanelTitle");
+const subtitleSyncStatus = document.getElementById("subtitleSyncStatus");
 const subtitleLanguageRailTitle = document.getElementById("subtitleLanguageRailTitle");
 const subtitleOptionsRailTitle = document.getElementById("subtitleOptionsRailTitle");
 const subtitleStyleRail = document.getElementById("subtitleStyleRail");
@@ -1678,6 +1679,9 @@ const renderSubtitleModal = () => {
   subtitleOptionsRailTitle.textContent = state.subtitlesPanelTitle || "Subtitles";
   subtitleStyleRailTitle.textContent = state.subtitleStyleTabLabel || "Style";
   renderSubtitleSelectionRails();
+  subtitleSyncStatus.hidden = !state.subtitleSyncState;
+  subtitleSyncStatus.dataset.state = state.subtitleSyncState || "";
+  subtitleSyncStatus.textContent = state.subtitleSyncStateLabel || "";
 };
 
 const filterRows = document.querySelectorAll(".filter-row");
