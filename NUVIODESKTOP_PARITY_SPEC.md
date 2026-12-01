@@ -1,5 +1,33 @@
 # NuvioDesktop Personal Fork Parity Specification
 
+## 2026-12-01 recurring maintenance: upstream Dev ba5fa7735 (0.1.41)
+
+Merged NuvioMedia/NuvioDesktop Dev ba5fa7735 (101 commits) as 0.1.41-nuviodv.1 / build 49
+(MSI 1.1.4101) in b67243460. Six conflicts resolved: NativePlayerBridge adopts upstream
+`nativeLibraryDirectory` (fork-private `loadedDirectory` removed, libmpv version probe reads
+it); MainAppContent follows upstream's LaunchScreen refactor (launch overlay removed) while
+keeping the RPDB resume-prompt poster; RPDB and Usenet rows both kept in integrations and
+settings search; values-vi taken from upstream (fork side was line endings only); version
+file. Release contract version base updated to 0.1.41. Runtime pins unchanged.
+
+Verification: 11 contract tests pass; Gradle gate ticket e344e6c9e5a49c23048311c9ebc89267
+attempt 1 (workflow cf759c10) `:composeApp:desktopTest :composeApp:packageReleaseMsi`
+BUILD SUCCESSFUL, 2266 tests, 0 failures, 13 skipped, tree exit verified.
+
+Release: publish run 46625120506 (windows) created normal release 0.1.41-nuviodv.1 at
+b67243460. MSI SHA-256 87967b4826b1e83f1d743f7b332db4d61cec2138bb8adb21b42c943648c14ad9
+matches SHA256SUMS.txt; verify_nuviodv_windows_msi.py: ProductVersion 1.1.4101,
+0.1.41-nuviodv.1/49, SIMKL/MDBList/Trakt client IDs, Supabase, updater
+Darkaxt/NuvioDesktopDV, RPDB key, runtime pins (libmpv-2.dll, ajn-mvtools.dll).
+
+PENDING: local install (supersedes the pending 0.1.39-nuviodv.2 install). The elevation
+broker declined the msiexec upgrade with fullscreen_active (launched=false); installed is
+still 1.1.3901. Retry only on the owner's request.
+
+Native mpv: Darkaxt/mpv master merged mpv-player/mpv 6a98198312 (7 commits: macOS
+menu/input, CI, a whitespace fix in player/loadfile.c) as 82d052dbfd; no Windows source
+impact, so no native rebuild or release.
+
 ## 2026-11-28 recurring maintenance: upstream Dev 1ece6d7ae
 
 Merged NuvioMedia/NuvioDesktop Dev 1ece6d7ae (31 commits) as 0.1.39-nuviodv.2 / build 48
