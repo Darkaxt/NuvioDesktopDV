@@ -1,5 +1,34 @@
 # NuvioDesktop Personal Fork Parity Specification
 
+## 2026-12-04 recurring maintenance: upstream Dev 61ffbf9fe (0.1.42)
+
+Merged NuvioMedia/NuvioDesktop Dev 61ffbf9fe (161 commits, 0.1.42-alpha) in ade3589d0.
+Conflicts: NativePlayerController keeps upstream User-Agent retry, ClearKey `lavfOptions`
+and state-read locking plus fork AnimeJaNai/SVP plans (enhancement streams restart in
+attachSource, so a User-Agent retry gets a fresh stream; teardown detaches enhancements
+before awaitStateReads; snapshot keeps the media-info fields). `createWithStartOptions`
+(Kotlin external, NativePlayerCreateArgs and JNI) now also carries `lavfOptions`, so
+ClearKey works with AnimeJaNai/SVP. player_bridge.cpp keeps fork start options and the
+`mpvLog:` filter alongside upstream `sendPlayerLog`; on players a start-option log level
+only raises verbosity (`raiseLogs`), never below upstream's info. PlayerEngine keeps the
+enhancement status effect and onTick; SettingsNavigationTest keeps the fork desktop
+parameter; values-zh from upstream. Release contract version base updated to 0.1.42.
+
+Verification: ticket 8f800d4e attempt 1 failed in buildWindowsPlayerBridge (duplicate
+`mpv_event_log_message` left by the auto-merge; fixed). Attempt 2 compiled and packaged
+but PluginRuntimeConcurrencyStressTest hung one 30 s round on quickjs-kt 1.0.19 (the
+earlier per-runtime thread confinement did not cover it). Root cause: quickjs-kt mutated
+process-wide JNI globals without a lock on concurrent create/close (dokar3/quickjs-kt
+#273); a63ca66fd moves to 1.1.1 (#274; 1.1.0's breaking change is ModuleLoader-only,
+unused). Ticket closed; renewed ticket ceb7cd11 attempt 1: `:composeApp:desktopTest
+:composeApp:packageReleaseMsi` passed, 2334 tests, 0 failures, 15 skipped, stress test
+1.24 s, tree exit verified; contract tests 11/11. Publish run 47319658931 refused
+0.1.42-nuviodv.1 because the bump was not the final application change, so fafecfac8
+bumps to 0.1.42-nuviodv.2 / 51 (version-only; .1 never published). Publish run
+47320016549 released normal Latest 0.1.42-nuviodv.2: MSI 9bcbb6e6...c8124, SHA256SUMS
+OK, verifier: version/code 51, MSI 1.1.4202, jar 8c6f9e4a...6b59d, Supabase, RPDB,
+updater Darkaxt/NuvioDesktopDV, runtime pins. Local install awaits the user's "install".
+
 ## 2026-12-01 recurring maintenance: upstream Dev ba5fa7735 (0.1.41)
 
 Merged NuvioMedia/NuvioDesktop Dev ba5fa7735 (101 commits) as 0.1.41-nuviodv.1 / build 49
