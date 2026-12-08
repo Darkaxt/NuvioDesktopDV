@@ -1,5 +1,6 @@
 package com.nuvio.app.core.storage
 
+import co.touchlab.kermit.Logger
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.nio.file.Files
@@ -13,6 +14,7 @@ import kotlin.io.path.exists
 internal object DesktopStorage {
     const val STORAGE_ROOT_PROPERTY = "nuviodv.storage.root"
     private val json = Json { ignoreUnknownKeys = true }
+    private val log = Logger.withTag("DesktopStorage")
     private val stores = mutableMapOf<String, Store>()
 
     val rootDir: Path by lazy {
@@ -172,10 +174,13 @@ internal object DesktopStorage {
         }
 
         private fun persist() {
-            Files.createDirectories(file.parent)
-            Files.newOutputStream(file).use { output ->
-                properties.store(output, "NuvioDV desktop preferences")
-            }
+            runCatching {
+                DesktopCache.writeAtomically(file) { pending ->
+                    Files.newOutputStream(pending).use { output ->
+                        properties.store(output, "NuvioDV desktop preferences")
+                    }
+                }
+            }.onFailure { error -> log.w(error) { "could not save ${file.fileName}" } }
         }
     }
 }
