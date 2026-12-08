@@ -1,5 +1,33 @@
 # NuvioDesktop Personal Fork Parity Specification
 
+## 2026-12-08 recurring maintenance: upstream Dev a4aafd975 (0.1.42-nuviodv.3)
+
+Merged NuvioMedia/NuvioDesktop Dev a4aafd975 "Merge mobile/cmp-rewrite into Dev" (139
+commits) in e851e7499. Conflicts: composeResources strings.xml keeps fork
+Animation/AnimeJaNai/SVP strings plus upstream calendar strings; MetaDetailsRepository
+keeps `resolveMetaFromManifests` with upstream `requestTimeoutMs = FETCH_TIMEOUT_MS`;
+HomeContinueWatchingSection keeps the RPDB portrait selection and the poster-cache
+fallback unwrap together with upstream premiere badges and its thumbnail-equality check.
+No native/player_bridge.cpp changes in the merge. Version bump 872125f17 (0.1.42-nuviodv.3,
+VERSION_CODE 52) is the last application commit.
+
+Verification: contract tests 11/11. Build ticket 9f2bb70c attempt 1 failed:
+PluginRuntimeConcurrencyStressTest hung a 30 s round again on quickjs-kt 1.1.1. Review
+found per-runtime thread confinement and the plugin Semaphore intact; root cause NOT
+confirmed (candidates: native QuickJS/JNI hang, or the quickjs-kt `withLockSync` spin fixed
+upstream in unreleased PR #284; 1.1.2/1.1.3 contain no hang fix). No speculative fix:
+decb42240 makes the test dump `plugin-js-*` thread stacks on a hung round and resume search
+before each run. Attempt 2 (`:composeApp:desktopTest :composeApp:packageReleaseMsi`)
+passed: 2432 tests, 0 failures, 15 skipped, stress test 1.3 s, tree exit verified. The
+pass does not prove the hang is gone; the next occurrence will carry stacks.
+
+Release: run 48154622262 (publish, windows) created normal Latest release 0.1.42-nuviodv.3
+at 872125f17. MSI sha256 0b6344412724a5565a344aa34656eb620d87b850f78375a51148c2f030ea0c6c
+matches SHA256SUMS.txt; verify_nuviodv_windows_msi.py: ProductVersion 1.1.4203,
+0.1.42-nuviodv.3/52, SIMKL/MDBList/Trakt IDs present, Supabase configured, updater
+Darkaxt/NuvioDesktopDV, RPDB key, runtime pins libmpv-2.dll and ajn-mvtools.dll. Not
+installed locally: the user updates through the app's updater.
+
 ## 2026-12-04 recurring maintenance: upstream Dev 61ffbf9fe (0.1.42)
 
 Merged NuvioMedia/NuvioDesktop Dev 61ffbf9fe (161 commits, 0.1.42-alpha) in ade3589d0.
