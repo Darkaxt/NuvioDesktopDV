@@ -5,8 +5,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -17,34 +19,48 @@ import kotlin.test.assertEquals
  * shows up deterministically enough to qualify a fix.
  */
 class PluginRuntimeConcurrencyStressTest {
+    @BeforeTest
+    fun resumeSearch() = PluginRuntime.setSearchPaused(false)
+
     @Test
     fun `desktop runtime survives repeated concurrent scraper executions`() = runBlocking {
         repeat(ROUNDS) { round ->
-            val results = withTimeout(ROUND_TIMEOUT_MS) {
-                coroutineScope {
-                    (0 until PARALLEL).map { index ->
-                        async(Dispatchers.Default) {
-                            PluginRuntime.executePlugin(
-                                code = """
-                                    module.exports.getStreams = async function(tmdbId, mediaType) {
-                                        await Promise.resolve();
-                                        await new Promise(function(resolve) { resolve(); });
-                                        return [{
-                                            title: "Stress " + tmdbId,
-                                            url: "https://example.test/" + tmdbId + ".mp4",
-                                            provider: "Desktop Stress Test"
-                                        }];
-                                    };
-                                """.trimIndent(),
-                                tmdbId = "$round-$index",
-                                mediaType = "movie",
-                                season = null,
-                                episode = null,
-                                scraperId = "desktop-runtime-stress-$round-$index",
-                            )
-                        }
-                    }.awaitAll()
+            val results = try {
+                withTimeout(ROUND_TIMEOUT_MS) {
+                    coroutineScope {
+                        (0 until PARALLEL).map { index ->
+                            async(Dispatchers.Default) {
+                                PluginRuntime.executePlugin(
+                                    code = """
+                                        module.exports.getStreams = async function(tmdbId, mediaType) {
+                                            await Promise.resolve();
+                                            await new Promise(function(resolve) { resolve(); });
+                                            return [{
+                                                title: "Stress " + tmdbId,
+                                                url: "https://example.test/" + tmdbId + ".mp4",
+                                                provider: "Desktop Stress Test"
+                                            }];
+                                        };
+                                    """.trimIndent(),
+                                    tmdbId = "$round-$index",
+                                    mediaType = "movie",
+                                    season = null,
+                                    episode = null,
+                                    scraperId = "desktop-runtime-stress-$round-$index",
+                                )
+                            }
+                        }.awaitAll()
+                    }
                 }
+            } catch (e: TimeoutCancellationException) {
+                // Evidence for the intermittent hang: where each runtime thread is stuck
+                // (native QuickJS frame vs. a parked/spinning quickjs-kt lock).
+                val dump = Thread.getAllStackTraces()
+                    .filterKeys { it.name.startsWith("plugin-js-") }
+                    .entries.joinToString("\n\n") { (thread, stack) ->
+                        "${thread.name} ${thread.state}\n" + stack.joinToString("\n") { "    at $it" }
+                    }
+                throw AssertionError("round $round hung; plugin-js threads:\n$dump", e)
             }
             assertEquals(PARALLEL, results.size, "round $round")
             results.forEachIndexed { index, streams ->
