@@ -1,5 +1,27 @@
 # NuvioDesktop Personal Fork Parity Specification
 
+## 2026-12-08 recurring maintenance: upstream Dev 307f224da (0.1.42-nuviodv.4)
+
+Merged NuvioMedia/NuvioDesktop Dev 307f224da (#1371 JNA dispatch library loaded from the
+app cache, #1375 storage hardening: failure-tolerant preference writes, detached cursor
+lookups, pending-cache cleanup, controller Enter replayed outside the Compose frame) in
+a28a2a6dd. One conflict: DesktopStorage.persist takes upstream's atomic
+`DesktopCache.writeAtomically` write with failure logging and keeps the "NuvioDV desktop
+preferences" header and the fork `nuviodv.storage.root` property. No native/player_bridge.cpp
+changes. Version bump 94caa06c5 (0.1.42-nuviodv.4, VERSION_CODE 53) is the last application
+commit.
+
+Verification: contract tests 11/11. Build ticket bff79b0e attempt 1
+(`:composeApp:desktopTest :composeApp:packageReleaseMsi`) passed: 2432 tests, 0 failures,
+15 skipped, tree and daemon exit verified. The QuickJS stress-test hang did not recur.
+
+Release: run 48175459451 (publish, windows) created normal Latest release 0.1.42-nuviodv.4
+at 94caa06c5. MSI sha256 a51bba58d49b18d1a13ddd86aac6bd6dad78cd441845da5eac3fadb78b705905
+matches SHA256SUMS.txt; verify_nuviodv_windows_msi.py: ProductVersion 1.1.4204,
+0.1.42-nuviodv.4/53, SIMKL/MDBList/Trakt IDs present, Supabase configured, updater
+Darkaxt/NuvioDesktopDV, RPDB key, runtime pins libmpv-2.dll and ajn-mvtools.dll. Not
+installed locally: the user updates through the app's updater.
+
 ## 2026-12-08 recurring maintenance: upstream Dev a4aafd975 (0.1.42-nuviodv.3)
 
 Merged NuvioMedia/NuvioDesktop Dev a4aafd975 "Merge mobile/cmp-rewrite into Dev" (139
