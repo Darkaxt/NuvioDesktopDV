@@ -1209,6 +1209,8 @@ internal class NativePlayerController(
             nvidiaRtxHdrEnabled = pending.nvidiaRtxHdrEnabled,
             disableAudio = true,
             onError = pending.onError,
+            animeJaNaiPlan = pending.animeJaNaiPlan,
+            svpPlan = pending.svpPlan,
         )
     }
 
