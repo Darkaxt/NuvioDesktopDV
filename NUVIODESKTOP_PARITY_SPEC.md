@@ -1,5 +1,24 @@
 # NuvioDesktop Personal Fork Parity Specification
 
+## 2026-12-09 recurring maintenance: upstream Dev f0a9648ab (0.1.42-nuviodv.5)
+
+Merged NuvioMedia/NuvioDesktop Dev f0a9648ab (5 commits: focus rings fitted to card shapes
+and drawn with the theme accent gradient, animated focus scroll with an edge gap, sidebar
+padding before the focus ring) in af485798f. Clean auto-merge of 10 commonMain UI files and
+.gitignore; no conflicts, no native/player_bridge.cpp changes. Version bump d064599ea
+(0.1.42-nuviodv.5, VERSION_CODE 54) is the last application commit.
+
+Verification: contract tests 11/11. Build ticket 4743f42c attempt 1
+(`:composeApp:desktopTest :composeApp:packageReleaseMsi`) passed: 2432 tests, 0 failures,
+15 skipped, tree exit verified; ticket closed.
+
+Release: run 48195949447 (publish, windows) created normal Latest release 0.1.42-nuviodv.5
+at d064599ea. MSI sha256 7e9477eb26b5377bb7dbe6431616d2d731d15dceda47ffe4c20302ac8d9ad27c
+matches SHA256SUMS.txt; verify_nuviodv_windows_msi.py: ProductVersion 1.1.4205,
+0.1.42-nuviodv.5/54, SIMKL/MDBList/Trakt IDs present, Supabase configured, updater
+Darkaxt/NuvioDesktopDV, RPDB key, runtime pins libmpv-2.dll and ajn-mvtools.dll. Not
+installed locally: the user updates through the app's updater.
+
 ## 2026-12-08 recurring maintenance: upstream Dev 307f224da (0.1.42-nuviodv.4)
 
 Merged NuvioMedia/NuvioDesktop Dev 307f224da (#1371 JNA dispatch library loaded from the
