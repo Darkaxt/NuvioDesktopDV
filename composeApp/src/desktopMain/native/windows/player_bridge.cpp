@@ -968,6 +968,7 @@ void stopWebView2Warmup() {
 }
 
 class WindowsMpvWebPlayer : public std::enable_shared_from_this<WindowsMpvWebPlayer> {
+    bool audioErrorSeen = false;
     struct InitializationState {
         std::mutex mutex;
         std::condition_variable cv;
@@ -1365,6 +1366,10 @@ public:
     void selectAudioTrackId(int trackId) {
         std::lock_guard<std::mutex> lock(mpvMutex);
         if (!mpv) return;
+        if (trackId < 0) {
+            mpvApi().setPropertyString(mpv, "aid", "no");
+            return;
+        }
         int64_t id = trackId;
         mpvApi().setProperty(mpv, "aid", MPV_FORMAT_INT64, &id);
     }
@@ -1949,6 +1954,7 @@ private:
             setMpvOptionStringLocked("input-vo-keyboard", "no");
             setMpvOptionStringLocked("keep-open", "yes");
             setMpvOptionStringLocked("sub-ass-override", "no");
+            setMpvOptionStringLocked("stop-playback-on-init-failure", "no");
             setMpvOptionStringLocked("volume-max", "200");
             setMpvOptionStringLocked("vo", "gpu-next,gpu,");
             if (rtxVideoEnabled) {
@@ -2029,6 +2035,7 @@ private:
             }
             extraStartOptions.raiseLogs(mpv);
 
+            audioErrorSeen = false;
             std::vector<const char *> loadCommand = {"loadfile", sourceUrl.c_str()};
             std::string loadOptions;
             if (initialPositionMs > 0) {
@@ -2288,6 +2295,16 @@ private:
                     if (extraStartOptions.matches(message)) {
                         sendPlayerEvent(std::string("mpvLog:") + trimmedLogText(message->text), 0.0);
                     }
+                    if (message->log_level <= MPV_LOG_LEVEL_ERROR && message->text) {
+                        std::string prefix = message->prefix ? message->prefix : "";
+                        std::string text = message->text;
+                        std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                        if (prefix.rfind("ad", 0) == 0 || prefix.rfind("ao", 0) == 0 ||
+                            text.find("audio decoder") != std::string::npos ||
+                            text.find("audio output") != std::string::npos) {
+                            audioErrorSeen = true;
+                        }
+                    }
                     sendPlayerLog(message->prefix, message->log_level, message->text);
                 }
             }
@@ -2297,7 +2314,7 @@ private:
             if (event->event_id == MPV_EVENT_END_FILE) {
                 const auto *end = static_cast<const mpv_event_end_file *>(event->data);
                 if (end && end->reason == MPV_END_FILE_REASON_ERROR) {
-                    sendPlayerEvent("mpvEndFileError", end->error);
+                    sendPlayerEvent(audioErrorSeen ? "mpvEndFileAudioError" : "mpvEndFileError", end->error);
                 }
             }
         }

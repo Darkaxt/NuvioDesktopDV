@@ -194,6 +194,7 @@ internal class NativePlayerController(
         decoderPriority: Int,
         nvidiaRtxSuperResolutionEnabled: Boolean,
         nvidiaRtxHdrEnabled: Boolean = false,
+        disableAudio: Boolean = false,
         onError: (String?) -> Unit,
         animeJaNaiPlan: AnimeJaNaiStartPlan? = null,
         svpPlan: SvpStartPlan? = null,
@@ -219,6 +220,7 @@ internal class NativePlayerController(
                 decoderPriority = decoderPriority,
                 nvidiaRtxSuperResolutionEnabled = nvidiaRtxSuperResolutionEnabled,
                 nvidiaRtxHdrEnabled = nvidiaRtxHdrEnabled,
+                disableAudio = disableAudio,
                 onError = onError,
                 animeJaNaiPlan = animeJaNaiPlan,
                 // The two enhancements are exclusive per title (Animation decides); AnimeJaNai wins.
@@ -469,6 +471,9 @@ internal class NativePlayerController(
                             animeJaNai.attachHandle(created)
                             svp.attachHandle(created)
                             NativePlayerDebugHooks.activeControlsEvent = ::handlePlayerEvent
+                            if (pending.disableAudio) {
+                                runCatching { NativePlayerBridge.selectAudioTrack(created, -1) }
+                            }
                             true
                         } else {
                             false
@@ -1188,6 +1193,25 @@ internal class NativePlayerController(
         handle.takeIf { it != 0L }?.let { NativePlayerBridge.seekBy(it, offsetMs) }
     }
 
+    override fun playWithoutAudio() {
+        val pending = pendingSource ?: return
+        val positionMs = handle.takeIf { it != 0L }
+            ?.let { current -> runCatching { NativePlayerBridge.positionMs(current) }.getOrNull() }
+            ?: pending.initialPositionMs
+        attach(
+            sourceUrl = pending.sourceUrl,
+            sourceHeaders = pending.headerLines.toHeaderMap(),
+            lavfOptions = pending.lavfOptions,
+            playWhenReady = pending.playWhenReady,
+            initialPositionMs = positionMs.coerceAtLeast(0L),
+            decoderPriority = pending.decoderPriority,
+            nvidiaRtxSuperResolutionEnabled = pending.nvidiaRtxSuperResolutionEnabled,
+            nvidiaRtxHdrEnabled = pending.nvidiaRtxHdrEnabled,
+            disableAudio = true,
+            onError = pending.onError,
+        )
+    }
+
     override fun retry() {
         val pending = pendingSource ?: return
         attach(
@@ -1517,6 +1541,7 @@ private data class PendingSource(
     val decoderPriority: Int,
     val nvidiaRtxSuperResolutionEnabled: Boolean,
     val nvidiaRtxHdrEnabled: Boolean,
+    val disableAudio: Boolean = false,
     val onError: (String?) -> Unit,
     val animeJaNaiPlan: AnimeJaNaiStartPlan? = null,
     val svpPlan: SvpStartPlan? = null,
