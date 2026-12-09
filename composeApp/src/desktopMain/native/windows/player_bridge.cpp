@@ -62,6 +62,9 @@ typedef struct mpv_event_log_message {
     int log_level;
 } mpv_event_log_message;
 
+// mpv/client.h mpv_log_level value used by the audio-error detection.
+constexpr int MPV_LOG_LEVEL_ERROR = 20;
+
 typedef enum mpv_end_file_reason {
     MPV_END_FILE_REASON_ERROR = 4,
 } mpv_end_file_reason;
