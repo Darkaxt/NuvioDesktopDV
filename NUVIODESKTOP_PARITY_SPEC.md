@@ -1,5 +1,30 @@
 # NuvioDesktop Personal Fork Parity Specification
 
+## 2026-12-09 recurring maintenance: upstream Dev 3bc13a527 (0.1.42-nuviodv.6)
+
+Merged NuvioMedia/NuvioDesktop Dev 3bc13a527 (6 commits: #1388 video-only playback offer on
+audio DRM failure and libmpv keeping video when audio fails to initialize; #1243 Linux HiDPI
+player controls at logical resolution) in 71f57ffa7. Conflicts in NativePlayerController.kt
+(kept fork AnimeJaNai/SVP handle attachment and debug hooks plus upstream disableAudio) and
+windows/player_bridge.cpp (kept fork mpvLog forwarding plus upstream audio-error detection).
+ccb9fd1d6 makes playWithoutAudio carry the AnimeJaNai/SVP plans. The silent auto-merge did not
+compile: upstream used MPV_LOG_LEVEL_ERROR, absent from the fork's minimal mpv header, fixed in
+3380b4656. Note: upstream sends mpvEndFileAudioError but no Kotlin consumer maps it to the
+"[audio-drm] " prefix yet (same as upstream). Version bump b77f0b1b6 (0.1.42-nuviodv.6,
+VERSION_CODE 55) is the last application commit.
+
+Verification: contract tests 6/6 + 1 (2 subtests). Build ticket c6a465e6 attempt 1 failed
+(C2065 in buildWindowsPlayerBridge); corrected attempt 2 (`:composeApp:desktopTest
+:composeApp:packageReleaseMsi`) passed: 2432 tests, 0 failures, 15 skipped, tree exit
+verified; ticket closed.
+
+Release: run 48341664115 (publish, windows; macOS/Linux skipped) created normal release
+0.1.42-nuviodv.6 at b77f0b1b6. MSI sha256 d738e75b0434dd4789c3fd37885e611d86c4a02447146100b6bab155147f5030
+matches SHA256SUMS.txt; verify_nuviodv_windows_msi.py: ProductVersion 1.1.4206,
+0.1.42-nuviodv.6/55, SIMKL/MDBList/Trakt IDs present, Supabase configured, updater
+Darkaxt/NuvioDesktopDV, RPDB key, runtime pins libmpv-2.dll and ajn-mvtools.dll. Not
+installed locally: the user updates through the app's updater.
+
 ## 2026-12-09 recurring maintenance: upstream Dev f0a9648ab (0.1.42-nuviodv.5)
 
 Merged NuvioMedia/NuvioDesktop Dev f0a9648ab (5 commits: focus rings fitted to card shapes
