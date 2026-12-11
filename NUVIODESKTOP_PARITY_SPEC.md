@@ -1,5 +1,27 @@
 # NuvioDesktop Personal Fork Parity Specification
 
+## 2026-12-11 recurring maintenance: upstream Dev b3df86a3c (0.1.42-nuviodv.7)
+
+Merged NuvioMedia/NuvioDesktop Dev b3df86a3c (3 commits, PR #1417: SDL2 pad input ignored
+while another app is in front, Linux X11 foreground probe with cached window XIDs, a 100 ms
+focus-probe throttle and PointerRoot handling) in 3659a1265. Clean auto-merge of
+DesktopControllerInput.kt and ControllerForegroundGateTest.kt: the changes only touch the
+SDL2 (Linux/macOS) loop and add ForegroundGate.onBackground/onForeground; the fork's Windows
+XInput foreground gate, dual-pad input and spatial navigation are unchanged. No
+player_bridge.cpp changes. Version bump c2a0c4f09 (0.1.42-nuviodv.7, VERSION_CODE 56) is the
+last application commit.
+
+Verification: contract tests 11/11. Build ticket 2b236059 attempt 1
+(`:composeApp:desktopTest :composeApp:packageReleaseMsi`) passed: 2440 tests in 344 suites,
+0 failures, 15 skipped (ControllerForegroundGateTest 15/15), tree exit verified; ticket closed.
+
+Release: run 48846855173 (publish, windows; macOS/Linux skipped) created normal release
+0.1.42-nuviodv.7 at c2a0c4f09. MSI sha256 3f688fb8daf1482c81d7d493885d85197f09e0ce715f6162f165591dc9ac2a3f
+matches SHA256SUMS.txt; verify_nuviodv_windows_msi.py: ProductVersion 1.1.4207,
+0.1.42-nuviodv.7/56, SIMKL/MDBList/Trakt IDs present, Supabase configured, updater
+Darkaxt/NuvioDesktopDV, RPDB key, runtime pins libmpv-2.dll and ajn-mvtools.dll. Not
+installed locally: the user updates through the app's updater.
+
 ## 2026-12-09 recurring maintenance: upstream Dev 3bc13a527 (0.1.42-nuviodv.6)
 
 Merged NuvioMedia/NuvioDesktop Dev 3bc13a527 (6 commits: #1388 video-only playback offer on
