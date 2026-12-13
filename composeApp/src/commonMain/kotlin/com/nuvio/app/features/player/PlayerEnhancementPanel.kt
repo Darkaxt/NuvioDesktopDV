@@ -8,6 +8,7 @@ import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.playback.animejanai.ActivePlaybackEnhancement
 import com.nuvio.app.features.playback.animejanai.EnhancementStatus
 import com.nuvio.app.features.playback.classification.AnimationToggleSurface
+import com.nuvio.app.features.playback.classification.animationEnhancementsEnabled
 import com.nuvio.app.features.playback.classification.platformAnimationToggleRepository
 import com.nuvio.app.features.playback.classification.rememberAnimationToggle
 import com.nuvio.app.features.playback.classification.toTitleFacts
@@ -32,7 +33,8 @@ import org.jetbrains.compose.resources.stringResource
 
 /** True where the per-title Animation toggle and enhancement status exist (Windows desktop). */
 internal val enhancementPanelSupported: Boolean
-    get() = platformAnimationToggleRepository() != null
+    get() = platformAnimationToggleRepository() != null &&
+        PlayerSettingsRepository.uiState.value.animationEnhancementsEnabled
 
 /** The enhancement panel's model plus the action that flips the title's Animation choice. */
 internal class PlayerEnhancementControls(

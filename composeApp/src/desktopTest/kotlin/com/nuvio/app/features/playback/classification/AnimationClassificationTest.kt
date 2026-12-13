@@ -2,6 +2,9 @@ package com.nuvio.app.features.playback.classification
 
 import com.nuvio.app.features.details.MetaCompany
 import com.nuvio.app.features.details.MetaDetails
+import com.nuvio.app.features.player.AnimeJaNaiMode
+import com.nuvio.app.features.player.PlayerSettingsUiState
+import com.nuvio.app.features.player.SvpMode
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.test.runTest
@@ -26,6 +29,13 @@ class AnimationClassificationTest {
     @AfterTest
     fun cleanup() {
         tempDir.toFile().deleteRecursively()
+    }
+
+    @Test
+    fun `animation toggle is hidden while AnimeJaNai and SVP are both off`() {
+        assertFalse(PlayerSettingsUiState().animationEnhancementsEnabled)
+        assertTrue(PlayerSettingsUiState(animeJaNaiMode = AnimeJaNaiMode.Automatic).animationEnhancementsEnabled)
+        assertTrue(PlayerSettingsUiState(svpMode = SvpMode.Automatic).animationEnhancementsEnabled)
     }
 
     private fun classify(facts: TitleFacts?) = ContentClassifier.evaluate(facts, rules)
