@@ -1149,6 +1149,15 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().matching { it.name == "deskt
     val testStorageRoot = layout.buildDirectory.dir("desktop-test-storage").get().asFile
     systemProperty("nuviodv.storage.root", testStorageRoot.absolutePath)
     doFirst { testStorageRoot.deleteRecursively() }
+    doFirst {
+        val profile = Files.createTempDirectory(temporaryDir.toPath(), "profile-").toFile()
+        systemProperty("user.home", profile.absolutePath)
+        environment("HOME", profile.absolutePath)
+        environment("XDG_CONFIG_HOME", profile.resolve("config").absolutePath)
+        environment("XDG_CACHE_HOME", profile.resolve("cache").absolutePath)
+        environment("APPDATA", profile.resolve("Roaming").absolutePath)
+        environment("LOCALAPPDATA", profile.resolve("Local").absolutePath)
+    }
 }
 
 kotlin {
@@ -1514,7 +1523,7 @@ compose.desktop {
                 }
             }
             windows {
-                iconFile.set(project.file("src/desktopMain/resources/icons/nuvio-app-icon-transparent.ico"))
+                iconFile.set(project.file("src/desktopMain/resources/icons/app-icon-original-transparent.ico"))
                 upgradeUuid = windowsMsiUpgradeUuid
                 shortcut = true
                 menu = true
