@@ -19,6 +19,8 @@ import kotlinx.coroutines.yield
 
 private const val PrefetchBudgetNanos = 4_000_000L
 private const val MaxDeferredFrames = 24
+private const val StarvedRequestSteps = 8
+private const val StarvedRequestBudgetNanos = 1_000_000_000L
 private val HomeCacheWindow = LazyLayoutCacheWindow(ahead = 360.dp, behind = 100.dp, isNonScrollCachingEnabled = true)
 
 @OptIn(InternalComposeUiApi::class)
@@ -66,7 +68,18 @@ private class RowPrefetchScheduler(private val scope: CoroutineScope) : Platform
                     if (with(request) { this@RowPrefetchScheduler.execute() }) {
                         deferrals = if (request === deferred) deferrals + 1 else 1
                         deferred = request
-                        if (deferrals < MaxDeferredFrames) pending.addFirst(request)
+                        if (deferrals < MaxDeferredFrames) {
+                            pending.addFirst(request)
+                        } else {
+                            // NuvioDV: composition estimates can stay above the per-frame budget
+                            // (slow machines, heavy rows), which used to drop the request forever.
+                            // Finish a starved request once without a budget instead.
+                            deadline = System.nanoTime() + StarvedRequestBudgetNanos
+                            var steps = 0
+                            while (steps++ < StarvedRequestSteps && with(request) { this@RowPrefetchScheduler.execute() }) Unit
+                            deferred = null
+                            deferrals = 0
+                        }
                         break
                     }
                 }
