@@ -1,5 +1,38 @@
 # NuvioDesktop Personal Fork Parity Specification
 
+## 2026-12-13 fix: zero-touch AnimeJaNai with priority over RTX Video (0.1.42-nuviodv.12)
+
+Owner complaints: RTX VSR made the panel skip AnimeJaNai and SVP, and AnimeJaNai needed
+two switches, a runtime download, a manual "prepare" and replaying the video. d3670d15e:
+AnimeJaNai/SVP no longer skip for RTX VSR/HDR; when either plans a stream, PlayerEngine
+starts it with RTX VSR and RTX HDR off. Turning Automatic AnimeJaNai on installs the
+runtime when missing and a finished install turns Automatic on.
+AnimeJaNaiPreparationController.startAutomaticPreparation (Main, Windows) builds engines
+in advance in the background, one at a time and never during playback, for 1920x1080
+and 1280x720 at 24 and 30 fps (EngineKey rounds 23.976/29.97) from bundled H.264 samples
+(`playback/animejanai-samples`, 287 KB total, extracted next to the runtime). Any other
+shape a stream needed is built automatically 3 s after the player closes. Preparation
+only builds the preferred profile's engine (no benchmark). The live frame-drop monitor
+stays the safety net: it records the breach, drops to a prepared cheaper profile or turns
+off for the stream and queues the cheaper profile. The prepare/cancel button is gone; the
+settings row and player panel show the build progress. Playback classifies the title from
+the player's metadata (waits up to 3 s for it), and rule set v3 adds localized/anime genre
+aliases (Animación, Animação, Animazione, Anime, アニメーション, 16 and others). Version
+bump c0489b79e (0.1.42-nuviodv.12, VERSION_CODE 61) is the last application commit.
+
+Verification: build ticket 4366f39eb234b297472fc9a58d807c3b attempt 2
+(`:composeApp:desktopTest --tests com.nuvio.app.features.playback.*`) passed 57/57 in 8
+suites (attempt 1 failed on a missing test import, corrected). The full desktopTest suite
+was not rerun locally; CI built the MSI.
+
+Release: run 49137464992 (publish, windows) created normal release 0.1.42-nuviodv.12 at
+c0489b79e. MSI sha256 3afe2541d359aec618346424ae3808a3763daaf53f473ae1954a571fed6aa301
+matches SHA256SUMS.txt and the GitHub digest; verify_nuviodv_windows_msi.py: ProductVersion
+1.1.4212, 0.1.42-nuviodv.12/61, SIMKL/MDBList/Trakt IDs present, Supabase configured,
+updater Darkaxt/NuvioDesktopDV, RPDB key, runtime pins libmpv-2.dll and ajn-mvtools.dll;
+the jar contains the four sample clips and rule set v3. Not installed locally; engine
+building on the owner's GPU is not yet observed live.
+
 ## 2026-12-13 fix: hide the Animation toggle while AnimeJaNai and SVP are off (0.1.42-nuviodv.11)
 
 The per-title Animation toggle only steers AnimeJaNai (animation) and SVP (live action), yet it
