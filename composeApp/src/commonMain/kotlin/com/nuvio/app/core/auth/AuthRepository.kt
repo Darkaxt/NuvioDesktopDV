@@ -38,6 +38,19 @@ object AuthRepository {
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
 
+    // NuvioDV: a signed-out app that entered with cached profiles has no way to reach the
+    // sign-in screen except Sign Out, which wipes all local data. This opens it instead.
+    private val _signInRequested = MutableStateFlow(false)
+    val signInRequested: StateFlow<Boolean> = _signInRequested.asStateFlow()
+
+    fun requestSignIn() {
+        if (_state.value !is AuthState.Authenticated) _signInRequested.value = true
+    }
+
+    fun consumeSignInRequest() {
+        _signInRequested.value = false
+    }
+
     private var initialized = false
     private var sessionStatusJob: Job? = null
     private var validatedRemoteUserId: String? = null

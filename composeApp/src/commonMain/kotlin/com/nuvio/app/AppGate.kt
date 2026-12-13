@@ -459,6 +459,22 @@ internal fun AppGate(
         }
     }
 
+    val signInRequested by AuthRepository.signInRequested.collectAsStateWithLifecycle()
+    LaunchedEffect(signInRequested, authState) {
+        if (!signInRequested) return@LaunchedEffect
+        when (authState) {
+            is AuthState.Authenticated -> AuthRepository.consumeSignInRequest()
+            is AuthState.Unauthenticated -> {
+                cachedProfileEntry?.cancel()
+                ProfileRepository.clearInMemory()
+                profileSelectionLoading = false
+                gateScreen = AppGateScreen.Auth.name
+                AuthRepository.consumeSignInRequest()
+            }
+            is AuthState.Loading -> Unit
+        }
+    }
+
     LaunchedEffect((authState as? AuthState.Authenticated)?.userId) {
         val authenticatedState = authState as? AuthState.Authenticated ?: return@LaunchedEffect
         ProfileRepository.ensureLoaded(authenticatedState.userId)
