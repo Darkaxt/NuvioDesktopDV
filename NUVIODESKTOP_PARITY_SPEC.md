@@ -1,5 +1,38 @@
 # NuvioDesktop Personal Fork Parity Specification
 
+## 2026-12-13 recurring maintenance: upstream Dev bef1e9ee8 (0.1.42-nuviodv.9)
+
+Merged NuvioMedia/NuvioDesktop Dev bef1e9ee8 (20 commits, 60 files: Windows shortcut/icon
+refresh and packaged icon sizes, Settings toggle to turn off gamepad input (#1280), controller
+Back routing and hover-preview dismissal, search focus/Tab, editor shortcuts, hover action
+labels, player pinch/sideways-scroll ignore and focused-button keys, primary-display maximize
+bounds, shelf arrows and episode scrollbar, Linux fullscreen, hidden external-player page,
+desktopTest profile isolation) in 1ce61a90b. Conflicts: build.gradle.kts desktopTest keeps
+the fork's `nuviodv.storage.root` isolation and adds upstream's temporary user profile;
+DetailActionButtons imports (fork classification plus upstream isDesktop/delay);
+PlaybackSettingsModel keeps the fork's testable `desktop` parameter with upstream's Player-page
+gate; DesktopMaximizedBounds takes upstream's null on the primary screen (native maximize) and
+keeps the fork's resize-margin outer bounds on secondary screens (both tests kept);
+WindowsAppShortcutIconUpdater uses upstream's icon resource layout under %LOCALAPPDATA%/NuvioDV,
+also for the legacy cached-icon refresh. The gamepad toggle (`controllerInputEnabled`,
+DesktopStorage `nuvio_controller_input`) is checked by ForegroundGate.pauseIfDisabled at the
+top of the Windows XInput loop (the fork's controller path lives in the same
+DesktopControllerInput) and the SDL loop: it releases held buttons, stops analog scroll and
+deactivates the controller; re-enabling passes through the gate's suppress-held foreground
+transition. No player_bridge.cpp changes; libmpv/ajn-mvtools pins unchanged. Version bump
+dce015ea3 (0.1.42-nuviodv.9, VERSION_CODE 58) is the last application commit.
+
+Verification: contract tests 11/11. Build ticket 94629601 attempt 1
+(`:composeApp:desktopTest :composeApp:packageReleaseMsi`) passed: 2528 tests in 362 suites,
+0 failures, 15 skipped (ControllerForegroundGateTest 16/16), tree exit verified; ticket closed.
+
+Release: run 49105071476 (publish, windows; macOS/Linux skipped) created normal release
+0.1.42-nuviodv.9 at dce015ea3. MSI sha256 a5f4a5dcad9ff7933a01aa0ae40dc7bf8dc4a024762e161159bf1557493b943a
+matches SHA256SUMS.txt and the GitHub digest; verify_nuviodv_windows_msi.py: ProductVersion
+1.1.4209, 0.1.42-nuviodv.9/58, SIMKL/MDBList/Trakt IDs present, Supabase configured, updater
+Darkaxt/NuvioDesktopDV, RPDB key, runtime pins libmpv-2.dll and ajn-mvtools.dll. Not
+installed locally: the user updates through the app's updater.
+
 ## 2026-12-13 recurring maintenance: upstream Dev eea937394 (0.1.42-nuviodv.8)
 
 Merged NuvioMedia/NuvioDesktop Dev eea937394 (132 commits, 276 files: Windows player
