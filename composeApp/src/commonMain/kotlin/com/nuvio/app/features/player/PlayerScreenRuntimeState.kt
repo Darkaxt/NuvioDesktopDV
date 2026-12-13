@@ -37,6 +37,7 @@ internal data class PlayerSurfaceSource(
     val externalSubtitles: List<com.nuvio.app.features.streams.StreamSubtitle>,
     val streamType: String?,
     val initialPositionMs: Long?,
+    val initialProgressFraction: Float?,
     val initialPositionRequestKey: String?,
 )
 
@@ -308,6 +309,9 @@ internal class PlayerScreenRuntime(
     /** Automatic Usenet fallback of the release playing now, from the stream screen or a source switch. */
     var usenetFallbackSession: UsenetFallbackSession? = null
     var usenetFallbackJob: Job? = null
+    val sourceReplacementInProgress: Boolean
+        get() = credentialRefreshJob?.isActive == true || sourceFallbackJob?.isActive == true ||
+            usenetFallbackJob?.isActive == true
 
     var showAudioModal by mutableStateOf(false)
     var showSubtitleModal by mutableStateOf(false)

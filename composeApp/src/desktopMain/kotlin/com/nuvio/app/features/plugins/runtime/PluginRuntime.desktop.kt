@@ -8,7 +8,7 @@ import kotlinx.coroutines.withContext
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
-internal val pluginDispatcher: CoroutineDispatcher = Dispatchers.Default
+internal val pluginDispatcher: CoroutineDispatcher = Dispatchers.Default.limitedParallelism(1)
 
 internal fun QuickJs.configurePluginRuntime() = Unit
 

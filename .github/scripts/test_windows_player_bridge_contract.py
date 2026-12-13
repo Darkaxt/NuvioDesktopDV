@@ -11,7 +11,7 @@ NATIVE = ROOT / 'composeApp/src/desktopMain/native/windows/player_bridge.cpp'
 class WindowsPlayerBridgeContract(unittest.TestCase):
     def test_both_entry_points_match_the_kotlin_jni_signature(self):
         types = {'Long': 'jlong', 'String': 'jstring', 'Array<String>': 'jobjectArray',
-                 'Boolean': 'jboolean', 'Int': 'jint', 'NativePlayerEventSink': 'jobject'}
+                 'Boolean': 'jboolean', 'Int': 'jint', 'Float': 'jfloat', 'NativePlayerEventSink': 'jobject'}
         kotlin = KOTLIN.read_text(encoding='utf-8')
         native = NATIVE.read_text(encoding='utf-8')
         for method in ('create', 'createWithStartOptions'):
