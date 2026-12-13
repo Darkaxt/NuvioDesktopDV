@@ -1,5 +1,32 @@
 # NuvioDesktop Personal Fork Parity Specification
 
+## 2026-12-13 sync: upstream/Dev 3767ba87e (0.1.42-nuviodv.13)
+
+Merge a57ba451f brings 7 upstream commits with no conflicts: home keyboard scroll animation,
+nearby catalog row prefetch, desktop cinematic details background, desktop background modes
+with full-bleed hero, catalog title hover removal, and JDK 25 for desktop builds and tests.
+JDK 25: adopted. Upstream sets a Gradle toolchain launcher for desktop compile, run, test and
+jpackage. desktop-release.yml already installs Temurin 25, and the local gate resolves the
+provisioned JBR 25 toolchain, so the workflow needed no change. Fork features are unchanged
+(identity/RPDB, playback details, AnimeJaNai/SVP + ledger, runtime pins, SIMKL/MDBList,
+updater, LFS-free runtime fetch); player_bridge.cpp was not touched by upstream.
+
+Fix 245c50114: upstream's desktop row prefetch scheduler dropped a request after 24 deferred
+frames when Compose's composition estimate stayed above its 4 ms budget (warm estimates from
+heavier rows, slower machines). HomePrefetchTest failed this way in the full suite but passed
+alone. A starved request now finishes once with a generous budget. Version bump a32666d70
+(0.1.42-nuviodv.13, VERSION_CODE 62) is the last application commit.
+
+Verification: contract tests 11/11. Build ticket 117ec547e37893b5ad52768c52ba5351 attempt 1
+(`:composeApp:desktopTest :composeApp:packageReleaseMsi`) passed: 2543 tests in 368 suites,
+0 failures, 15 skipped, tree exit verified; ticket closed.
+
+Release: run 49153820722 (publish, windows) created normal release 0.1.42-nuviodv.13 at
+a32666d70. MSI sha256 7ff4b7eeb04bbdcd7462269681ebe8173a64d200d562bd3731e80b046c71d0c6 matches
+SHA256SUMS.txt and the GitHub digest; verify_nuviodv_windows_msi.py: ProductVersion 1.1.4213,
+0.1.42-nuviodv.13/62, SIMKL/MDBList/Trakt IDs present, Supabase configured, updater
+Darkaxt/NuvioDesktopDV, RPDB key, runtime pins libmpv-2.dll and ajn-mvtools.dll. Not installed locally.
+
 ## 2026-12-13 fix: zero-touch AnimeJaNai with priority over RTX Video (0.1.42-nuviodv.12)
 
 Owner complaints: RTX VSR made the panel skip AnimeJaNai and SVP, and AnimeJaNai needed
