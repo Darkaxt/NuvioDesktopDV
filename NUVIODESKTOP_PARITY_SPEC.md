@@ -1,5 +1,35 @@
 # NuvioDesktop Personal Fork Parity Specification
 
+## 2026-12-13 recurring maintenance: upstream Dev eea937394 (0.1.42-nuviodv.8)
+
+Merged NuvioMedia/NuvioDesktop Dev eea937394 (132 commits, 276 files: Windows player
+handle registry so callbacks for released players are ignored, shutdown thread owning the
+worker it joins, no mpv retry of finished HLS streams (`reconnect_streamed` dropped),
+resume by progress fraction, separate audio URL via EDL, animated splash, torrent
+downloads, QuickJS plugin callbacks, download pause interruption, translations) in
+ee9f93f46. Conflicts: DetailActionButtons imports (fork Animation/Check plus upstream
+Bookmark); PlayerEngine.desktop keeps the AnimeJaNai/SVP status effect with upstream's
+`sourceAudioUrl` key; NativePlayerController takes upstream `mpvPlaybackSource` and still
+sets the AnimeJaNai preparation source, and passes `initialProgressFraction` on both the
+plain and the start-options create paths. player_bridge.cpp auto-merged WRONG silently:
+the fraction reached the fork's shared `createNativePlayer` but neither JNI entry point, so
+it would not have compiled; both `create` and `createWithStartOptions` now take
+`jfloat initialProgressFraction`, as do the Kotlin external and NativePlayerCreateArgs.
+The JNI contract test maps Float to jfloat. Upstream's handle registry covers the fork
+start-options path (shared `registerPlayer`). libmpv/ajn-mvtools pins unchanged. Version
+bump 228ef8123 (0.1.42-nuviodv.8, VERSION_CODE 57) is the last application commit.
+
+Verification: contract tests 11/11 (first run failed only on the missing Float mapping).
+Build ticket 7861bdbe attempt 1 (`:composeApp:desktopTest :composeApp:packageReleaseMsi`)
+passed: 2497 tests in 353 suites, 0 failures, 15 skipped, tree exit verified; ticket closed.
+
+Release: run 49046361626 (publish, windows; macOS/Linux skipped) created normal release
+0.1.42-nuviodv.8 at 228ef8123. MSI sha256 1c01a2535082f2b83fc62f1d4b88b9675aa709a56301b8cfc2715433344bdc76
+matches SHA256SUMS.txt; verify_nuviodv_windows_msi.py: ProductVersion 1.1.4208,
+0.1.42-nuviodv.8/57, SIMKL/MDBList/Trakt IDs present, Supabase configured, updater
+Darkaxt/NuvioDesktopDV, RPDB key, runtime pins libmpv-2.dll and ajn-mvtools.dll. Not
+installed locally: the user updates through the app's updater.
+
 ## 2026-12-11 recurring maintenance: upstream Dev b3df86a3c (0.1.42-nuviodv.7)
 
 Merged NuvioMedia/NuvioDesktop Dev b3df86a3c (3 commits, PR #1417: SDL2 pad input ignored
