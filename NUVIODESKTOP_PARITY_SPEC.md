@@ -1,5 +1,32 @@
 # NuvioDesktop Personal Fork Parity Specification
 
+## 2026-12-13 fix: Account settings sign-in without local wipe (0.1.42-nuviodv.10)
+
+A signed-out app that entered with cached profiles showed only "Sign Out" on Settings >
+Account, and Sign Out runs LocalAccountDataCleaner/DesktopStorage.wipe, deleting all of
+%APPDATA%/NuvioDV (keys, settings, downloads). 72bea9b4b shows "Sign In" when not
+authenticated: AuthRepository.requestSignIn() sets signInRequested, and AppGate (on
+Unauthenticated) cancels the cached-profile entry, clears profiles in memory and opens the
+Auth screen without touching disk. Version bump 8d25cbd0f (0.1.42-nuviodv.10, VERSION_CODE 59)
+is the last application commit.
+
+Release CI: run 49121598081 failed at "Fetch Windows runtime" because the repository's Git LFS
+budget is exhausted. 627aa310d/81e5ba9f3 make that step download nuviodv-windows-x64.zip from
+the owned Darkaxt/mpv release `nuviodv-windows-ajn.3` (byte-identical libmpv-2.dll and
+ajn-mvtools.dll) and extract it with 7-Zip; runtime-pins.sha256 still verifies both. When the
+pins are promoted, update `runtime_tag` in desktop-release.yml too. (The macOS job still uses
+LFS; macOS is not published.)
+
+Verification: contract tests 11/11. Build ticket c8cbfb237bb6d766a41d46eca88f639d attempt 1
+(`:composeApp:desktopTest :composeApp:packageReleaseMsi`) passed: 2528 tests in 362 suites,
+0 failures, 15 skipped, tree exit verified; ticket closed.
+
+Release: run 49122157062 (publish, windows) created normal release 0.1.42-nuviodv.10 at
+81e5ba9f3. MSI sha256 cb00be89f8662eca51ae62bc9f8e79f2dfc544886e201ee55c7e8859eac31233 matches
+SHA256SUMS.txt and the GitHub digest; verify_nuviodv_windows_msi.py: ProductVersion 1.1.4210,
+0.1.42-nuviodv.10/59, SIMKL/MDBList/Trakt IDs present, Supabase configured, updater
+Darkaxt/NuvioDesktopDV, runtime pins libmpv-2.dll and ajn-mvtools.dll. Not installed locally.
+
 ## 2026-12-13 recurring maintenance: upstream Dev bef1e9ee8 (0.1.42-nuviodv.9)
 
 Merged NuvioMedia/NuvioDesktop Dev bef1e9ee8 (20 commits, 60 files: Windows shortcut/icon
