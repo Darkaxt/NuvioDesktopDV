@@ -4,7 +4,6 @@ import com.nuvio.app.core.storage.DesktopStorage
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -16,25 +15,6 @@ class AnimeJaNaiBudgetsTest {
     private fun budgets(environment: () -> String = { "env-1" }): AnimeJaNaiBudgets {
         val dir = Files.createTempDirectory("ajn-budgets")
         return AnimeJaNaiBudgets(AnimeJaNaiRuntime(dir), DesktopStorage.Store(dir.resolve("budgets.properties")), environment)
-    }
-
-    @Test
-    fun budgetIsEightyPercentOfTheFrameInterval() {
-        val store = budgets()
-        assertTrue(store.recordBenchmark(key, engines, 480, 33.0, 41.7).qualified)
-        assertFalse(store.recordBenchmark(key, engines, 480, 34.0, 41.7).qualified)
-    }
-
-    @Test
-    fun p95GpuTimeMustAlsoStayWithinTheBudget() {
-        val store = budgets()
-        assertTrue(store.recordBenchmark(key, engines, 480, 20.0, 41.7, p95FrameMillis = 33.0).qualified)
-        val spiky = store.recordBenchmark(key, engines, 480, 20.0, 41.7, p95FrameMillis = 34.0)
-        assertFalse(spiky.qualified, "mean within budget but p95 over it")
-        assertEquals(34.0, store.find(key, engines)!!.p95FrameMillis)
-        assertTrue(spiky.describe().contains("p95 GPU 34.0 ms"))
-        // Without reported timing (older libmpv) the mean alone decides.
-        assertTrue(store.recordBenchmark(key, engines, 480, 20.0, 41.7).qualified)
     }
 
     @Test
@@ -54,27 +34,17 @@ class AnimeJaNaiBudgetsTest {
     }
 
     @Test
-    fun environmentOrEngineChangesMissOnlyThatEntry() {
+    fun breachesArePerOutputClassAndMissOnEnvironmentOrEngineChange() {
         var environment = "env-1"
         val store = budgets { environment }
-        store.recordBenchmark(key, engines, 480, 10.0, 41.7)
-        assertNotNull(store.find(key, engines))
-        assertNull(store.find(key, listOf(EngineFile("aji-a.engine", 101, 1))), "rebuilt engine must be re-measured")
-        assertNull(store.find(key.copy(fps = 30), engines), "other source class is separate")
-        environment = "env-2"
-        assertNull(store.find(key, engines), "driver/libmpv/runtime change must be re-measured")
-    }
-
-    @Test
-    fun liveBreachIsPerOutputClassAndClearedByNewMeasurement() {
-        val store = budgets()
-        store.recordBenchmark(key, engines, 480, 10.0, 41.7)
+        assertTrue(store.breaches(key, engines).isEmpty())
         store.recordLiveBreach(key, engines, AnimeJaNaiBudgets.outputClass(2160), "12 of 240 frames dropped")
-        val entry = store.find(key, engines)!!
-        assertEquals("12 of 240 frames dropped", entry.liveBreaches["2160"])
-        assertNull(entry.liveBreaches["1080"])
-        store.recordBenchmark(key, engines, 480, 10.0, 41.7)
-        assertTrue(store.find(key, engines)!!.liveBreaches.isEmpty())
+        assertEquals("12 of 240 frames dropped", store.breaches(key, engines)["2160"])
+        assertNull(store.breaches(key, engines)["1080"])
+        assertTrue(store.breaches(key, listOf(EngineFile("aji-a.engine", 101, 1))).isEmpty(), "rebuilt engine starts clean")
+        assertTrue(store.breaches(key.copy(fps = 30), engines).isEmpty(), "other source class is separate")
+        environment = "env-2"
+        assertTrue(store.breaches(key, engines).isEmpty(), "driver/libmpv/runtime change starts clean")
     }
 
     @Test

@@ -41,6 +41,16 @@ class AnimationClassificationTest {
     private fun classify(facts: TitleFacts?) = ContentClassifier.evaluate(facts, rules)
 
     @Test
+    fun localized_and_anime_genres_classify_as_animation_automatically() {
+        listOf("Animación", "Animação", "Animazione", "Anime", "アニメーション", "16").forEach { genre ->
+            val result = classify(TitleFacts(genres = setOf(genre), contentType = "series"))
+            assertEquals(true, result.animationEvidence, genre)
+            assertTrue(effectiveEnhancementEligibility(null, result).animeJaNai, genre)
+        }
+        assertTrue(effectiveEnhancementEligibility(null, classify(TitleFacts(categories = setOf("anime")))).animeJaNai)
+    }
+
+    @Test
     fun packaged_artifact_matches_docs_source() {
         val docs = listOf(Paths.get("../docs/playback-content-indicators.json"), Paths.get("docs/playback-content-indicators.json"))
             .firstOrNull(Files::exists) ?: error("docs/playback-content-indicators.json not found from ${Paths.get("").toAbsolutePath()}")
@@ -200,7 +210,7 @@ class AnimationClassificationTest {
         val title = CanonicalTitle.of("tmdb:5", "movie")
         val facts = TitleFacts(genres = setOf("Drama"))
         repository.setExplicit("1", title, "Z", true, AnimationToggleSurface.Details, facts)
-        currentRules = packaged.copy(rules = rules.copy(ruleSetVersion = 3, animationIndicators = emptyList()), sha256 = "x")
+        currentRules = packaged.copy(rules = rules.copy(ruleSetVersion = 4, animationIndicators = emptyList()), sha256 = "x")
         repository.refreshAll()
         assertEquals(true, repository.state("1", title).value.explicitValue)
         val fresh = repo()
@@ -309,7 +319,7 @@ class AnimationClassificationTest {
         Files.writeString(override, "{ not json")
         loader.reload()
         assertTrue(loader.overrideError!!.contains("Invalid rule JSON"))
-        val valid = String(DesktopContentIndicatorRuleLoader.readPackagedRules()).replace("\"ruleSetVersion\": 2", "\"ruleSetVersion\": 5")
+        val valid = String(DesktopContentIndicatorRuleLoader.readPackagedRules()).replace("\"ruleSetVersion\": 3", "\"ruleSetVersion\": 5")
         Files.writeString(override, valid)
         assertEquals(5, loader.reload().rules.ruleSetVersion)
         assertNull(loader.overrideError)

@@ -4,8 +4,7 @@ import co.touchlab.kermit.Logger
 import com.nuvio.app.features.playback.animejanai.EnhancementStatus
 import com.nuvio.app.features.playback.animejanai.LiveBudgetMonitor
 import com.nuvio.app.features.playback.classification.AnimationToggleState
-import com.nuvio.app.features.playback.classification.CanonicalTitle
-import com.nuvio.app.features.playback.classification.DesktopAnimationToggles
+import com.nuvio.app.features.playback.classification.playbackToggleState
 import com.nuvio.app.features.player.ActivePlaybackTitle
 import com.nuvio.app.features.player.PlayerSettingsUiState
 import com.nuvio.app.features.player.SvpMode
@@ -84,17 +83,12 @@ internal class SvpSession(
             _status.value = EnhancementStatus(EnhancementStatus.Kind.Skipped, reason)
             return null
         }
-        if (settings.nvidiaRtxSuperResolutionEnabled) return skip("RTX Video Super Resolution is on")
-        if (settings.nvidiaRtxHdrEnabled) return skip("RTX Video HDR is on")
+        // SVP takes priority over RTX VSR/HDR: the player turns them off for streams it runs on.
         val availability = runtime.availability()
         if (availability is SvpRuntime.Availability.Unavailable) return skip(availability.reason)
         val title = ActivePlaybackTitle.current ?: return skip("Title is unknown")
         val profileId = ProfileRepository.activeProfileId.toString()
-        val toggles = DesktopAnimationToggles.repository
-        val toggleState = runCatching {
-            toggles.load(profileId)
-            toggles.state(profileId, CanonicalTitle.of(title.parentMetaId, title.parentMetaType))
-        }.getOrElse { error -> return skip("Animation toggle unavailable: ${error.message}") }
+        val toggleState = runCatching { playbackToggleState(profileId, title) }.getOrElse { error -> return skip("Animation toggle unavailable: ${error.message}") }
         val state = toggleState.value
         if (!state.eligibility.svp) {
             deferredToggleState = toggleState

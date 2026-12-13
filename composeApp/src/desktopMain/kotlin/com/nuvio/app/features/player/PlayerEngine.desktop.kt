@@ -283,6 +283,8 @@ private fun NativePlayerSurface(
         }
         // SVP (Windows): live-action titles only; exclusive with AnimeJaNai by the Animation toggle.
         val svpPlan = if (isWindows) controller.svp.planStart(PlayerSettingsRepository.uiState.value) else null
+        // A dedicated enhancement that runs for this stream takes priority over RTX VSR/HDR.
+        val dedicatedEnhancement = animeJaNaiPlan != null || svpPlan != null
         controller.attach(
             sourceUrl = sourceUrl,
             sourceAudioUrl = sourceAudioUrl,
@@ -292,8 +294,8 @@ private fun NativePlayerSurface(
             initialPositionMs = initialPositionMs,
             initialProgressFraction = initialProgressFraction,
             decoderPriority = decoderPriority,
-            nvidiaRtxSuperResolutionEnabled = nvidiaRtxSuperResolutionEnabled,
-            nvidiaRtxHdrEnabled = nvidiaRtxHdrEnabled,
+            nvidiaRtxSuperResolutionEnabled = nvidiaRtxSuperResolutionEnabled && !dedicatedEnhancement,
+            nvidiaRtxHdrEnabled = nvidiaRtxHdrEnabled && !dedicatedEnhancement,
             onError = { message -> latestOnError.value(message) },
             animeJaNaiPlan = animeJaNaiPlan,
             svpPlan = svpPlan,

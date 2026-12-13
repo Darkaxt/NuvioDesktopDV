@@ -1,5 +1,6 @@
 package com.nuvio.app.features.player
 
+import com.nuvio.app.features.playback.classification.toTitleFacts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -664,8 +665,13 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
             val sourceAvailable = surfaceSource != null
             // Parent movie/series identity for platform enhancement eligibility (episodes inherit).
             // Cleared when this player leaves, so other surfaces (trailers) see an unknown title.
-            DisposableEffect(parentMetaId, parentMetaType) {
-                val playing = ActivePlaybackTitle.Value(parentMetaId, parentMetaType)
+            // Classification facts travel with it so a title is classified without visiting its details.
+            val playingFacts = remember(playerMeta, parentMetaId, parentMetaType) {
+                playerMeta?.takeIf { it.id == parentMetaId }?.toTitleFacts()
+                    ?: com.nuvio.app.features.playback.classification.continueWatchingTitleFacts(parentMetaId, parentMetaType)
+            }
+            DisposableEffect(parentMetaId, parentMetaType, playingFacts) {
+                val playing = ActivePlaybackTitle.Value(parentMetaId, parentMetaType, playingFacts)
                 ActivePlaybackTitle.current = playing
                 onDispose {
                     if (ActivePlaybackTitle.current == playing) ActivePlaybackTitle.current = null

@@ -2,8 +2,7 @@ package com.nuvio.app.features.playback.animejanai
 
 import co.touchlab.kermit.Logger
 import com.nuvio.app.features.playback.classification.AnimationToggleState
-import com.nuvio.app.features.playback.classification.CanonicalTitle
-import com.nuvio.app.features.playback.classification.DesktopAnimationToggles
+import com.nuvio.app.features.playback.classification.playbackToggleState
 import com.nuvio.app.features.player.ActivePlaybackTitle
 import com.nuvio.app.features.player.AnimeJaNaiMode
 import com.nuvio.app.features.player.PlayerSettingsUiState
@@ -96,25 +95,27 @@ internal class AnimeJaNaiSession(
             _status.value = EnhancementStatus(EnhancementStatus.Kind.Skipped, reason)
             return null
         }
-        if (settings.nvidiaRtxHdrEnabled) return skip("RTX Video HDR is on")
+        // AnimeJaNai takes priority over RTX VSR/HDR: the player turns them off for streams it runs on.
         val title = ActivePlaybackTitle.current
         AnimeJaNaiPlanner.startSkipReason(
             AjnStartFacts(
-                rtxSuperResolution = settings.nvidiaRtxSuperResolutionEnabled,
                 softwareDecoding = settings.decoderPriority == 2,
                 unavailableReason = (runtime.availability() as? AnimeJaNaiRuntime.Availability.Unavailable)?.reason,
                 preparing = AnimeJaNaiPreparationController.isPreparing,
                 installing = AnimeJaNaiPreparationController.installer.isInstalling,
                 titleKnown = title != null,
             ),
-        )?.let { return skip(it) }
+        )?.let { reason ->
+            if (reason == AnimeJaNaiPlanner.PREPARING_REASON) {
+                // Not a user step: the panel shows the background preparation's progress.
+                _status.value = EnhancementStatus(EnhancementStatus.Kind.PreparationRequired, reason)
+                return null
+            }
+            return skip(reason)
+        }
         title!!
         val profileId = ProfileRepository.activeProfileId.toString()
-        val toggles = DesktopAnimationToggles.repository
-        val toggleState = runCatching {
-            toggles.load(profileId)
-            toggles.state(profileId, CanonicalTitle.of(title.parentMetaId, title.parentMetaType))
-        }.getOrElse { error -> return skip("Animation toggle unavailable: ${error.message}") }
+        val toggleState = runCatching { playbackToggleState(profileId, title) }.getOrElse { error -> return skip("Animation toggle unavailable: ${error.message}") }
         if (!toggleState.value.eligibility.animeJaNai) {
             deferredToggleState = toggleState
             return skip("Title is not marked Animation")
@@ -299,7 +300,7 @@ internal class AnimeJaNaiSession(
             outputHeight = intProperty("osd-height") ?: 0,
             animationEnabled = animationEnabled,
         )
-        val chosen = when (val decision = AnimeJaNaiPlanner.decide(selectionKeys, facts, engineIndex::find, budgets::find)) {
+        val chosen = when (val decision = AnimeJaNaiPlanner.decide(selectionKeys, facts, engineIndex::find, budgets::breaches)) {
             is AjnStreamDecision.Skip -> {
                 skippedForOutput = decision.forOutput
                 return skip(decision.reason)
@@ -309,8 +310,8 @@ internal class AnimeJaNaiSession(
                 return
             }
             is AjnStreamDecision.PreparationRequired -> {
-                // Preparation covers the whole selection of the preferred profile.
-                preparationRequiredKey = key
+                // Built automatically once the player closes.
+                preparationRequiredKey = decision.key
                 _status.value = EnhancementStatus(
                     EnhancementStatus.Kind.PreparationRequired, decision.reason, current.slot, width, height,
                 )
@@ -336,8 +337,9 @@ internal class AnimeJaNaiSession(
 
     /**
      * Live budget check of an active filter. A sustained breach is recorded for the active profile at
-     * this output size; playback then switches live to the next cheaper prepared, qualified profile,
-     * or bypasses AnimeJaNai for the rest of the stream when there is none.
+     * this output size; playback then switches live to the next cheaper prepared profile, or bypasses
+     * AnimeJaNai for the rest of the stream and queues the next cheaper profile for an automatic build
+     * after the player closes.
      */
     private fun monitorBudget() {
         if (!filterInserted || budgetDisabled || !animationEnabled) return
@@ -350,7 +352,7 @@ internal class AnimeJaNaiSession(
         val outputClass = AnimeJaNaiBudgets.outputClass(intProperty("osd-height") ?: 0)
         log.w { "budget breach key=${key.storageKey} output=$outputClass: $breach" }
         insertedEngines?.let { budgets.recordLiveBreach(key, it, outputClass, breach) }
-        val fallback = AnimeJaNaiPlanner.downgrade(selectionKeys, key, outputClass, engineIndex::find, budgets::find)
+        val fallback = AnimeJaNaiPlanner.downgrade(selectionKeys, key, outputClass, engineIndex::find, budgets::breaches)
         if (fallback != null &&
             command("vf-command", AnimeJaNaiRuntime.FILTER_LABEL, "slot", fallback.key.slot.toString()) >= 0
         ) {
@@ -367,6 +369,8 @@ internal class AnimeJaNaiSession(
         }
         command("vf-command", AnimeJaNaiRuntime.FILTER_LABEL, "slot", "0")
         budgetDisabled = true
+        selectionKeys.drop(selectionKeys.indexOf(key) + 1).firstOrNull { engineIndex.find(it) == null }
+            ?.let { preparationRequiredKey = it }
         _status.value = _status.value.copy(
             kind = EnhancementStatus.Kind.Skipped,
             reason = "Turned off for this stream: $breach",

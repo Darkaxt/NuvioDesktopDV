@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "ruleSetVersion": 2,
+  "ruleSetVersion": 3,
   "status": "packaged-and-loaded-by-windows-app",
   "normalization": {
     "strings": "trim-casefold-collapse-whitespace-exact-match",
@@ -14,6 +14,7 @@
       "contentType": "movie or series"
     },
     "aliases": {
+      "genres": { "animation": ["Animación", "Animacion", "Animação", "Animacao", "Animazione", "Animatie", "Animacja", "Animasyon", "Анимация", "アニメーション", "Anime", "Animated", "16"] },
       "networks": { "tokyo mx": ["TOKYO MX", "Tokyo Metropolitan Television"] },
       "services": { "crunchyroll": ["Crunchyroll"] }
     }

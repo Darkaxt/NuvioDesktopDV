@@ -82,6 +82,10 @@ fun main(args: Array<String>) {
     AutoSyncPreferencesDesktop.initialize()
     DiscordPresenceManager.start()
     com.nuvio.app.debug.DesktopDebugControl.startIfEnabled()
+    if (DesktopHostOs.current == DesktopHostOs.WINDOWS) {
+        // Zero-touch AnimeJaNai: install on Automatic, then build engines in the background.
+        com.nuvio.app.features.playback.animejanai.AnimeJaNaiPreparationController.startAutomaticPreparation()
+    }
 
     application {
         val appIconState by AppIconRepository.state.collectAsState()

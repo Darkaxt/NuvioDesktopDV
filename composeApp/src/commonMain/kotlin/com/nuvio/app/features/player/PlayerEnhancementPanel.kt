@@ -68,13 +68,16 @@ internal fun rememberPlayerEnhancementControls(
     val status = statusFlow?.collectAsState()?.value
     val svpStatusFlow by ActivePlaybackEnhancement.svpStatus.collectAsState()
     val svpStatus = svpStatusFlow?.collectAsState()?.value
+    val runtimeControls = remember { com.nuvio.app.features.playback.animejanai.platformAnimeJaNaiRuntimeControls() }
+    val runtimeActivity = runtimeControls?.state?.collectAsState()?.value?.activity
     val state = PlayerControlEnhancementState(
         visible = visible,
         panelTitle = stringResource(Res.string.player_enhancements_title),
         statusHeadline = status?.headline().orEmpty(),
         statusReason = status?.reason?.takeIf { it.isNotBlank() }.orEmpty(),
+        // Engines are built automatically; show the background build's progress when one runs.
         statusNote = if (status?.kind == EnhancementStatus.Kind.PreparationRequired) {
-            stringResource(Res.string.player_enhancement_prepare_note)
+            runtimeActivity ?: stringResource(Res.string.player_enhancement_prepare_note)
         } else {
             ""
         },

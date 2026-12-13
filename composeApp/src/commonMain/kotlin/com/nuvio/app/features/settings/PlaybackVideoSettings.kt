@@ -388,24 +388,20 @@ private fun AnimeJaNaiRuntimeRows(isTablet: Boolean) {
         isTablet = isTablet,
         onClick = { refusal = controls.install() },
     )
+    // Engines are prepared automatically in the background; this row is status only.
     val pending = state.pendingPreparation
     if (state.installed && (pending != null || state.lastPrepared != null || busy)) {
         SettingsGroupDivider(isTablet = isTablet)
         SettingsNavigationRow(
-            title = stringResource(
-                if (busy) Res.string.settings_playback_animejanai_prepare_cancel
-                else Res.string.settings_playback_animejanai_prepare,
-            ),
+            title = stringResource(Res.string.settings_playback_animejanai_prepare),
             description = when {
-                busy -> state.activity
+                busy -> state.activity.orEmpty()
                 pending != null -> stringResource(Res.string.settings_playback_animejanai_prepare_pending, pending)
                 else -> stringResource(Res.string.settings_playback_animejanai_prepare_done, state.lastPrepared.orEmpty())
             },
-            enabled = busy || pending != null,
+            enabled = false,
             isTablet = isTablet,
-            onClick = {
-                if (busy) controls.cancelPreparation() else refusal = controls.preparePending()
-            },
+            onClick = {},
         )
     }
 }

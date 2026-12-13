@@ -11,14 +11,12 @@ import java.util.concurrent.TimeUnit
 import kotlin.io.path.isRegularFile
 
 /**
- * Locally cached AnimeJaNai performance budgets (spec P4). Machine-specific and never synced.
+ * Locally recorded AnimeJaNai live budget breaches (spec P4). Machine-specific and never synced.
  *
- * One entry per prepared engine key and measurement environment. The environment fingerprint covers
- * the GPU name and driver, the loaded libmpv build, the installed runtime manifest (AnimeJaNai,
- * TensorRT and model versions) and the engine files themselves (their names encode model hash,
- * TensorRT version and GPU), so a change to any of them misses the old entry and only that engine
- * needs re-measuring. Live budget breaches are stored per output-size class inside the entry, and a
- * new measurement replaces the entry (clearing old breaches).
+ * Engines are used as soon as they are built; the live frame-drop monitor is the safety net. A
+ * sustained breach is stored per engine key, measurement environment and output-size class. The
+ * environment fingerprint covers the GPU name and driver, the loaded libmpv build, the installed
+ * runtime manifest and the engine files themselves, so a change to any of them clears the breaches.
  */
 internal class AnimeJaNaiBudgets(
     private val runtime: AnimeJaNaiRuntime,
@@ -26,66 +24,22 @@ internal class AnimeJaNaiBudgets(
     private val environment: () -> String = { defaultEnvironment(runtime) },
 ) {
     @Serializable
-    data class Entry(
-        /** Video frames processed by the isolated benchmark sample. */
-        val frames: Int,
-        /** Mean wall time per processed frame (decode + inference, no rendering). */
-        val meanFrameMillis: Double,
-        /** Source frame interval the budget applies to. */
-        val frameIntervalMillis: Double,
-        val measuredAtMillis: Long,
+    private data class Entry(
         /** Output class to reason, for classes where playback breached the budget. */
         val liveBreaches: Map<String, String> = emptyMap(),
-        /**
-         * 95th percentile of the GPU-completed per-frame inference time reported by the filter
-         * (`AJN_TIMING_V1`, the highest window p95 of the sample); null when the libmpv build does not
-         * report timing.
-         */
-        val p95FrameMillis: Double? = null,
-    ) {
-        /**
-         * Acceptance budget: both the mean processing cost (decode + inference) and, when reported,
-         * the p95 GPU inference time stay below 80% of the output-frame interval.
-         */
-        val qualified: Boolean get() {
-            val budget = BUDGET_FRACTION * frameIntervalMillis
-            return meanFrameMillis < budget && (p95FrameMillis == null || p95FrameMillis < budget)
-        }
-
-        fun describe(): String = buildString {
-            append("%.1f ms".format(meanFrameMillis))
-            p95FrameMillis?.let { append(", p95 GPU %.1f ms".format(it)) }
-            append(" of %.1f ms per frame".format(frameIntervalMillis))
-        }
-    }
+    )
 
     private val json = Json { ignoreUnknownKeys = true }
 
-    fun find(key: EngineKey, engines: List<EngineFile>): Entry? =
+    /** Output class to breach reason for [key]'s engine in this environment (empty when none). */
+    fun breaches(key: EngineKey, engines: List<EngineFile>): Map<String, String> =
         store.getString(storageKey(key, engines))
             ?.let { runCatching { json.decodeFromString(Entry.serializer(), it) }.getOrNull() }
-
-    fun recordBenchmark(
-        key: EngineKey,
-        engines: List<EngineFile>,
-        frames: Int,
-        meanFrameMillis: Double,
-        frameIntervalMillis: Double,
-        p95FrameMillis: Double? = null,
-    ): Entry {
-        val entry = Entry(
-            frames, meanFrameMillis, frameIntervalMillis, System.currentTimeMillis(),
-            p95FrameMillis = p95FrameMillis,
-        )
-        store.putString(storageKey(key, engines), json.encodeToString(Entry.serializer(), entry))
-        return entry
-    }
+            ?.liveBreaches.orEmpty()
 
     fun recordLiveBreach(key: EngineKey, engines: List<EngineFile>, outputClass: String, reason: String) {
-        val storageKey = storageKey(key, engines)
-        val entry = find(key, engines) ?: return
-        val updated = entry.copy(liveBreaches = entry.liveBreaches + (outputClass to reason))
-        store.putString(storageKey, json.encodeToString(Entry.serializer(), updated))
+        val updated = Entry(breaches(key, engines) + (outputClass to reason))
+        store.putString(storageKey(key, engines), json.encodeToString(Entry.serializer(), updated))
     }
 
     private fun storageKey(key: EngineKey, engines: List<EngineFile>): String {
@@ -94,8 +48,6 @@ internal class AnimeJaNaiBudgets(
     }
 
     companion object {
-        const val BUDGET_FRACTION = 0.8
-
         /** Output-size class by drawable height: the render cost of the 2x output grows with it. */
         fun outputClass(outputHeight: Int): String = when {
             outputHeight <= 1080 -> "1080"
@@ -137,8 +89,8 @@ internal class AnimeJaNaiBudgets(
  * Steady-state frame-drop watch for an active AnimeJaNai stream (spec P4 live downgrade). Windows
  * are counted in completed frames; pauses, seeks and buffering reset the window and are followed by
  * a warm-up, so only steady rendering is judged. A breach needs [breachWindows] consecutive windows
- * whose drops exceed [maxDropFraction]; the caller then switches to the next cheaper prepared,
- * qualified profile, or disables AnimeJaNai for the rest of the stream when there is none; a
+ * whose drops exceed [maxDropFraction]; the caller then switches to the next cheaper prepared
+ * profile, or disables AnimeJaNai for the rest of the stream when there is none; a
  * breached profile is never re-enabled live.
  */
 internal class LiveBudgetMonitor(

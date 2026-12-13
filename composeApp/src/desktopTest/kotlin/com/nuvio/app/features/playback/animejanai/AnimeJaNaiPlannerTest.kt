@@ -9,7 +9,6 @@ import kotlin.test.assertTrue
 
 class AnimeJaNaiPlannerTest {
     private val start = AjnStartFacts(
-        rtxSuperResolution = false,
         softwareDecoding = false,
         unavailableReason = null,
         preparing = false,
@@ -18,24 +17,18 @@ class AnimeJaNaiPlannerTest {
     )
 
     @Test
-    fun startSkipsWhileRtxVsrPreparationOrInstallOwnTheGpu() {
+    fun startSkipsOnlyWhilePreparationOrInstallOwnTheGpu() {
+        // RTX VSR/HDR are not start facts: AnimeJaNai takes priority and the player turns them off.
         assertNull(AnimeJaNaiPlanner.startSkipReason(start))
-        assertEquals("RTX Video Super Resolution is on", AnimeJaNaiPlanner.startSkipReason(start.copy(rtxSuperResolution = true)))
-        // Ordinary playback starts (null plan) while a preparation is pending or running.
-        assertEquals("An engine preparation is running", AnimeJaNaiPlanner.startSkipReason(start.copy(preparing = true)))
+        // Ordinary playback starts (null plan) while a background preparation is running.
+        assertEquals(AnimeJaNaiPlanner.PREPARING_REASON, AnimeJaNaiPlanner.startSkipReason(start.copy(preparing = true)))
         assertEquals("The AnimeJaNai runtime is being installed", AnimeJaNaiPlanner.startSkipReason(start.copy(installing = true)))
         assertEquals("Software decoding is selected", AnimeJaNaiPlanner.startSkipReason(start.copy(softwareDecoding = true)))
         assertEquals("TensorRT missing", AnimeJaNaiPlanner.startSkipReason(start.copy(unavailableReason = "TensorRT missing")))
         assertEquals("Title is unknown", AnimeJaNaiPlanner.startSkipReason(start.copy(titleKnown = false)))
-        // RTX VSR wins over every other reason: AnimeJaNai never stacks with it.
-        assertEquals(
-            "RTX Video Super Resolution is on",
-            AnimeJaNaiPlanner.startSkipReason(start.copy(rtxSuperResolution = true, preparing = true, titleKnown = false)),
-        )
     }
 
     private val engines = listOf(EngineFile("aji.engine", 100, 1))
-    private val qualified = AnimeJaNaiBudgets.Entry(480, 10.0, 41.7, 0)
 
     private fun decide(
         width: Int = 960,
@@ -44,12 +37,12 @@ class AnimeJaNaiPlannerTest {
         output: Pair<Int, Int> = 2560 to 1440,
         animation: Boolean = true,
         prepared: List<EngineFile>? = engines,
-        budget: AnimeJaNaiBudgets.Entry? = qualified,
+        breaches: Map<String, String> = emptyMap(),
     ): AjnStreamDecision = AnimeJaNaiPlanner.decide(
         listOf(EngineKey.of(1002, width, height, 23.976)),
         AjnStreamFacts(width, height, gamma, output.first, output.second, animation),
         { prepared },
-        { _, _ -> budget },
+        { _, _ -> breaches },
     )
 
     @Test
@@ -69,20 +62,17 @@ class AnimeJaNaiPlannerTest {
     }
 
     @Test
-    fun missingOrRejectedEngineAndUnmeasuredBudgetRequirePreparation() {
+    fun builtEngineIsUsedWithoutBenchmarkAndMissingEngineIsPrepared() {
         // A stale/incompatible engine is dropped by the index lookup, which then reports none.
-        assertTrue(assertIs<AjnStreamDecision.PreparationRequired>(decide(prepared = null)).reason.startsWith("No prepared engine"))
-        assertTrue(assertIs<AjnStreamDecision.PreparationRequired>(decide(budget = null)).reason.contains("not measured"))
+        assertTrue(assertIs<AjnStreamDecision.PreparationRequired>(decide(prepared = null)).reason.startsWith("No engine"))
+        assertEquals(EngineKey(1002, 960, 540, 24), assertIs<AjnStreamDecision.Insert>(decide()).key)
     }
 
     @Test
-    fun overBudgetAndLiveBreachesSkip() {
-        val slow = qualified.copy(meanFrameMillis = 40.0)
-        assertTrue(assertIs<AjnStreamDecision.Skip>(decide(budget = slow)).reason.startsWith("Over the performance budget"))
-        val breached = qualified.copy(liveBreaches = mapOf(AnimeJaNaiBudgets.outputClass(1440) to "12 dropped"))
-        assertEquals("Off at this output size after frame drops (12 dropped)", assertIs<AjnStreamDecision.Skip>(decide(budget = breached)).reason)
-        // Another output class is unaffected.
-        assertIs<AjnStreamDecision.Insert>(decide(budget = breached, output = 1920 to 1080))
+    fun liveBreachesSkipOnlyTheirOutputClass() {
+        val breached = mapOf(AnimeJaNaiBudgets.outputClass(1440) to "12 dropped")
+        assertEquals("Off at this output size after frame drops (12 dropped)", assertIs<AjnStreamDecision.Skip>(decide(breaches = breached)).reason)
+        assertIs<AjnStreamDecision.Insert>(decide(breaches = breached, output = 1920 to 1080))
     }
 
     private val balanced = EngineKey(1002, 1920, 1080, 24)
@@ -91,57 +81,52 @@ class AnimeJaNaiPlannerTest {
     private val facts = AjnStreamFacts(1920, 1080, "bt.1886", 3840, 2160, true)
     private val balancedEngines = listOf(EngineFile("aji-balanced.engine", 100, 1))
     private val performanceEngines = listOf(EngineFile("aji-performance.engine", 50, 1))
+    private val breached = mapOf("2160" to "12 dropped")
 
     private fun choose(
-        balancedBudget: AnimeJaNaiBudgets.Entry?,
-        performanceBudget: AnimeJaNaiBudgets.Entry?,
+        balancedBreaches: Map<String, String> = emptyMap(),
+        performanceBreaches: Map<String, String> = emptyMap(),
+        balancedPrepared: Boolean = true,
         performancePrepared: Boolean = true,
     ): AjnStreamDecision = AnimeJaNaiPlanner.decide(
         selection,
         facts,
-        { key -> if (key == balanced) balancedEngines else performanceEngines.takeIf { performancePrepared } },
-        { key, _ -> if (key == balanced) balancedBudget else performanceBudget },
+        { key -> if (key == balanced) balancedEngines.takeIf { balancedPrepared } else performanceEngines.takeIf { performancePrepared } },
+        { key, _ -> if (key == balanced) balancedBreaches else performanceBreaches },
     )
 
     @Test
     fun selectionPrefersTheChosenProfileAndFallsBackToTheCheaperOne() {
-        val slow = qualified.copy(meanFrameMillis = 40.0)
-        assertEquals(balanced, assertIs<AjnStreamDecision.Insert>(choose(qualified, qualified)).key)
-        val fallback = assertIs<AjnStreamDecision.Insert>(choose(slow, qualified))
+        assertEquals(balanced, assertIs<AjnStreamDecision.Insert>(choose()).key)
+        val fallback = assertIs<AjnStreamDecision.Insert>(choose(balancedBreaches = breached))
         assertEquals(performance, fallback.key)
         assertEquals(performanceEngines, fallback.engines)
-        // A live breach of Balanced at this output size also selects Performance.
-        val breached = qualified.copy(liveBreaches = mapOf("2160" to "12 dropped"))
-        assertEquals(performance, assertIs<AjnStreamDecision.Insert>(choose(breached, qualified)).key)
-        // Both over budget: off with the preferred profile's reason.
-        assertTrue(assertIs<AjnStreamDecision.Skip>(choose(slow, slow)).reason.startsWith("Over the performance budget"))
+        // Only the preferred profile is built in advance: it is used without the fallback.
+        assertEquals(balanced, assertIs<AjnStreamDecision.Insert>(choose(performancePrepared = false)).key)
+        assertTrue(assertIs<AjnStreamDecision.Skip>(choose(breached, breached)).reason.startsWith("Off at this output size"))
     }
 
     @Test
-    fun unpreparedFallbackRequiresPreparationOnlyWhenNothingIsUsable() {
-        val slow = qualified.copy(meanFrameMillis = 40.0)
-        assertEquals(balanced, assertIs<AjnStreamDecision.Insert>(choose(qualified, null, performancePrepared = false)).key)
-        val required = assertIs<AjnStreamDecision.PreparationRequired>(choose(slow, null, performancePrepared = false))
-        assertEquals(performance, required.key)
-        assertEquals(performance, assertIs<AjnStreamDecision.PreparationRequired>(choose(slow, null)).key)
+    fun missingEnginesAreQueuedForPreparation() {
+        assertEquals(balanced, assertIs<AjnStreamDecision.PreparationRequired>(choose(balancedPrepared = false, performancePrepared = false)).key)
+        // Preferred breached here and the cheaper one not built yet: build the cheaper one.
+        assertEquals(performance, assertIs<AjnStreamDecision.PreparationRequired>(choose(balancedBreaches = breached, performancePrepared = false)).key)
     }
 
     @Test
-    fun liveDowngradeChoosesOnlyAPreparedQualifiedUnbreachedCheaperProfile() {
-        fun downgrade(entry: AnimeJaNaiBudgets.Entry?, prepared: Boolean = true, active: EngineKey = balanced) =
+    fun liveDowngradeChoosesOnlyAPreparedUnbreachedCheaperProfile() {
+        fun downgrade(entry: Map<String, String> = emptyMap(), prepared: Boolean = true, active: EngineKey = balanced) =
             AnimeJaNaiPlanner.downgrade(
                 selection, active, "2160",
                 { key -> if (key == balanced) balancedEngines else performanceEngines.takeIf { prepared } },
-                { key, _ -> if (key == balanced) qualified else entry },
+                { key, _ -> if (key == balanced) emptyMap() else entry },
             )
-        assertEquals(performance, downgrade(qualified)?.key)
-        assertNull(downgrade(qualified, prepared = false))
-        assertNull(downgrade(null))
-        assertNull(downgrade(qualified.copy(meanFrameMillis = 40.0)))
-        assertNull(downgrade(qualified.copy(liveBreaches = mapOf("2160" to "drops"))))
-        assertEquals(performance, downgrade(qualified.copy(liveBreaches = mapOf("1080" to "drops")))?.key)
+        assertEquals(performance, downgrade()?.key)
+        assertNull(downgrade(prepared = false))
+        assertNull(downgrade(mapOf("2160" to "drops")))
+        assertEquals(performance, downgrade(mapOf("1080" to "drops"))?.key)
         // Already on the cheapest profile: off.
-        assertNull(downgrade(qualified, active = performance))
+        assertNull(downgrade(active = performance))
     }
 
     @Test

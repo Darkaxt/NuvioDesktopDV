@@ -45,7 +45,12 @@ enum class AnimeJaNaiProfile(val storageValue: String, val slot: Int, val label:
 
 /** Currently playing parent title, published by the player screen for platform enhancement logic. */
 object ActivePlaybackTitle {
-    data class Value(val parentMetaId: String, val parentMetaType: String)
+    /** [facts] are the title's classification facts when the player knows them (metadata or anime id). */
+    data class Value(
+        val parentMetaId: String,
+        val parentMetaType: String,
+        val facts: com.nuvio.app.features.playback.classification.TitleFacts? = null,
+    )
 
     @kotlin.concurrent.Volatile
     var current: Value? = null

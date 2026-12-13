@@ -29,7 +29,7 @@ private object DesktopAnimeJaNaiRuntimeControls : AnimeJaNaiRuntimeControls {
                 }
             }
             val preparationActivity = (preparation as? AnimeJaNaiPreparationState.Preparing)?.let {
-                "${it.phase} ${it.width}x${it.height} at ${it.fps} fps (${it.elapsedSeconds} s)"
+                "Building AnimeJaNai engine for ${it.width}x${it.height} (${it.fps} fps)… ${it.elapsedSeconds} s"
             }
             AnimeJaNaiRuntimeUiState(
                 installed = availability is AnimeJaNaiRuntime.Availability.Available,
@@ -39,17 +39,12 @@ private object DesktopAnimeJaNaiRuntimeControls : AnimeJaNaiRuntimeControls {
                     ?: (preparation as? AnimeJaNaiPreparationState.Failed)?.reason,
                 pendingPreparation = pending?.key?.describe(),
                 lastPrepared = (preparation as? AnimeJaNaiPreparationState.Ready)?.let {
-                    val verdict = if (it.qualified) "within budget" else "over budget, AnimeJaNai stays off"
-                    "${EngineKey(it.slot, it.width, it.height, it.fps).describe()}: ${it.budget}, $verdict"
+                    EngineKey(it.slot, it.width, it.height, it.fps).describe()
                 },
             )
         }.stateIn(scope, SharingStarted.Eagerly, AnimeJaNaiRuntimeUiState())
 
     override fun install(): String? = controller.installer.install()
-
-    override fun preparePending(): String? = controller.preparePending()
-
-    override fun cancelPreparation() = controller.cancel()
 
     private fun EngineKey.describe(): String {
         val profile = AnimeJaNaiProfile.entries.firstOrNull { it.slot == slot }?.label ?: "slot $slot"

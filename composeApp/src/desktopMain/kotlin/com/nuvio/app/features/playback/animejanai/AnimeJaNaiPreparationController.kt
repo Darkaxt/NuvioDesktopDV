@@ -1,8 +1,20 @@
 package com.nuvio.app.features.playback.animejanai
 
 import co.touchlab.kermit.Logger
+import com.nuvio.app.features.player.AnimeJaNaiMode
 import com.nuvio.app.features.player.AnimeJaNaiProfile
+import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.features.player.desktop.NativePlayerBridge
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardCopyOption
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -17,11 +29,9 @@ sealed interface AnimeJaNaiPreparationState {
         val height: Int,
         val fps: Int,
         val elapsedSeconds: Int,
-        val phase: String = "Preparing engine",
     ) : AnimeJaNaiPreparationState
-    /** Engine prepared and measured; [qualified] says whether playback may use it. */
-    data class Ready(val slot: Int, val width: Int, val height: Int, val fps: Int, val budget: String, val qualified: Boolean) :
-        AnimeJaNaiPreparationState
+    /** Engine built; playback uses it from the next stream of this shape. */
+    data class Ready(val slot: Int, val width: Int, val height: Int, val fps: Int) : AnimeJaNaiPreparationState
     data class Failed(val slot: Int, val width: Int, val height: Int, val fps: Int, val reason: String) :
         AnimeJaNaiPreparationState
 }
@@ -35,12 +45,10 @@ internal data class PreparationSource(val url: String, val headerLines: List<Str
  * ~2 s with `vf-command aji poll ""` and finishes on the first non-`building` status
  * (`active` = ready). It never runs while a playback is active, and only one runs at a time.
  *
- * A successful build is followed, in the same supervised operation, by an isolated benchmark: a
- * second windowless instance plays [BENCHMARK_FRAMES] frames of the same stream `untimed` with the
- * filter in `stream-mode=required`. The time from the filter's `active` signal to the end of that
- * frame sample is decode + inference cost (no rendering), recorded in [AnimeJaNaiBudgets].
+ * Preparation only builds the engine; there is no benchmark. Playback's live frame-drop monitor is
+ * the safety net (see [AnimeJaNaiBudgets]).
  *
- * The real stream is required: the filter only accepts CUDA hardware frames, so software sources
+ * A hardware-decodable stream is required: the filter only accepts CUDA hardware frames, so software sources
  * such as `av://lavfi:testsrc2` fail with "Unknown hw_subfmt" (verified 2026-11-12), and the
  * stream's own size/rate is exactly the engine identity playback will request. Verified with the
  * owned build: real 960x540 23.976 clip, vo=null, building -> active in 44.5 s, then a
@@ -55,11 +63,6 @@ internal object AnimeJaNaiPreparationController {
     val engineIndex: AnimeJaNaiEngineIndex by lazy { AnimeJaNaiEngineIndex(runtime) }
     val installer: AnimeJaNaiRuntimeInstaller by lazy { AnimeJaNaiRuntimeInstaller(runtime) }
     val budgets: AnimeJaNaiBudgets by lazy { AnimeJaNaiBudgets(runtime) }
-
-    /** Processed-frame sample of the benchmark (20 s at 24 fps), started 10% into the stream. */
-    internal const val BENCHMARK_FRAMES = 480
-    private const val BENCHMARK_START = "10%"
-    private const val BENCHMARK_TIMEOUT_MILLIS = 5 * 60 * 1000L
 
     private val _state = MutableStateFlow<AnimeJaNaiPreparationState>(AnimeJaNaiPreparationState.Idle)
     val state: StateFlow<AnimeJaNaiPreparationState> = _state.asStateFlow()
@@ -76,7 +79,107 @@ internal object AnimeJaNaiPreparationController {
     }
 
     internal fun onPlaybackEnded() {
-        activePlaybacks.updateAndGet { (it - 1).coerceAtLeast(0) }
+        if (activePlaybacks.updateAndGet { (it - 1).coerceAtLeast(0) } == 0) {
+            // Let the closed player release the GPU, then continue the automatic queue.
+            scope.launch {
+                delay(PLAYBACK_RELEASE_DELAY_MILLIS)
+                continueAutomatic()
+            }
+        }
+    }
+
+    /**
+     * Stream shapes prepared in advance (no playback needed): the common anime release sizes at
+     * 23.976 and 29.97 fps, which [EngineKey.of] rounds to 24 and 30. Each is prepared from a bundled
+     * hardware-decodable H.264 sample of exactly that size and rate (`playback/animejanai-samples`).
+     */
+    internal data class AdvanceShape(val width: Int, val height: Int, val fps: Int, val sample: String)
+
+    internal val ADVANCE_SHAPES = listOf(
+        AdvanceShape(1920, 1080, 24, "sample-1080p24.mp4"),
+        AdvanceShape(1280, 720, 24, "sample-720p24.mp4"),
+        AdvanceShape(1920, 1080, 30, "sample-1080p30.mp4"),
+        AdvanceShape(1280, 720, 30, "sample-720p30.mp4"),
+    )
+    private const val SAMPLE_RESOURCE_DIR = "playback/animejanai-samples"
+    private const val PLAYBACK_RELEASE_DELAY_MILLIS = 3_000L
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val automaticStarted = AtomicBoolean(false)
+    /** Engines automatic preparation already tried this session (no retry loop after a failure). */
+    private val attempted = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    private val automaticMode: Boolean
+        get() = PlayerSettingsRepository.uiState.value.animeJaNaiMode == AnimeJaNaiMode.Automatic
+
+    /**
+     * Zero-touch AnimeJaNai (Windows, called once at app start): turning Automatic on installs the
+     * runtime when missing, a finished install turns Automatic on, and whenever the runtime is ready
+     * and no video plays, the advance shapes and any engine a closed playback needed are prepared
+     * one at a time in the background.
+     */
+    fun startAutomaticPreparation() {
+        if (!automaticStarted.compareAndSet(false, true)) return
+        scope.launch {
+            PlayerSettingsRepository.uiState
+                .map { it.animeJaNaiMode to it.animeJaNaiProfile }
+                .distinctUntilChanged()
+                .collect { (mode, _) ->
+                    if (mode != AnimeJaNaiMode.Automatic) return@collect
+                    if (runtime.availability() is AnimeJaNaiRuntime.Availability.Unavailable) {
+                        if (!installer.isInstalling && !hasActivePlayback) {
+                            installer.install()?.let { refusal -> log.i { "automatic install not started: $refusal" } }
+                        }
+                    } else {
+                        continueAutomatic()
+                    }
+                }
+        }
+        scope.launch {
+            installer.state.collect { state ->
+                if (state is AnimeJaNaiInstallState.Installed) {
+                    if (!automaticMode) PlayerSettingsRepository.setAnimeJaNaiMode(AnimeJaNaiMode.Automatic)
+                    continueAutomatic()
+                }
+            }
+        }
+    }
+
+    /** Starts the next automatic preparation when nothing else owns the GPU; no-op otherwise. */
+    @Synchronized
+    internal fun continueAutomatic() {
+        if (!automaticStarted.get() || !automaticMode) return
+        if (running.get() || hasActivePlayback || installer.isInstalling) return
+        if (runtime.availability() is AnimeJaNaiRuntime.Availability.Unavailable) return
+        // A shape a real stream needed comes first: the user is waiting for it.
+        _pending.value?.let { request ->
+            if (attempted.add(request.key.storageKey) && prepare(request.key, request.source) == null) return
+        }
+        val slot = PlayerSettingsRepository.uiState.value.animeJaNaiProfile.slot
+        for (shape in ADVANCE_SHAPES) {
+            val key = EngineKey(slot, shape.width, shape.height, shape.fps)
+            if (isPrepared(key) || !attempted.add(key.storageKey)) continue
+            val source = runCatching { sampleSource(shape) }
+                .onFailure { log.w(it) { "sample ${shape.sample} unavailable" } }
+                .getOrNull() ?: continue
+            if (prepare(key, source) == null) return
+        }
+    }
+
+    /** Extracts the bundled sample clip for [shape] next to the runtime and returns it as a source. */
+    private fun sampleSource(shape: AdvanceShape): PreparationSource {
+        val dir = runtime.rootDir.resolve("samples")
+        Files.createDirectories(dir)
+        val target: Path = dir.resolve(shape.sample)
+        val resource = "$SAMPLE_RESOURCE_DIR/${shape.sample}"
+        val bytes = requireNotNull(javaClass.classLoader.getResourceAsStream(resource)) { "missing resource $resource" }
+            .use { it.readBytes() }
+        if (!Files.isRegularFile(target) || Files.size(target) != bytes.size.toLong()) {
+            val temp = dir.resolve("${shape.sample}.part")
+            Files.write(temp, bytes)
+            Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING)
+        }
+        return PreparationSource(target.toAbsolutePath().toString(), emptyList())
     }
 
     /** Engine a closed playback needed but that is not prepared yet, with the stream to prepare from. */
@@ -85,32 +188,18 @@ internal object AnimeJaNaiPreparationController {
     private val _pending = MutableStateFlow<PendingPreparation?>(null)
     val pending: StateFlow<PendingPreparation?> = _pending.asStateFlow()
 
-    /**
-     * The profile selection [key] belongs to: [key] followed by its cheaper fallback profiles for the
-     * same stream. Preparation covers all of them, so selection and the live downgrade can choose
-     * among prepared, measured profiles.
-     */
+    /** The profile selection [key] belongs to: [key] followed by its cheaper fallback profiles. */
     internal fun selectionKeys(key: EngineKey): List<EngineKey> =
         AnimeJaNaiProfile.selectionSlots(key.slot).map { key.copy(slot = it) }
 
-    private fun isMeasured(key: EngineKey): Boolean =
-        engineIndex.find(key)?.let { budgets.find(key, it) } != null
+    private fun isPrepared(key: EngineKey): Boolean = engineIndex.find(key) != null
 
-    /** Remembers [key] when an engine of its profile selection is missing or not yet measured. */
+    /** Remembers [key] for an automatic build once no video plays, when its engine is missing. */
     internal fun rememberPending(key: EngineKey, source: PreparationSource) {
-        if (selectionKeys(key).any { !isMeasured(it) }) _pending.value = PendingPreparation(key, source)
+        if (!isPrepared(key)) _pending.value = PendingPreparation(key, source)
     }
 
-    /** Prepares the remembered pending engine; returns a refusal reason, or null when started. */
-    fun preparePending(): String? {
-        val request = _pending.value ?: return "No engine preparation is needed"
-        return prepare(request.key, request.source)
-    }
-
-    /**
-     * Starts preparation for [key]'s profile selection from [source] (each unprepared or unmeasured
-     * profile is built, then benchmarked); returns a refusal reason, or null when started.
-     */
+    /** Starts building [key]'s engine from [source]; returns a refusal reason, or null when started. */
     fun prepare(key: EngineKey, source: PreparationSource): String? {
         val availability = runtime.availability()
         if (availability is AnimeJaNaiRuntime.Availability.Unavailable) return availability.reason
@@ -120,44 +209,22 @@ internal object AnimeJaNaiPreparationController {
         cancelRequested.set(false)
         _state.value = AnimeJaNaiPreparationState.Preparing(key.slot, key.width, key.height, key.fps, 0)
         Thread({
-            var readyKey = key
-            val result: Result<AnimeJaNaiBudgets.Entry> = try {
-                var outcome: Result<AnimeJaNaiBudgets.Entry>? = null
-                val measured = mutableListOf<Pair<EngineKey, AnimeJaNaiBudgets.Entry>>()
-                for (profileKey in selectionKeys(key)) {
-                    if (!isMeasured(profileKey)) {
-                        val step = runPreparation(profileKey, source)
-                            ?.let { failure -> Result.failure(PreparationFailure(failure)) }
-                            ?: runBenchmark(profileKey, source)
-                        if (step.isFailure) {
-                            outcome = step
-                            break
-                        }
-                    }
-                    val entry = engineIndex.find(profileKey)?.let { budgets.find(profileKey, it) }
-                    if (entry != null) measured += profileKey to entry
-                }
-                // Report the profile selection would use: the first qualified one, else the preferred.
-                outcome ?: (measured.firstOrNull { it.second.qualified } ?: measured.firstOrNull())
-                    ?.let { (profileKey, entry) -> readyKey = profileKey; Result.success(entry) }
-                ?: Result.failure(PreparationFailure("Prepared engines were not recorded"))
+            val failure: String? = try {
+                if (isPrepared(key)) null else runPreparation(key, source)
             } catch (error: Throwable) {
                 log.w(error) { "preparation crashed key=${key.storageKey}" }
-                Result.failure(PreparationFailure("Preparation failed: ${error.message ?: error.javaClass.simpleName}"))
+                "Preparation failed: ${error.message ?: error.javaClass.simpleName}"
             } finally {
                 running.set(false)
             }
-            result.onSuccess { _pending.compareAndSet(PendingPreparation(key, source), null) }
-            _state.value = result.fold(
-                onSuccess = { entry ->
-                    AnimeJaNaiPreparationState.Ready(
-                        readyKey.slot, readyKey.width, readyKey.height, readyKey.fps, entry.describe(), entry.qualified,
-                    )
-                },
-                onFailure = { error ->
-                    AnimeJaNaiPreparationState.Failed(key.slot, key.width, key.height, key.fps, error.message.orEmpty())
-                },
-            )
+            // A pending engine is settled either way; a failure is not retried this session.
+            _pending.compareAndSet(PendingPreparation(key, source), null)
+            _state.value = if (failure == null) {
+                AnimeJaNaiPreparationState.Ready(key.slot, key.width, key.height, key.fps)
+            } else {
+                AnimeJaNaiPreparationState.Failed(key.slot, key.width, key.height, key.fps, failure)
+            }
+            if (!cancelRequested.get()) scope.launch { continueAutomatic() }
         }, "nuvio-animejanai-prepare").apply {
             isDaemon = true
             start()
@@ -214,76 +281,8 @@ internal object AnimeJaNaiPreparationController {
         }
     }
 
-    private class PreparationFailure(message: String) : Exception(message)
-
-    /** Measures the prepared engine on [source]; the engine must already be recorded in [engineIndex]. */
-    private fun runBenchmark(key: EngineKey, source: PreparationSource): Result<AnimeJaNaiBudgets.Entry> {
-        fun fail(reason: String) = Result.failure<AnimeJaNaiBudgets.Entry>(PreparationFailure(reason))
-        val engines = engineIndex.find(key) ?: return fail("Prepared engine was not recorded")
-        val handle = NativePlayerBridge.headlessCreate(benchmarkOptions(key, source).toTypedArray())
-        if (handle == 0L) return fail("Unable to start the benchmark player")
-        try {
-            if (NativePlayerBridge.headlessCommand(handle, arrayOf("loadfile", source.url)) < 0) {
-                return fail("Unable to open the stream for the benchmark")
-            }
-            val startedAt = System.currentTimeMillis()
-            var activeAt = 0L
-            var sourceFps = 0.0
-            // Highest window p95 of the filter's GPU timing for this profile (conservative).
-            var p95Millis: Double? = null
-            while (true) {
-                if (cancelRequested.get()) return fail("Preparation cancelled")
-                val elapsed = System.currentTimeMillis() - startedAt
-                if (elapsed > BENCHMARK_TIMEOUT_MILLIS) return fail("Benchmark timed out")
-                _state.value = AnimeJaNaiPreparationState.Preparing(
-                    key.slot, key.width, key.height, key.fps, (elapsed / 1000).toInt(), "Measuring performance",
-                )
-                val line = NativePlayerBridge.headlessNextLog(handle, POLL_SECONDS)
-                if (line.isEmpty()) continue
-                if (line.startsWith("event:")) {
-                    if (activeAt == 0L || line != "event:end-file") {
-                        return fail("Benchmark player stopped before measuring ($line)")
-                    }
-                    val measuredMillis = (System.currentTimeMillis() - activeAt).toDouble()
-                    val fps = sourceFps.takeIf { it > 0 } ?: key.fps.toDouble()
-                    val entry = budgets.recordBenchmark(
-                        key, engines, BENCHMARK_FRAMES, measuredMillis / BENCHMARK_FRAMES, 1000.0 / fps, p95Millis,
-                    )
-                    log.i { "benchmark key=${key.storageKey} ${entry.describe()} qualified=${entry.qualified}" }
-                    return Result.success(entry)
-                }
-                AjnTiming.parse(line)?.let { timing ->
-                    if (timing.slot == null || timing.slot == key.slot) {
-                        p95Millis = maxOf(p95Millis ?: 0.0, timing.p95Millis)
-                        log.i { "benchmark timing key=${key.storageKey} frames=${timing.frames} p95=${timing.p95Millis} ms" }
-                    }
-                }
-                val status = AjnStreamStatus.parse(line) ?: continue
-                when {
-                    status.isActive && activeAt == 0L -> {
-                        activeAt = System.currentTimeMillis()
-                        sourceFps = status.fps ?: 0.0
-                    }
-                    status.isBuilding || status.isActive -> Unit
-                    else -> return fail("Benchmark ended with '${status.state}'")
-                }
-            }
-        } finally {
-            NativePlayerBridge.headlessDestroy(handle)
-        }
-    }
-
     internal fun preparationOptions(key: EngineKey, source: PreparationSource): List<String> =
         headlessOptions(source) + "vf=${runtime.filter(key.slot, "prepare")}"
-
-    /** Untimed playback of a fixed frame sample with the prepared engine (never builds). */
-    internal fun benchmarkOptions(key: EngineKey, source: PreparationSource): List<String> =
-        headlessOptions(source) + listOf(
-            "untimed=yes",
-            "frames=$BENCHMARK_FRAMES",
-            "start=$BENCHMARK_START",
-            "vf=${runtime.filter(key.slot, "required")}",
-        )
 
     private fun headlessOptions(source: PreparationSource): List<String> = buildList {
         add("vo=null")

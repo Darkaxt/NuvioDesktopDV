@@ -12,7 +12,7 @@ data class AnimeJaNaiRuntimeUiState(
     val activity: String? = null,
     /** Last install/preparation failure. */
     val error: String? = null,
-    /** A closed playback needed an engine; e.g. "960x540 at 24 fps (Balanced) for Example". */
+    /** A closed playback needed an engine that is built automatically; e.g. "960x540 at 24 fps (Balanced)". */
     val pendingPreparation: String? = null,
     /** Last successfully prepared engine, for confirmation. */
     val lastPrepared: String? = null,
@@ -23,11 +23,6 @@ interface AnimeJaNaiRuntimeControls {
 
     /** Starts the pinned runtime download/installation; returns a refusal reason or null. */
     fun install(): String?
-
-    /** Prepares the engine the last closed playback needed, from that stream; refusal reason or null. */
-    fun preparePending(): String?
-
-    fun cancelPreparation()
 }
 
 /** Null where the platform has no AnimeJaNai path. */
