@@ -1,5 +1,27 @@
 # NuvioDesktop Personal Fork Parity Specification
 
+## 2026-12-13 fix: hide the Animation toggle while AnimeJaNai and SVP are off (0.1.42-nuviodv.11)
+
+The per-title Animation toggle only steers AnimeJaNai (animation) and SVP (live action), yet it
+was shown even with both Off in Settings, where it does nothing. 0f2469769 adds
+`PlayerSettingsUiState.animationEnhancementsEnabled` (AnimeJaNai or SVP mode Automatic):
+rememberAnimationToggle returns null without it, hiding the toggle on details, the
+continue-watching sheet, poster menus and the player, and enhancementPanelSupported also
+requires it, so the player's Enhancements panel/button is hidden. AnimationClassificationTest
+asserts it is false by default and true with either mode Automatic. Version bump 300a1b692
+(0.1.42-nuviodv.11, VERSION_CODE 60) is the last application commit.
+
+Verification: contract tests 11/11. Build ticket 222ab9fda9afd016da8884e99cc34ea7 attempt 1
+(`:composeApp:desktopTest :composeApp:packageReleaseMsi`) passed: 2529 tests in 362 suites,
+0 failures, 15 skipped, tree exit verified; ticket closed.
+
+Release: run 49133720522 (publish, windows) created normal release 0.1.42-nuviodv.11 at
+300a1b692. MSI sha256 366cabd224c1badace3301a9bc41a4a9666e1ae7834f2cb6becd6607a28ebcbb matches
+SHA256SUMS.txt and the GitHub digest; verify_nuviodv_windows_msi.py: ProductVersion 1.1.4211,
+0.1.42-nuviodv.11/60, SIMKL/MDBList/Trakt IDs present, Supabase configured, updater
+Darkaxt/NuvioDesktopDV, RPDB key, runtime pins libmpv-2.dll and ajn-mvtools.dll. Not installed
+locally.
+
 ## 2026-12-13 fix: Account settings sign-in without local wipe (0.1.42-nuviodv.10)
 
 A signed-out app that entered with cached profiles showed only "Sign Out" on Settings >
