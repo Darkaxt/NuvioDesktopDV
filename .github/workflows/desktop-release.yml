@@ -401,8 +401,9 @@ jobs:
           runtime_zip="${RUNNER_TEMP}/nuviodv-windows-x64.zip"
           curl --fail --location --retry 3 --silent --show-error \
             -o "${runtime_zip}" "https://github.com/Darkaxt/mpv/releases/download/${runtime_tag}/nuviodv-windows-x64.zip"
-          unzip -o -q -j "${runtime_zip}" "nuviodv-windows-x64/libmpv-2.dll" "nuviodv-windows-x64/ajn-mvtools.dll" \
-            -d "composeApp/src/desktopMain/native/windows/runtime"
+          # Windows runners have 7-Zip but no unzip.
+          7z e -y -bd -o"composeApp/src/desktopMain/native/windows/runtime" "${runtime_zip}" \
+            "nuviodv-windows-x64/libmpv-2.dll" "nuviodv-windows-x64/ajn-mvtools.dll"
           # runtime-pins.sha256 lists every bundled runtime file and its pinned SHA-256.
           native_dir="composeApp/src/desktopMain/native/windows"
           # Windows runners check text files out with CRLF; compare against an LF copy.
