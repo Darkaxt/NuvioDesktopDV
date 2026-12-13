@@ -1,5 +1,27 @@
 # NuvioDesktop Personal Fork Parity Specification
 
+## 2026-12-14 fix: desktop updater never offered updates (0.1.42-nuviodv.15)
+
+Root cause (client): desktop always uses ALL_RELEASES (hasSingleUpdateChannel), which checked
+only the first entry of GitHub's release list. That list is not version-ordered (live order
+.9, .8, .14, .13, .12, .11, .10, ...), so an installed .9 was compared with .9 and no update was
+ever offered. Fix e8a81e6af picks the highest semantic version when the first release is
+versioned (unversioned first release keeps upstream behaviour) and stops treating the
+-nuviodv.N counter as a prerelease on STABLE. NuvioDvReleaseOrderTest covers .9 -> .14 and
+.9 -> .10 on every channel. Builds .9-.14 cannot self-update; .15 must be installed manually
+once. Version bump bc63807b2 (0.1.42-nuviodv.15, VERSION_CODE 64) is the last application
+commit.
+
+Verification: build ticket 1d4ad1e09ed8276d9ad7b4b51795a22f attempt 1
+(`:composeApp:desktopTest`) passed: 2583 tests in 378 suites, 0 failures, 16 skipped, tree
+exit verified; ticket closed.
+
+Release: run 49180527785 (publish, windows) created normal release 0.1.42-nuviodv.15 at
+bc63807b2. MSI sha256 93ccc28016eff68337c3ed5c24ed774feea2d3cfe9aaa7d6a73cbb3128a8a69e matches
+SHA256SUMS.txt and the GitHub digest; verify_nuviodv_windows_msi.py: ProductVersion 1.1.4215,
+0.1.42-nuviodv.15/64, SIMKL/MDBList/Trakt IDs present, Supabase configured, updater
+Darkaxt/NuvioDesktopDV, RPDB key, runtime pins libmpv-2.dll and ajn-mvtools.dll. Not installed locally.
+
 ## 2026-12-13 sync: upstream/Dev 3703e347 (0.1.42-nuviodv.14)
 
 Merge 6ba30d9ff brings 9 upstream commits (player-selection) with no conflicts: desktop
