@@ -94,6 +94,21 @@ internal object AppUpdaterRepository {
         UpdateChannel.ALL_RELEASES -> "releases?per_page=20"
     }
 
+    // GitHub's release list is not ordered by version: editing or re-publishing
+    // an older release can move it to the top (NuvioDV .9 sat above .10-.14), so
+    // "first in the list" can be the running build and no update is ever offered.
+    // When the first release carries a semantic version, the newest version wins;
+    // an unversioned first release keeps the original first-in-order behaviour.
+    private fun newestAllReleasesCandidate(releases: List<GitHubReleaseDto>): GitHubReleaseDto? {
+        val first = releases.firstOrNull() ?: return null
+        if (VersionUtils.parse(first.tagName ?: first.name) == null) return first
+        return releases
+            .mapNotNull { release -> VersionUtils.parse(release.tagName ?: release.name)?.let { release to it } }
+            .maxByOrNull { it.second }
+            ?.first
+            ?: first
+    }
+
     internal fun selectUpdate(
         responseBody: String,
         channel: UpdateChannel,
@@ -112,7 +127,7 @@ internal object AppUpdaterRepository {
         }
         val eligibleReleases = ReleaseSelector.eligibleReleases(releases, channel)
         val releasesToCheck = if (channel == UpdateChannel.ALL_RELEASES) {
-            eligibleReleases.take(1)
+            listOfNotNull(newestAllReleasesCandidate(eligibleReleases))
         } else {
             eligibleReleases
         }
