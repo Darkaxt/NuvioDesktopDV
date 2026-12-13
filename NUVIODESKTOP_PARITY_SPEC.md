@@ -1,5 +1,29 @@
 # NuvioDesktop Personal Fork Parity Specification
 
+## 2026-12-13 sync: upstream/Dev 3703e347 (0.1.42-nuviodv.14)
+
+Merge 6ba30d9ff brings 9 upstream commits (player-selection) with no conflicts: desktop
+videos can open in mpv, VLC, IINA (macOS) or a user-chosen custom player, installed players
+are detected (Windows/Linux), an "open in external player" button joins the player header,
+and mpv/VLC/IINA playback status feeds Continue Watching and scrobbling. Streams with
+headers an external player cannot take stay in the built-in player. Desktop external-player
+settings use new desktop_* keys and no longer sync. Fork features are unchanged
+(identity/RPDB, playback details, AnimeJaNai/SVP + ledger, runtime pins, SIMKL/MDBList,
+updater); PlayerEngine.desktop.kt, animejanai/*, svp/*, HomePrefetch.desktop.kt and
+player_bridge.cpp were not touched by upstream (only the macOS player_bridge.mm). No
+desktop-only API entered commonMain. Version bump e8b1b7872 (0.1.42-nuviodv.14,
+VERSION_CODE 63) is the last application commit.
+
+Verification: contract tests 11/11. Build ticket 04f92a6c5d5ddcf21c751490ae600000 attempt 1
+(`:composeApp:desktopTest :composeApp:packageReleaseMsi`) passed: 2581 tests in 377 suites,
+0 failures, 16 skipped, tree exit verified; ticket closed.
+
+Release: run 49166023932 (publish, windows) created normal release 0.1.42-nuviodv.14 at
+e8b1b7872. MSI sha256 d3fdf60882df7fb56405570d8bf80658f27f88e9ad2e3d8cee628a0c7bb17d78 matches
+SHA256SUMS.txt and the GitHub digest; verify_nuviodv_windows_msi.py: ProductVersion 1.1.4214,
+0.1.42-nuviodv.14/63, SIMKL/MDBList/Trakt IDs present, Supabase configured, updater
+Darkaxt/NuvioDesktopDV, RPDB key, runtime pins libmpv-2.dll and ajn-mvtools.dll. Not installed locally.
+
 ## 2026-12-13 sync: upstream/Dev 3767ba87e (0.1.42-nuviodv.13)
 
 Merge a57ba451f brings 7 upstream commits with no conflicts: home keyboard scroll animation,
