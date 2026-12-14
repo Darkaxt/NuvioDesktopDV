@@ -1,5 +1,19 @@
 # NuvioDesktop Personal Fork Parity Specification
 
+## 2026-12-14 fix + upstream sync: Fusion badge rendering (0.1.43-nuviodv.16)
+
+Fusion badges looked small and pixelated (e.g. the "Master VHS Tape" pack, 96px-tall WebP art).
+Fix 11ebd38fd decodes badges at the drawn size with trilinear mipmaps (NuvioDesktopImageScaling
+.Disabled lets Coil size from layout), samples the still first frame of animated badges with
+mipmaps on heavy downscale, and sizes the preview dialog like nuviobadges.com (22dp, max 140dp).
+Merge 103a62855 takes upstream 6f09938e8 (0.1.43-beta: README cleanup, Windows mpv error level);
+the fork already defined MPV_LOG_LEVEL_ERROR, so upstream's duplicate was dropped and
+player_bridge.cpp is byte-identical to .15. Bump ddff8812a (0.1.43-nuviodv.16, VERSION_CODE 65)
+is the last application commit. desktopTest: 2583 passed, 0 failed, 16 skipped. Publish run
+49185243779; MSI NuvioDV-Windows-x64-0.1.43-nuviodv.16.msi sha256
+665c478e9ea36e6f4b0cfa998fb6fbcf2fbfc5eddfbfe94057e448f1bcc2624e matches SHA256SUMS.txt;
+verifier passed (ProductVersion 1.1.4316, updater Darkaxt/NuvioDesktopDV, runtime pins present).
+
 ## 2026-12-14 fix: desktop updater never offered updates (0.1.42-nuviodv.15)
 
 Root cause (client): desktop always uses ALL_RELEASES (hasSingleUpdateChannel), which checked
