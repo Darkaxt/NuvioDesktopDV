@@ -30,6 +30,7 @@ import com.nuvio.app.features.debrid.DebridSettingsRepository
 import com.nuvio.app.features.debrid.DirectDebridPlaybackResolver
 import com.nuvio.app.features.details.MetaDetailsRepository
 import com.nuvio.app.features.details.MetaVideo
+import com.nuvio.app.features.details.numberedEpisodesInViewingOrder
 import com.nuvio.app.features.p2p.P2pSettingsRepository
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -677,6 +678,8 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                     if (ActivePlaybackTitle.current == playing) ActivePlaybackTitle.current = null
                 }
             }
+            // Resume and track effects identify a torrent by its logical URL, even after it resolves to HTTP.
+            val controllerSourceUrl = activeSourceUrl.takeIf { sourceAvailable }
             PlatformPlayerSurface(
                 sourceUrl = surfaceSource?.sourceUrl.orEmpty(),
                 sourceAvailable = sourceAvailable,
@@ -712,7 +715,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                 onControllerReady = { controller ->
                     playerController = controller.takeIf { sourceAvailable }
                     playerLifecycleController = controller
-                    playerControllerSourceUrl = surfaceSource?.sourceUrl
+                    playerControllerSourceUrl = controllerSourceUrl
                 },
                 onSnapshot = { snapshot ->
                     if (!updatePlaybackSnapshot(snapshot)) return@PlatformPlayerSurface
@@ -2023,8 +2026,9 @@ private fun PlayerScreenRuntime.buildPlayerControlEpisodeItems(): List<PlayerCon
     val items = mutableListOf<PlayerControlEpisodeItem>()
     // byVideoId is a computed property that regroups every progress entry, so read it once.
     val progressByVideoId = watchProgressUiState.byVideoId
-    for ((index, video) in playerMetaVideos.withIndex()) {
-        if (video.season == null && video.episode == null) continue
+    // Addons can send a season's episodes out of order, so list them in viewing order. Each item
+    // keeps its index in playerMetaVideos, which "selectEpisode" uses to find the episode.
+    for ((index, video) in playerMetaVideos.numberedEpisodesInViewingOrder()) {
         val episodeVideoId = buildPlaybackVideoId(
             parentMetaId = parentMetaId,
             seasonNumber = video.season,
