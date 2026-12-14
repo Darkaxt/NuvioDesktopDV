@@ -1,5 +1,13 @@
 # NuvioDesktop Personal Fork Parity Specification
 
+## 2026-12-14 upstream sync e0625970 -> 0.1.44-nuviodv.18
+
+- Merged upstream NuvioMedia/NuvioDesktop Dev e0625970a (merge 0d9e6a1e5, upstream 0.1.44-beta): Romanian and Russian desktop translations, Linux player control scaling fix (not built).
+- Conflict: DesktopVersion.properties kept the fork's value in the merge; bump f9bb7160d sets VERSION_NAME 0.1.44-nuviodv.18, VERSION_CODE 67 (last application commit).
+- Secret grep: 0 key-prefix hits; 5 "TMDB" matches are Russian UI strings only.
+- desktopTest through the Gradle gate: 2585 tests, 16 skipped, 0 failures, 0 errors.
+- Publish run 49395922829 (Windows only): release 0.1.44-nuviodv.18, non-draft, non-prerelease. MSI NuvioDV-Windows-x64-0.1.44-nuviodv.18.msi sha256 459bddcf74d09191b41b0919ac229f4c264ce04f547e2c63a9ed096091375814; SHA256SUMS verified; MSI verifier passed (ProductVersion 1.1.4418, code 67, updater Darkaxt/NuvioDesktopDV, SIMKL/MDBList config present). Not installed locally.
+
 ## 2026-12-14 upstream sync 60b6f60d -> 0.1.43-nuviodv.17
 
 - Merged upstream NuvioMedia/NuvioDesktop Dev 60b6f60d5 (merge 809bff6c8): IntroDB timestamps in total minutes/seconds, Episodes list sorted by season/episode, torrent controllers matched to the logical source on resume, static focus-GIF tracking separate from the GIF codec cache, Linux overlay flicker fix (not built).
