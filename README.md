@@ -18,12 +18,6 @@ This is a personal fork of [Nuvio Desktop](https://github.com/NuvioMedia/NuvioDe
 
 The Windows package uses the separate **NuvioDV** product, storage, shortcut, and updater identity so it can coexist with standard Nuvio. Download this fork from [Darkaxt/NuvioDesktopDV releases](https://github.com/Darkaxt/NuvioDesktopDV/releases/latest). Fork-only patches may be retired when upstream provides equivalent fixes. Broader player expansion is outside the current scope.
 
-## ⚠️ Alpha Software - Slow Development - Testers Only
-
-Nuvio Desktop is currently in alpha and is intended only for testers. It is under development and is not suitable for daily use.
-
-Expect breaking changes with every update. Features, settings, stored data, and compatibility may change or stop working without notice. Do not rely on this build as your primary media app, and report any issues you encounter during testing.
-
 ## Get Nuvio Desktop
 
 Download the latest NuvioDV build from [the fork's GitHub Releases](https://github.com/Darkaxt/NuvioDesktopDV/releases/latest).
