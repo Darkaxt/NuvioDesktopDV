@@ -1,5 +1,13 @@
 # NuvioDesktop Personal Fork Parity Specification
 
+## 2026-12-15 Badge size setting -> 0.1.44-nuviodv.20
+
+- User request: long labels in badge packs such as GMK Keycaps (300x96 art with small lettering) were hard to read at 22px; the user chose a Badge size setting.
+- 0ce7721a6: Settings > Streams > Badge size offers Small 16px, Website 22px (default) and Large 32px. Stream image badges, label badges, the SIZE badge and the badge preview follow it; width follows each image's aspect ratio, capped at about 6.4x the height; text badge fonts scale with the height. The player overlay keeps its own size. Stored locally as stream_badge_size; not in the sync keys.
+- Bump 9180b3102: VERSION_NAME 0.1.44-nuviodv.20, VERSION_CODE 69 (last application commit).
+- desktopTest through the Gradle gate: 2585 tests, 16 skipped, 0 failures, 0 errors.
+- Publish run 49415431967 (Windows only): non-draft, non-prerelease. MSI sha256 2fcfecccfddc37563c2593db9aeb849fc67635006c05a730b505febb206001be; SHA256SUMS verified; MSI verifier passed (ProductVersion 1.1.4420, code 69, updater Darkaxt/NuvioDesktopDV). Not installed locally.
+
 ## 2026-12-14 stream badge size -> 0.1.44-nuviodv.19
 
 - ac9613855: stream-card Fusion badges use the nuviobadges.com size (22dp art, at most 140dp wide); the separate PREVIEW size is folded into STREAM.
