@@ -1,5 +1,13 @@
 # NuvioDesktop Personal Fork Parity Specification
 
+## 2026-12-14 stream badge size -> 0.1.44-nuviodv.19
+
+- ac9613855: stream-card Fusion badges use the nuviobadges.com size (22dp art, at most 140dp wide); the separate PREVIEW size is folded into STREAM.
+- 27ba44ad0: label and SIZE text badges are 22dp tall, matching the visible badge art instead of the 28dp padded chip.
+- Bump 94b391056: VERSION_NAME 0.1.44-nuviodv.19, VERSION_CODE 68 (last application commit).
+- desktopTest (with ac9613855): 2585 tests, 16 skipped, 0 failures; compileKotlinDesktop after 27ba44ad0 passed.
+- Publish run 49407813574 (Windows only): non-draft, non-prerelease. MSI sha256 21fef68718d638535210f5f44e4bcd2875089b9e8a15fcaaddb6fb913d838f45; SHA256SUMS verified; MSI verifier passed (ProductVersion 1.1.4419, code 68, updater Darkaxt/NuvioDesktopDV). Not installed locally.
+
 ## 2026-12-14 upstream sync e0625970 -> 0.1.44-nuviodv.18
 
 - Merged upstream NuvioMedia/NuvioDesktop Dev e0625970a (merge 0d9e6a1e5, upstream 0.1.44-beta): Romanian and Russian desktop translations, Linux player control scaling fix (not built).
