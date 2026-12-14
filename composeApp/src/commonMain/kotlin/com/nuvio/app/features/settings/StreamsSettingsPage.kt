@@ -689,7 +689,7 @@ private fun BadgePreviewDialog(
                                     tagColor = filter.tagColor,
                                     tagStyle = filter.tagStyle,
                                     borderColor = filter.borderColor,
-                                    size = StreamBadgeChipSize.PREVIEW,
+                                    size = StreamBadgeChipSize.STREAM,
                                 )
                             }
                         }

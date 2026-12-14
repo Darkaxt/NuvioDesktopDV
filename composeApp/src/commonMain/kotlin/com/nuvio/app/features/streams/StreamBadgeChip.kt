@@ -65,13 +65,14 @@ internal enum class StreamBadgeChipSize(
     val horizontalPadding: Dp,
     val verticalPadding: Dp,
 ) {
+    // Matches how badge sites such as nuviobadges.com show a badge (22px tall, at most 140px wide).
     STREAM(
-        containerHeight = 20.dp,
-        imageHeight = 16.dp,
-        minImageWidth = 34.dp,
-        maxImageWidth = 92.dp,
-        horizontalPadding = 3.dp,
-        verticalPadding = 2.dp,
+        containerHeight = 28.dp,
+        imageHeight = 22.dp,
+        minImageWidth = 46.dp,
+        maxImageWidth = 140.dp,
+        horizontalPadding = 4.dp,
+        verticalPadding = 3.dp,
     ),
     PLAYER(
         containerHeight = 17.dp,
@@ -80,15 +81,6 @@ internal enum class StreamBadgeChipSize(
         maxImageWidth = 78.dp,
         horizontalPadding = 3.dp,
         verticalPadding = 2.dp,
-    ),
-    // Matches how badge sites such as nuviobadges.com preview a pack (22px tall, at most 140px wide).
-    PREVIEW(
-        containerHeight = 28.dp,
-        imageHeight = 22.dp,
-        minImageWidth = 46.dp,
-        maxImageWidth = 140.dp,
-        horizontalPadding = 4.dp,
-        verticalPadding = 3.dp,
     ),
 }
 
