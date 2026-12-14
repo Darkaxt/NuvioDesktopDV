@@ -1,5 +1,13 @@
 # NuvioDesktop Personal Fork Parity Specification
 
+## 2026-12-14 upstream sync 60b6f60d -> 0.1.43-nuviodv.17
+
+- Merged upstream NuvioMedia/NuvioDesktop Dev 60b6f60d5 (merge 809bff6c8): IntroDB timestamps in total minutes/seconds, Episodes list sorted by season/episode, torrent controllers matched to the logical source on resume, static focus-GIF tracking separate from the GIF codec cache, Linux overlay flicker fix (not built).
+- Conflicts: PlayerScreenRuntimeUi.kt kept both the fork's active-title classification and upstream's controller source URL; CollectionCardRemoteImage.desktop.kt kept the fork's hover-only GIF loading (no visible-card prefetch) with upstream's static-image tracking.
+- Bump bc47a68b7: VERSION_NAME 0.1.43-nuviodv.17, VERSION_CODE 66 (last application commit).
+- desktopTest through the Gradle gate: 2585 tests, 16 skipped, 0 failures, 0 errors.
+- Publish run 49372612996 (Windows only): release 0.1.43-nuviodv.17, non-draft, non-prerelease. MSI NuvioDV-Windows-x64-0.1.43-nuviodv.17.msi sha256 73ff105be2f090b3ee2952f5df4944d82519d263e40ed873a3680aa0779efda0; SHA256SUMS verified; MSI verifier passed (ProductVersion 1.1.4317, code 66, updater Darkaxt/NuvioDesktopDV, SIMKL/MDBList config present). Not installed locally.
+
 ## 2026-12-14 fix + upstream sync: Fusion badge rendering (0.1.43-nuviodv.16)
 
 Fusion badges looked small and pixelated (e.g. the "Master VHS Tape" pack, 96px-tall WebP art).
