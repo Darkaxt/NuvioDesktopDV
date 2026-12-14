@@ -134,12 +134,22 @@ private class AnimatedSkiaPainter(
         }
         // The Skia image is drawn directly. Compose's ImageBitmap wrapper would allocate a native copy of every
         // frame that is only freed when the JVM garbage-collects, which grows native memory into gigabytes.
+        // Playing frames arrive already resampled to about the drawn size. The still first frame does not, and a
+        // heavy downscale of it with plain bilinear sampling aliases (badge text breaks up), so it uses mipmaps,
+        // which Skia builds once for the immutable image.
+        val sampling = if (
+            image.width >= drawSize.width * MinDownscaleRatio || image.height >= drawSize.height * MinDownscaleRatio
+        ) {
+            FilterMipmap(FilterMode.LINEAR, MipmapMode.LINEAR)
+        } else {
+            SamplingMode.LINEAR
+        }
         drawIntoCanvas { canvas ->
             canvas.skiaCanvas.drawImageRect(
                 image,
                 Rect.makeWH(image.width.toFloat(), image.height.toFloat()),
                 Rect.makeWH(drawSize.width.toFloat(), drawSize.height.toFloat()),
-                SamplingMode.LINEAR,
+                sampling,
                 paint,
                 true,
             )

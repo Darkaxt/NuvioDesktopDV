@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.LocalPlatformContext
 import com.nuvio.app.core.ui.NuvioDesktopAnimation
 import com.nuvio.app.core.ui.NuvioAsyncImage
+import com.nuvio.app.core.ui.NuvioDesktopImageScaling
 import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.usenet.usenetBadgeText
@@ -80,11 +81,12 @@ internal enum class StreamBadgeChipSize(
         horizontalPadding = 3.dp,
         verticalPadding = 2.dp,
     ),
+    // Matches how badge sites such as nuviobadges.com preview a pack (22px tall, at most 140px wide).
     PREVIEW(
-        containerHeight = 24.dp,
-        imageHeight = 18.dp,
-        minImageWidth = 38.dp,
-        maxImageWidth = 112.dp,
+        containerHeight = 28.dp,
+        imageHeight = 22.dp,
+        minImageWidth = 46.dp,
+        maxImageWidth = 140.dp,
         horizontalPadding = 4.dp,
         verticalPadding = 3.dp,
     ),
@@ -130,6 +132,9 @@ internal fun StreamBadgeChip(
                 .widthIn(min = size.minImageWidth, max = size.maxImageWidth)
                 .clip(shape),
             contentScale = ContentScale.Fit,
+            // Badge art is several times larger than the chip. Decoding at the drawn size downsamples it once
+            // with mipmaps, instead of squeezing the full image at every draw, which looked pixelated.
+            desktopImageScaling = NuvioDesktopImageScaling.Disabled,
             desktopAnimation = NuvioDesktopAnimation.Always,
         )
     }
