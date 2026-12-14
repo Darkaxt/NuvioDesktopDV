@@ -23,6 +23,7 @@ data class StreamBadgeSettingsUiState(
     val showInPlayer: Boolean = false,
     val playerBadgeSource: String = "",
     val badgePlacement: StreamBadgePlacement = StreamBadgePlacement.BOTTOM,
+    val badgeSize: StreamBadgeSize = StreamBadgeSize.WEBSITE,
     val backgroundMode: StreamBackgroundMode = StreamBackgroundMode.Normal,
 )
 
@@ -34,6 +35,13 @@ enum class StreamBackgroundMode {
 enum class StreamBadgePlacement {
     TOP,
     BOTTOM,
+}
+
+/** How tall stream badges are drawn. Badge packs draw long labels small, so a larger size keeps them readable. */
+enum class StreamBadgeSize(val imageHeightDp: Int) {
+    SMALL(16),
+    WEBSITE(22),
+    LARGE(32),
 }
 
 object StreamBadgeSettingsRepository {
@@ -53,6 +61,7 @@ object StreamBadgeSettingsRepository {
     private var showInPlayer = false
     private var playerBadgeSource = ""
     private var badgePlacement = StreamBadgePlacement.BOTTOM
+    private var badgeSize = StreamBadgeSize.WEBSITE
     private var backgroundMode = StreamBackgroundMode.Normal
 
     fun ensureLoaded() {
@@ -72,6 +81,7 @@ object StreamBadgeSettingsRepository {
         showInPlayer = false
         playerBadgeSource = ""
         badgePlacement = StreamBadgePlacement.BOTTOM
+        badgeSize = StreamBadgeSize.WEBSITE
         backgroundMode = StreamBackgroundMode.Normal
         _uiState.value = StreamBadgeSettingsUiState()
     }
@@ -186,6 +196,14 @@ object StreamBadgeSettingsRepository {
         publish()
     }
 
+    fun setBadgeSize(size: StreamBadgeSize) {
+        ensureLoaded()
+        if (badgeSize == size) return
+        badgeSize = size
+        StreamBadgeSettingsStorage.saveStreamBadgeSize(size.name)
+        publish()
+    }
+
     fun setBackgroundMode(mode: StreamBackgroundMode) {
         ensureLoaded()
         if (backgroundMode == mode) return
@@ -217,6 +235,9 @@ object StreamBadgeSettingsRepository {
                 }
             }
             ?: StreamBadgePlacement.BOTTOM
+        badgeSize = StreamBadgeSettingsStorage.loadStreamBadgeSize()
+            ?.let { stored -> StreamBadgeSize.entries.firstOrNull { it.name.equals(stored, ignoreCase = true) } }
+            ?: StreamBadgeSize.WEBSITE
         if (legacyRules != null) {
             saveStreamBadgeRules()
             StreamBadgeSettingsStorage.clearLegacyDebridStreamBadgeRules()
@@ -232,6 +253,7 @@ object StreamBadgeSettingsRepository {
             showInPlayer = showInPlayer,
             playerBadgeSource = playerBadgeSource,
             badgePlacement = badgePlacement,
+            badgeSize = badgeSize,
             backgroundMode = backgroundMode,
         )
     }

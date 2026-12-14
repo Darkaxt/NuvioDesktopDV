@@ -18,6 +18,7 @@ actual object StreamBadgeSettingsStorage {
     private const val playerBadgeSourceKey = "player_badge_source"
     private const val streamBackgroundModeKey = "stream_background_mode"
     private const val streamBadgePlacementKey = "stream_badge_placement"
+    private const val streamBadgeSizeKey = "stream_badge_size"
     private const val legacyDebridStreamBadgeRulesKey = "debrid_stream_badge_rules"
     private val syncKeys = listOf(streamBadgeRulesKey, showFileSizeBadgesKey, showInPlayerKey, playerBadgeSourceKey, streamBadgePlacementKey, streamBackgroundModeKey)
 
@@ -61,6 +62,12 @@ actual object StreamBadgeSettingsStorage {
 
     actual fun saveStreamBadgePlacement(placement: String) {
         saveString(streamBadgePlacementKey, placement)
+    }
+
+    actual fun loadStreamBadgeSize(): String? = loadString(streamBadgeSizeKey)
+
+    actual fun saveStreamBadgeSize(size: String) {
+        saveString(streamBadgeSizeKey, size)
     }
 
     actual fun loadLegacyDebridStreamBadgeRules(): String? =

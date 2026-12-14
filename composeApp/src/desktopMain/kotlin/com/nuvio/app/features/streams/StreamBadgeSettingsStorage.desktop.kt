@@ -18,6 +18,7 @@ internal actual object StreamBadgeSettingsStorage {
     private const val playerBadgeSourceKey = "player_badge_source"
     private const val streamBackgroundModeKey = "stream_background_mode"
     private const val streamBadgePlacementKey = "stream_badge_placement"
+    private const val streamBadgeSizeKey = "stream_badge_size"
     private const val legacyDebridStreamBadgeRulesKey = "debrid_stream_badge_rules"
     private val syncKeys = listOf(streamBadgeRulesKey, showFileSizeBadgesKey, showInPlayerKey, playerBadgeSourceKey, streamBadgePlacementKey, streamBackgroundModeKey)
     private val store = DesktopStorage.store("nuvio_stream_badge_settings")
@@ -37,6 +38,8 @@ internal actual object StreamBadgeSettingsStorage {
     actual fun saveStreamBackgroundMode(mode: String) = saveString(streamBackgroundModeKey, mode)
     actual fun loadStreamBadgePlacement(): String? = loadString(streamBadgePlacementKey)
     actual fun saveStreamBadgePlacement(placement: String) = saveString(streamBadgePlacementKey, placement)
+    actual fun loadStreamBadgeSize(): String? = loadString(streamBadgeSizeKey)
+    actual fun saveStreamBadgeSize(size: String) = saveString(streamBadgeSizeKey, size)
 
     actual fun loadLegacyDebridStreamBadgeRules(): String? =
         legacyDebridStore.getString(ProfileScopedKey.of(legacyDebridStreamBadgeRulesKey))

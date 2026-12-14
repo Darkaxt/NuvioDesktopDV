@@ -1022,6 +1022,11 @@
     <string name="settings_stream_badge_position_dialog_description">Select where stream badges appear on stream cards.</string>
     <string name="settings_stream_badge_position_top">Top</string>
     <string name="settings_stream_badge_position_bottom">Bottom</string>
+    <string name="settings_stream_badge_size_title">Badge size</string>
+    <string name="settings_stream_badge_size_dialog_description">Badge packs draw long labels small. A larger size keeps them readable.</string>
+    <string name="settings_stream_badge_size_small">Small (16px)</string>
+    <string name="settings_stream_badge_size_website">Website (22px)</string>
+    <string name="settings_stream_badge_size_large">Large (32px)</string>
     <string name="settings_stream_badge_urls_title">Fusion badge URLs</string>
     <string name="settings_stream_badge_urls_description">Import up to %1$d Fusion-style stream badge JSON URLs. Each URL can be updated or deleted separately.</string>
     <string name="settings_stream_badge_urls_search_description">Manage imported Fusion-style stream badge JSON URLs.</string>

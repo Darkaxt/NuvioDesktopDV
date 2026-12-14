@@ -52,11 +52,17 @@ import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.streams.STREAM_BADGE_IMPORT_LIMIT
 import com.nuvio.app.features.streams.StreamBadgeChip
-import com.nuvio.app.features.streams.StreamBadgeChipSize
+import com.nuvio.app.features.streams.rememberStreamBadgeChipSize
 import com.nuvio.app.features.streams.StreamBadgeFilter
 import com.nuvio.app.features.streams.StreamBadgeImport
 import com.nuvio.app.features.streams.StreamBadgeImportResult
 import com.nuvio.app.features.streams.StreamBadgePlacement
+import com.nuvio.app.features.streams.StreamBadgeSize
+import nuvio.composeapp.generated.resources.settings_stream_badge_size_title
+import nuvio.composeapp.generated.resources.settings_stream_badge_size_dialog_description
+import nuvio.composeapp.generated.resources.settings_stream_badge_size_small
+import nuvio.composeapp.generated.resources.settings_stream_badge_size_website
+import nuvio.composeapp.generated.resources.settings_stream_badge_size_large
 import com.nuvio.app.features.streams.StreamBadgeRules
 import com.nuvio.app.features.streams.StreamBadgeSettingsRepository
 import com.nuvio.app.features.streams.StreamBackgroundMode
@@ -113,6 +119,7 @@ internal fun LazyListScope.streamsSettingsContent(isTablet: Boolean) {
         val currentRules = currentSettings.rules
         var showBadgeImportDialog by rememberSaveable { mutableStateOf(false) }
         var showBadgePositionDialog by rememberSaveable { mutableStateOf(false) }
+        var showBadgeSizeDialog by rememberSaveable { mutableStateOf(false) }
         var showPlayerBadgesDialog by rememberSaveable { mutableStateOf(false) }
         var showBackgroundDialog by rememberSaveable { mutableStateOf(false) }
         val badgePlacementLabel = streamBadgePlacementLabel(currentSettings.badgePlacement)
@@ -134,6 +141,12 @@ internal fun LazyListScope.streamsSettingsContent(isTablet: Boolean) {
                     description = badgePlacementLabel,
                     isTablet = isTablet,
                     onClick = { showBadgePositionDialog = true },
+                )
+                SettingsNavigationRow(
+                    title = stringResource(Res.string.settings_stream_badge_size_title),
+                    description = streamBadgeSizeLabel(currentSettings.badgeSize),
+                    isTablet = isTablet,
+                    onClick = { showBadgeSizeDialog = true },
                 )
                 SettingsNavigationRow(
                     title = stringResource(Res.string.settings_stream_badge_urls_title),
@@ -219,6 +232,17 @@ internal fun LazyListScope.streamsSettingsContent(isTablet: Boolean) {
             )
         }
 
+        if (showBadgeSizeDialog) {
+            StreamBadgeSizeDialog(
+                selectedSize = currentSettings.badgeSize,
+                onSizeSelected = { size ->
+                    StreamBadgeSettingsRepository.setBadgeSize(size)
+                    showBadgeSizeDialog = false
+                },
+                onDismiss = { showBadgeSizeDialog = false },
+            )
+        }
+
         if (showBadgePositionDialog) {
             StreamBadgePositionDialog(
                 selectedPlacement = currentSettings.badgePlacement,
@@ -227,6 +251,57 @@ internal fun LazyListScope.streamsSettingsContent(isTablet: Boolean) {
                     showBadgePositionDialog = false
                 },
                 onDismiss = { showBadgePositionDialog = false },
+            )
+        }
+    }
+}
+
+@Composable
+private fun streamBadgeSizeLabel(size: StreamBadgeSize): String =
+    when (size) {
+        StreamBadgeSize.SMALL -> stringResource(Res.string.settings_stream_badge_size_small)
+        StreamBadgeSize.WEBSITE -> stringResource(Res.string.settings_stream_badge_size_website)
+        StreamBadgeSize.LARGE -> stringResource(Res.string.settings_stream_badge_size_large)
+    }
+
+@Composable
+@OptIn(ExperimentalMaterial3Api::class)
+private fun StreamBadgeSizeDialog(
+    selectedSize: StreamBadgeSize,
+    onSizeSelected: (StreamBadgeSize) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val tokens = MaterialTheme.nuvio
+    DialogSurface(
+        onDismissRequest = onDismiss,
+        title = stringResource(Res.string.settings_stream_badge_size_title),
+    ) {
+        Text(
+            text = stringResource(Res.string.settings_stream_badge_size_dialog_description),
+            style = MaterialTheme.typography.bodyMedium,
+            color = tokens.colors.textSecondary,
+        )
+        StreamBadgeSize.entries.forEach { size ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(tokens.spacing.controlGap),
+            ) {
+                RadioButton(
+                    selected = size == selectedSize,
+                    onClick = { onSizeSelected(size) },
+                )
+                Text(
+                    text = streamBadgeSizeLabel(size),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = tokens.colors.textPrimary,
+                )
+            }
+        }
+        DialogButtons {
+            DialogButton(
+                text = stringResource(Res.string.action_cancel),
+                onClick = onDismiss,
             )
         }
     }
@@ -689,7 +764,7 @@ private fun BadgePreviewDialog(
                                     tagColor = filter.tagColor,
                                     tagStyle = filter.tagStyle,
                                     borderColor = filter.borderColor,
-                                    size = StreamBadgeChipSize.STREAM,
+                                    size = rememberStreamBadgeChipSize(),
                                 )
                             }
                         }
