@@ -49,6 +49,7 @@ internal fun rememberStreamSizeLabelFormat(): (String) -> String {
     }
 }
 
+// Text badges (labels, file size) are as tall as the visible badge art, not its padded chip, so they line up.
 internal object StreamBadgeChipDefaults {
     val shape = RoundedCornerShape(NuvioTokens.Radius.sm)
     val fileSizeHorizontalPadding = NuvioTokens.Space.s6
@@ -155,7 +156,7 @@ internal fun StreamLabelBadge(badge: StreamBadge) {
     val shape = StreamBadgeChipDefaults.shape
     Box(
         modifier = Modifier
-            .height(StreamBadgeChipSize.STREAM.containerHeight)
+            .height(StreamBadgeChipSize.STREAM.imageHeight)
             .clip(shape)
             .background(background)
             .padding(horizontal = StreamBadgeChipDefaults.fileSizeHorizontalPadding),
@@ -191,7 +192,7 @@ internal fun StreamFileSizeBadge(stream: StreamItem) {
     val badgeShape = StreamBadgeChipDefaults.shape
     Box(
         modifier = Modifier
-            .height(StreamBadgeChipSize.STREAM.containerHeight)
+            .height(StreamBadgeChipSize.STREAM.imageHeight)
             .clip(badgeShape)
             .background(tokens.colors.surfacePopover)
             .border(tokens.borders.thin, tokens.colors.borderSubtle, badgeShape)
