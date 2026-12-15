@@ -1,5 +1,13 @@
 # NuvioDesktop Personal Fork Parity Specification
 
+## 2026-12-15 Pack look on every label, release-group parsing -> 0.1.44-nuviodv.26
+
+- User report on .25 (enamel-pins pack): the release group BTM still used the default chip; every unmanaged label, including the inner addon (Orion), should use the template; release groups showed parsed tag runs (dl.dual.ddp5.1.atmos, dl.hdr.h.265.master5.mkv).
+- 2b44b7d01: BadgePackTemplate.lookFor gives a slot's own template or the pack's general look (edition, source, codec, audio, visual, channels, language, in that order). Release group, inner addon, service, a source's own labels (CACHED) and slot-less chips use it; container, indexer and network text chips carry their slots. A dotted run with any video/audio tag part is rejected as a release group; dotted names without tags (YTS.MX) stay.
+- Bump 35334de9a: VERSION_NAME 0.1.44-nuviodv.26, VERSION_CODE 75 (last application commit).
+- desktopTest through the Gradle gate: 2645 tests, 16 skipped, 0 failures, 0 errors (attempt 2; attempt 1 was the red run of the new release-group test before the fix).
+- Publish run 49591841171 (Windows only): non-draft, non-prerelease. MSI sha256 afa9a20028111ae16152e2eaa5432919ba062dd938d4472a1588b9c1c07473e9; SHA256SUMS verified; MSI verifier passed (ProductVersion 1.1.4426, code 75, updater Darkaxt/NuvioDesktopDV, RPDB key, runtime pins libmpv-2.dll and ajn-mvtools.dll). In-app rendering not visually checked; not installed locally.
+
 ## 2026-12-15 Fallback badges in the pack's look -> 0.1.44-nuviodv.25
 
 - User request: values a badge pack has no badge for (DD+, 5.1, a language, HEVC) should show in the pack's own look instead of the plain chip: plate packs draw the value on the pack's plate in a matched font and colour, lettering-only packs use the matched font and colour; focus on the packs with 150+ badges.
