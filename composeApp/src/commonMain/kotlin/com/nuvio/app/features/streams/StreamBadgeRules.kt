@@ -192,6 +192,7 @@ object StreamBadgeMatcher {
     fun compile(rules: StreamBadgeRules): List<CompiledStreamBadgeFilter> {
         if (!rules.hasImport) return emptyList()
         return rules.normalized().imports.filter { it.isActive }.flatMap { import ->
+            val groupNames = import.groups.associate { it.id to it.name }
             import.filters.mapNotNull { filter ->
                 if (!filter.isEnabled || filter.name.isBlank() || filter.pattern.isBlank()) {
                     return@mapNotNull null
@@ -206,6 +207,7 @@ object StreamBadgeMatcher {
                         tagStyle = filter.tagStyle,
                         textColor = filter.textColor,
                         borderColor = filter.borderColor,
+                        group = "${groupNames[filter.groupId].orEmpty()} ${filter.groupId}".trim().lowercase(),
                     ),
                     regex = regex,
                     groupId = filter.groupId,
@@ -308,7 +310,7 @@ object StreamBadgeMatcher {
             resolve?.torrentName,
             stream.name,
             stream.title,
-            stream.description,
+            stream.description?.let { NuvioFormatter.matchableText(it) },
             parsed?.rawTitle,
             parsed?.parsedTitle,
             parsed?.resolution,

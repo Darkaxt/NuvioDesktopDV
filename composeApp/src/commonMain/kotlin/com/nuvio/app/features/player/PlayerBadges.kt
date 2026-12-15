@@ -18,6 +18,7 @@ import com.nuvio.app.features.streams.StreamBadgeChipSize
 import com.nuvio.app.features.streams.StreamBadgeImage
 import com.nuvio.app.features.streams.StreamBadgeMatcher
 import com.nuvio.app.features.streams.StreamBadgeSettingsRepository
+import com.nuvio.app.features.streams.dedupePerSlot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.stringResource
@@ -59,8 +60,10 @@ internal fun PlayerScreenRuntime.rememberPlayerBadges(): List<StreamBadge> {
         produceState(initialValue = emptyList<StreamBadge>(), filters, playbackCandidate) {
             val compiled = filters ?: return@produceState
             value = withContext(Dispatchers.Default) {
-                StreamBadgeMatcher.matchedPlayerBadges(playbackCandidate, metaCandidates, compiled)
-                    .filter { it.imageURL.isNotBlank() }
+                dedupePerSlot(
+                    StreamBadgeMatcher.matchedPlayerBadges(playbackCandidate, metaCandidates, compiled)
+                        .filter { it.imageURL.isNotBlank() },
+                )
             }
         }.value
     }

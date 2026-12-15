@@ -25,6 +25,7 @@ data class StreamBadgeSettingsUiState(
     val badgePlacement: StreamBadgePlacement = StreamBadgePlacement.BOTTOM,
     val badgeSize: StreamBadgeSize = StreamBadgeSize.WEBSITE,
     val backgroundMode: StreamBackgroundMode = StreamBackgroundMode.Normal,
+    val cardFormatter: StreamCardFormatterKind = StreamCardFormatterKind.NUVIODV_STANDARD,
 )
 
 enum class StreamBackgroundMode {
@@ -63,6 +64,7 @@ object StreamBadgeSettingsRepository {
     private var badgePlacement = StreamBadgePlacement.BOTTOM
     private var badgeSize = StreamBadgeSize.WEBSITE
     private var backgroundMode = StreamBackgroundMode.Normal
+    private var cardFormatter = StreamCardFormatterKind.NUVIODV_STANDARD
 
     fun ensureLoaded() {
         if (hasLoaded) return
@@ -83,6 +85,7 @@ object StreamBadgeSettingsRepository {
         badgePlacement = StreamBadgePlacement.BOTTOM
         badgeSize = StreamBadgeSize.WEBSITE
         backgroundMode = StreamBackgroundMode.Normal
+        cardFormatter = StreamCardFormatterKind.NUVIODV_STANDARD
         _uiState.value = StreamBadgeSettingsUiState()
     }
 
@@ -204,6 +207,14 @@ object StreamBadgeSettingsRepository {
         publish()
     }
 
+    fun setCardFormatter(formatter: StreamCardFormatterKind) {
+        ensureLoaded()
+        if (cardFormatter == formatter) return
+        cardFormatter = formatter
+        StreamBadgeSettingsStorage.saveStreamCardFormatter(formatter.name)
+        publish()
+    }
+
     fun setBackgroundMode(mode: StreamBackgroundMode) {
         ensureLoaded()
         if (backgroundMode == mode) return
@@ -235,6 +246,9 @@ object StreamBadgeSettingsRepository {
                 }
             }
             ?: StreamBadgePlacement.BOTTOM
+        cardFormatter = StreamBadgeSettingsStorage.loadStreamCardFormatter()
+            ?.let { stored -> StreamCardFormatterKind.entries.firstOrNull { it.name.equals(stored, ignoreCase = true) } }
+            ?: StreamCardFormatterKind.NUVIODV_STANDARD
         badgeSize = StreamBadgeSettingsStorage.loadStreamBadgeSize()
             ?.let { stored -> StreamBadgeSize.entries.firstOrNull { it.name.equals(stored, ignoreCase = true) } }
             ?: StreamBadgeSize.WEBSITE
@@ -255,6 +269,7 @@ object StreamBadgeSettingsRepository {
             badgePlacement = badgePlacement,
             badgeSize = badgeSize,
             backgroundMode = backgroundMode,
+            cardFormatter = cardFormatter,
         )
     }
 

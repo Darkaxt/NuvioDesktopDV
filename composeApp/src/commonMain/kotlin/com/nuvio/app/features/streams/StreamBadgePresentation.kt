@@ -29,6 +29,13 @@ object StreamBadgePresentation {
 
     fun hasFilters(rules: StreamBadgeRules): Boolean = compiledFilters(rules).isNotEmpty()
 
+    /** The compiled filters of [rules], for looking values up in a card slot (languages, indexer, network). */
+    internal fun lookupFilters(rules: StreamBadgeRules): List<CompiledStreamBadgeFilter> = compiledFilters(rules)
+
+    /** [lookupFilters] when they are already compiled, else null; never compiles (safe on the main thread). */
+    internal fun compiledLookupFiltersOrNull(rules: StreamBadgeRules): List<CompiledStreamBadgeFilter>? =
+        synchronized(filterCacheLock) { if (adoptIfEqual(rules)) cachedFilters else null }
+
     /** The badges a stream with [key] matched under [rules], or null when none has been matched yet. */
     internal fun cachedBadges(key: String, rules: StreamBadgeRules): List<StreamBadge>? =
         synchronized(filterCacheLock) {

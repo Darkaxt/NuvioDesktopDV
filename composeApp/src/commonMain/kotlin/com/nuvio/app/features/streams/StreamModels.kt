@@ -169,6 +169,8 @@ data class StreamBadge(
     val tagStyle: String = "",
     val textColor: String = "",
     val borderColor: String = "",
+    /** The badge pack group it came from, as lowercase "name id"; blank for badges a source attached itself. */
+    val group: String = "",
 )
 
 fun normalizeStreamType(raw: String?): String? =

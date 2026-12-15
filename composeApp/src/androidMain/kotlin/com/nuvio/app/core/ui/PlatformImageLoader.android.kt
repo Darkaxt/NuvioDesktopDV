@@ -18,3 +18,5 @@ internal actual fun ImageLoader.Builder.configurePlatformImageLoader(): ImageLoa
 internal actual fun ComponentRegistry.Builder.addPlatformDecoders() = Unit
 
 internal actual val platformProvidesImageLoader: Boolean = true
+
+internal actual fun ComponentRegistry.Builder.addBadgeTrim() = Unit

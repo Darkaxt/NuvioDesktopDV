@@ -282,7 +282,6 @@ fun StreamsScreen(
                 episodeTitle = episodeTitle,
                 uiState = uiState,
                 debridEnabled = debridSettings.canResolvePlayableLinks,
-                appendInstantServiceToDefaultName = debridSettings.canResolvePlayableLinks && !debridSettings.hasCustomStreamFormatting,
                 resumePositionMs = effectiveResumePositionMs,
                 resumeProgressFraction = effectiveResumeProgressFraction,
                 dominantColorEnabled = dominantColorEnabled,
@@ -310,7 +309,6 @@ fun StreamsScreen(
                 blurEpisodeThumbnail = blurEpisodeThumbnail,
                 uiState = uiState,
                 debridEnabled = debridSettings.canResolvePlayableLinks,
-                appendInstantServiceToDefaultName = debridSettings.canResolvePlayableLinks && !debridSettings.hasCustomStreamFormatting,
                 resumePositionMs = effectiveResumePositionMs,
                 resumeProgressFraction = effectiveResumeProgressFraction,
                 onStreamSelected = { stream, positionMs, progressFraction ->
@@ -473,7 +471,6 @@ private fun MobileStreamsLayout(
     blurEpisodeThumbnail: Boolean,
     uiState: StreamsUiState,
     debridEnabled: Boolean,
-    appendInstantServiceToDefaultName: Boolean,
     resumePositionMs: Long?,
     resumeProgressFraction: Float?,
     onStreamSelected: (stream: StreamItem, resumePositionMs: Long?, resumeProgressFraction: Float?) -> Unit,
@@ -527,7 +524,6 @@ private fun MobileStreamsLayout(
                 StreamList(
                     uiState = uiState,
                     debridEnabled = debridEnabled,
-                    appendInstantServiceToDefaultName = appendInstantServiceToDefaultName,
                     onStreamSelected = onStreamSelected,
                     onStreamLongPress = onStreamLongPress,
                     onStreamSecondaryClick = onStreamSecondaryClick,
@@ -771,7 +767,6 @@ private data class StreamCardRenderModel(
 internal fun StreamList(
     uiState: StreamsUiState,
     debridEnabled: Boolean,
-    appendInstantServiceToDefaultName: Boolean,
     onStreamSelected: (stream: StreamItem, resumePositionMs: Long?, resumeProgressFraction: Float?) -> Unit,
     onStreamLongPress: (StreamItem) -> Unit,
     onStreamSecondaryClick: (StreamItem, Offset) -> Unit,
@@ -791,7 +786,6 @@ internal fun StreamList(
     val fetchingText = stringResource(Res.string.streams_fetching)
     val findingStreamsText = stringResource(Res.string.streams_finding_streams)
     val checkingMoreAddonsText = stringResource(Res.string.streams_checking_more_addons)
-    val formatStreamSize = rememberStreamSizeLabelFormat()
     val sharedStream = LocalSharedStream.current
     val streamBadgeSettings by remember {
         StreamBadgeSettingsRepository.ensureLoaded()
@@ -807,7 +801,6 @@ internal fun StreamList(
         listState.scrollToItem(0)
     }
 
-    CompositionLocalProvider(LocalStreamSizeLabelFormat provides formatStreamSize) {
     Box(modifier = modifier.fillMaxWidth()) {
         LazyColumn(
             state = listState,
@@ -831,10 +824,7 @@ internal fun StreamList(
                         StreamCard(
                             stream = shared.stream,
                             enabled = true,
-                            appendInstantServiceToDefaultName = false,
-                            showFileSizeBadges = streamBadgeSettings.showFileSizeBadges,
                             showAddonLogo = streamBadgeSettings.showAddonLogo,
-                            badgePlacement = streamBadgeSettings.badgePlacement,
                             onClick = { onStreamSelected(shared.stream, resumePositionMs, resumeProgressFraction) },
                             outlined = true,
                         )
@@ -867,10 +857,7 @@ internal fun StreamList(
                             section = section,
                             showHeader = uiState.selectedFilter == null,
                             debridEnabled = debridEnabled,
-                            appendInstantServiceToDefaultName = appendInstantServiceToDefaultName,
-                            showFileSizeBadges = streamBadgeSettings.showFileSizeBadges,
                             showAddonLogo = streamBadgeSettings.showAddonLogo,
-                            badgePlacement = streamBadgeSettings.badgePlacement,
                             torrentNotSupportedText = torrentNotSupportedText,
                             fetchingText = fetchingText,
                             onStreamSelected = onStreamSelected,
@@ -904,7 +891,6 @@ internal fun StreamList(
                 .fillMaxHeight()
                 .padding(vertical = 8.dp, horizontal = 4.dp),
         )
-    }
     }
 }
 
@@ -949,10 +935,7 @@ private fun LazyListScope.streamSection(
     section: StreamSectionRenderModel,
     showHeader: Boolean,
     debridEnabled: Boolean,
-    appendInstantServiceToDefaultName: Boolean,
-    showFileSizeBadges: Boolean,
     showAddonLogo: Boolean,
-    badgePlacement: StreamBadgePlacement,
     torrentNotSupportedText: String,
     fetchingText: String,
     onStreamSelected: (stream: StreamItem, resumePositionMs: Long?, resumeProgressFraction: Float?) -> Unit,
@@ -1001,10 +984,7 @@ private fun LazyListScope.streamSection(
             StreamCard(
                 stream = stream,
                 enabled = isSelectable || isUnsupportedTorrentStream,
-                appendInstantServiceToDefaultName = appendInstantServiceToDefaultName,
-                showFileSizeBadges = showFileSizeBadges,
                 showAddonLogo = showAddonLogo,
-                badgePlacement = badgePlacement,
                 onClick = {
                     if (isSelectable) {
                         onStreamSelected(stream, resumePositionMs, resumeProgressFraction)

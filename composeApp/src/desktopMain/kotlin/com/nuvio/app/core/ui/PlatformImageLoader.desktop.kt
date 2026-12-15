@@ -177,3 +177,7 @@ internal actual fun ComponentRegistry.Builder.addPlatformDecoders() {
     add(SvgEmbeddedImageDecoder.Factory())
     add(HighQualitySkiaImageDecoder.Factory())
 }
+
+internal actual fun ComponentRegistry.Builder.addBadgeTrim() {
+    add(BadgeTrimInterceptor())
+}

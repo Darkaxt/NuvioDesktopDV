@@ -56,7 +56,7 @@ import com.nuvio.app.features.streams.rememberStreamBadgeChipSize
 import com.nuvio.app.features.streams.StreamBadgeFilter
 import com.nuvio.app.features.streams.StreamBadgeImport
 import com.nuvio.app.features.streams.StreamBadgeImportResult
-import com.nuvio.app.features.streams.StreamBadgePlacement
+import com.nuvio.app.features.streams.StreamCardFormatterKind
 import com.nuvio.app.features.streams.StreamBadgeSize
 import nuvio.composeapp.generated.resources.settings_stream_badge_size_title
 import nuvio.composeapp.generated.resources.settings_stream_badge_size_dialog_description
@@ -85,22 +85,19 @@ import nuvio.composeapp.generated.resources.settings_fusion_badge_url_status_sum
 import nuvio.composeapp.generated.resources.settings_fusion_badge_urls_imported
 import nuvio.composeapp.generated.resources.settings_fusion_badges_empty
 import nuvio.composeapp.generated.resources.settings_fusion_badges_summary
-import nuvio.composeapp.generated.resources.settings_stream_badge_position_bottom
 import nuvio.composeapp.generated.resources.settings_stream_badge_position_description
-import nuvio.composeapp.generated.resources.settings_stream_badge_position_dialog_description
-import nuvio.composeapp.generated.resources.settings_stream_badge_position_dialog_title
-import nuvio.composeapp.generated.resources.settings_stream_badge_position_title
-import nuvio.composeapp.generated.resources.settings_stream_badge_position_top
 import nuvio.composeapp.generated.resources.settings_stream_badge_urls_description
 import nuvio.composeapp.generated.resources.settings_stream_badge_urls_title
 import nuvio.composeapp.generated.resources.settings_stream_badges_section
-import nuvio.composeapp.generated.resources.settings_stream_size_badges_description
+import nuvio.composeapp.generated.resources.settings_stream_card_formatter_dialog_description
+import nuvio.composeapp.generated.resources.settings_stream_card_formatter_none
+import nuvio.composeapp.generated.resources.settings_stream_card_formatter_nuviodv
+import nuvio.composeapp.generated.resources.settings_stream_card_formatter_title
 import nuvio.composeapp.generated.resources.settings_stream_badges_in_player_description
 import nuvio.composeapp.generated.resources.settings_stream_badges_in_player_title
 import nuvio.composeapp.generated.resources.settings_stream_player_badges_description
 import nuvio.composeapp.generated.resources.settings_stream_player_badges_same
 import nuvio.composeapp.generated.resources.settings_stream_player_badges_title
-import nuvio.composeapp.generated.resources.settings_stream_size_badges_title
 import nuvio.composeapp.generated.resources.settings_stream_addon_logo_title
 import nuvio.composeapp.generated.resources.settings_stream_addon_logo_description
 import nuvio.composeapp.generated.resources.settings_stream_display_section
@@ -118,30 +115,16 @@ internal fun LazyListScope.streamsSettingsContent(isTablet: Boolean) {
         }.collectAsStateWithLifecycle()
         val currentRules = currentSettings.rules
         var showBadgeImportDialog by rememberSaveable { mutableStateOf(false) }
-        var showBadgePositionDialog by rememberSaveable { mutableStateOf(false) }
+        var showCardFormatterDialog by rememberSaveable { mutableStateOf(false) }
         var showBadgeSizeDialog by rememberSaveable { mutableStateOf(false) }
         var showPlayerBadgesDialog by rememberSaveable { mutableStateOf(false) }
         var showBackgroundDialog by rememberSaveable { mutableStateOf(false) }
-        val badgePlacementLabel = streamBadgePlacementLabel(currentSettings.badgePlacement)
 
         SettingsSection(
             title = stringResource(Res.string.settings_stream_badges_section),
             isTablet = isTablet,
         ) {
             SettingsGroup(isTablet = isTablet) {
-                SettingsSwitchRow(
-                    title = stringResource(Res.string.settings_stream_size_badges_title),
-                    description = stringResource(Res.string.settings_stream_size_badges_description),
-                    checked = currentSettings.showFileSizeBadges,
-                    isTablet = isTablet,
-                    onCheckedChange = StreamBadgeSettingsRepository::setShowFileSizeBadges,
-                )
-                SettingsNavigationRow(
-                    title = stringResource(Res.string.settings_stream_badge_position_title),
-                    description = badgePlacementLabel,
-                    isTablet = isTablet,
-                    onClick = { showBadgePositionDialog = true },
-                )
                 SettingsNavigationRow(
                     title = stringResource(Res.string.settings_stream_badge_size_title),
                     description = streamBadgeSizeLabel(currentSettings.badgeSize),
@@ -192,6 +175,12 @@ internal fun LazyListScope.streamsSettingsContent(isTablet: Boolean) {
                         onClick = { showBackgroundDialog = true },
                     )
                 }
+                SettingsNavigationRow(
+                    title = stringResource(Res.string.settings_stream_card_formatter_title),
+                    description = streamCardFormatterLabel(currentSettings.cardFormatter),
+                    isTablet = isTablet,
+                    onClick = { showCardFormatterDialog = true },
+                )
                 SettingsSwitchRow(
                     title = stringResource(Res.string.settings_stream_addon_logo_title),
                     description = stringResource(Res.string.settings_stream_addon_logo_description),
@@ -243,14 +232,14 @@ internal fun LazyListScope.streamsSettingsContent(isTablet: Boolean) {
             )
         }
 
-        if (showBadgePositionDialog) {
-            StreamBadgePositionDialog(
-                selectedPlacement = currentSettings.badgePlacement,
-                onPlacementSelected = { placement ->
-                    StreamBadgeSettingsRepository.setBadgePlacement(placement)
-                    showBadgePositionDialog = false
+        if (showCardFormatterDialog) {
+            StreamCardFormatterDialog(
+                selectedFormatter = currentSettings.cardFormatter,
+                onFormatterSelected = { formatter ->
+                    StreamBadgeSettingsRepository.setCardFormatter(formatter)
+                    showCardFormatterDialog = false
                 },
-                onDismiss = { showBadgePositionDialog = false },
+                onDismiss = { showCardFormatterDialog = false },
             )
         }
     }
@@ -308,11 +297,12 @@ private fun StreamBadgeSizeDialog(
 }
 
 @Composable
-private fun streamBadgePlacementLabel(placement: StreamBadgePlacement): String =
-    when (placement) {
-        StreamBadgePlacement.TOP -> stringResource(Res.string.settings_stream_badge_position_top)
-        StreamBadgePlacement.BOTTOM -> stringResource(Res.string.settings_stream_badge_position_bottom)
-    }
+private fun streamCardFormatterLabel(formatter: StreamCardFormatterKind): String = stringResource(
+    when (formatter) {
+        StreamCardFormatterKind.NUVIODV_STANDARD -> Res.string.settings_stream_card_formatter_nuviodv
+        StreamCardFormatterKind.NONE -> Res.string.settings_stream_card_formatter_none
+    },
+)
 
 @Composable
 private fun streamBackgroundModeLabel(mode: StreamBackgroundMode): String = stringResource(
@@ -423,33 +413,33 @@ private fun badgeRulesPreview(rules: StreamBadgeRules): String {
 
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
-private fun StreamBadgePositionDialog(
-    selectedPlacement: StreamBadgePlacement,
-    onPlacementSelected: (StreamBadgePlacement) -> Unit,
+private fun StreamCardFormatterDialog(
+    selectedFormatter: StreamCardFormatterKind,
+    onFormatterSelected: (StreamCardFormatterKind) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val tokens = MaterialTheme.nuvio
     DialogSurface(
         onDismissRequest = onDismiss,
-        title = stringResource(Res.string.settings_stream_badge_position_dialog_title),
+        title = stringResource(Res.string.settings_stream_card_formatter_title),
     ) {
         Text(
-            text = stringResource(Res.string.settings_stream_badge_position_dialog_description),
+            text = stringResource(Res.string.settings_stream_card_formatter_dialog_description),
             style = MaterialTheme.typography.bodyMedium,
             color = tokens.colors.textSecondary,
         )
-        StreamBadgePlacement.entries.forEach { placement ->
+        StreamCardFormatterKind.entries.forEach { formatter ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(tokens.spacing.controlGap),
             ) {
                 RadioButton(
-                    selected = placement == selectedPlacement,
-                    onClick = { onPlacementSelected(placement) },
+                    selected = formatter == selectedFormatter,
+                    onClick = { onFormatterSelected(formatter) },
                 )
                 Text(
-                    text = streamBadgePlacementLabel(placement),
+                    text = streamCardFormatterLabel(formatter),
                     style = MaterialTheme.typography.bodyLarge,
                     color = tokens.colors.textPrimary,
                 )

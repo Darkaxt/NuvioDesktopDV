@@ -7,6 +7,9 @@ internal expect fun ImageLoader.Builder.configurePlatformImageLoader(): ImageLoa
 
 internal expect fun ComponentRegistry.Builder.addPlatformDecoders()
 
+/** Trims the transparent padding around badge art, where the platform can read pixels (desktop). */
+internal expect fun ComponentRegistry.Builder.addBadgeTrim()
+
 /**
  * Returns `true` when the platform already provides a singleton [ImageLoader]
  * (e.g. via `Application` implementing `SingletonImageLoader.Factory` on Android).
