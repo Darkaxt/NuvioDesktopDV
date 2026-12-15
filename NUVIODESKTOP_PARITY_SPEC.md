@@ -1,5 +1,14 @@
 # NuvioDesktop Personal Fork Parity Specification
 
+
+## 2026-12-16 Installer launch checkbox -> 0.1.44-nuviodv.30
+- Request: the installer's final screen offers to start NuvioDV, checked by default.
+- Change: `composeApp/packaging/windows/main.wxs` (jpackage jdk25u template plus WiX's exit-dialog optional checkbox, WixShellExec of `[INSTALLDIR]NuvioDV.exe`, only when not already installed), passed to jpackage with `--resource-dir` for the MSI/EXE tasks. The updater's full-UI `msiexec /i` also shows it, so an update relaunches the app.
+- Commits: 9c1a9cd97 (installer), 0731cc93b (version bump).
+- Tests: build-config-only change; local WiX candle/light stub link clean.
+- Run 49670641286 success; MSI sha256 441e0a47efba08e4d33ed54d5195e57eabc4c219808a61aace44b2a286137d38; normal release.
+- Verifier: workflow exit 0. MSI tables: checkbox property 1, text "Launch NuvioDV"; CustomAction NuvioDVLaunchApplication (WixCA/WixShellExec); ExitDialog Finish events 1 set target, 2 DoAction, 999 EndDialog; checkbox hidden when Installed; NuvioDV.exe in File table.
+- Not installed locally.
 ## 2026-12-15 Upstream recent-search fix -> 0.1.44-nuviodv.29
 
 - Conflict-free merge 9ae230b51 of upstream Dev 92092717d (#1456: a click removes or picks a recent search; recent rows and the remove button no longer take focus on desktop). One commonMain file; fork features untouched.
