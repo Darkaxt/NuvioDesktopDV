@@ -1,5 +1,14 @@
 # NuvioDesktop Personal Fork Parity Specification
 
+## 2026-12-15 Fallback badges in the pack's look -> 0.1.44-nuviodv.25
+
+- User request: values a badge pack has no badge for (DD+, 5.1, a language, HEVC) should show in the pack's own look instead of the plain chip: plate packs draw the value on the pack's plate in a matched font and colour, lettering-only packs use the matched font and colour; focus on the packs with 150+ badges.
+- Templates for the 45 largest packs (of 47 with 150+ badges; community-shamil-badges has no usable template, shamil-svg has undecodable SVGs) built offline: GPT-edited blank plates, lettering detection, plate left/strip/right parts, best OFL font match (Inter ExtraBold below score 0.4), cap ratio and colour. Published on the orphan branch badge-templates (e0ddb99) of Darkaxt/NuvioDesktopDV; index.json maps the pack source URL to its template.
+- 81ec969dd: CardItem.Text carries its slot; StreamFallbackChip draws the template (plate parts through BadgeImageLoader, text placed by cap top/height) or the plain chip when the pack has none or the download fails; BadgeTemplateRepository fetches the active pack's template once per session. 18 Latin-subset static fonts bundled (OFL, Roboto Apache 2.0). Stream card spec updated.
+- Bump 028a2d9f2 + a71d74fde: VERSION_NAME 0.1.44-nuviodv.25, VERSION_CODE 74 (the code was missed in the first bump commit and fixed in a follow-up; last application commits).
+- desktopTest through the Gradle gate: 2643 tests, 16 skipped, 0 failures, 0 errors (BadgeTemplatesTest 4/4).
+- Publish run 49576449666 (Windows only): non-draft, non-prerelease. MSI sha256 f57b8c6b03c79ca6ef4cdbf0e7d696272a1b1a0ad35fd9cb0f84e92d0371da6b; SHA256SUMS verified; MSI verifier passed (ProductVersion 1.1.4425, code 74, updater Darkaxt/NuvioDesktopDV, RPDB key, runtime pins libmpv-2.dll and ajn-mvtools.dll); jar holds the 18 badge fonts. In-app rendering of the fallback chips not visually checked; not installed locally.
+
 ## 2026-12-15 Browser width, pack focus, card rows -> 0.1.44-nuviodv.24
 
 - User request after reviewing .23: the pack browser was still narrow; the pack in use should get the focus; AIOStreams trailer and ratings rows should get no badges; Subs on their own row instead of wrapping; then chose middle-aligned card cells over top-aligned after comparing renders.
