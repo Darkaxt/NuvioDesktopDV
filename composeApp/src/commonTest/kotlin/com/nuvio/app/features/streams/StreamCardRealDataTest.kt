@@ -74,6 +74,34 @@ class StreamCardRealDataTest {
     }
 
     @Test
+    fun `trailer and ratings rows get no pack badges`() {
+        val sample = filter("Sample", "(?i)trailer|sample", "delivery other")
+        val region = filter("Region UK", "\\bUK\\b", "lang flags")
+        val trailer = StreamItem(
+            name = "🔗 🎬 Trailer",
+            description = "Wildwood",
+            addonName = "AIOStreams",
+            addonId = "aio",
+            badges = listOf(sample.badge),
+        )
+        val ratings = StreamItem(
+            name = "😍 87\nOverall",
+            description = "😍 85 · IMDb · ★ 42.5K\n✔ Age 11+ · US: PG-13 · UK: 12A",
+            addonName = "AIOStreams",
+            addonId = "aio",
+            badges = listOf(region.badge),
+        )
+        listOf(trailer to sample, ratings to region).forEach { (stream, f) ->
+            val m = StreamCardModelBuilder.build(stream, fields(stream), listOf(f))
+            assertEquals(true, m.fallback)
+            val shown = (m.visual + m.titleChips + m.audioLangs + m.subs + m.delivery + m.sizeBadges) +
+                (m.video + m.audio + m.release).flatten()
+            assertEquals(emptyList(), shown.filterIsInstance<CardItem.Badge>())
+            assertNull(m.resolutionBadge)
+        }
+    }
+
+    @Test
     fun `a debrid account is not an indexer`() {
         assertNull(fields(RealStreams.wildwoodComet).indexer)
         assertEquals("thepiratebay", fields(RealStreams.wildwoodOrion).indexer)

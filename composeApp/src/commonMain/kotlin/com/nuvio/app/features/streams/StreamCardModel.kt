@@ -134,11 +134,17 @@ internal fun slotIndexFor(filters: List<CompiledStreamBadgeFilter>): StreamBadge
 }
 
 internal object StreamCardModelBuilder {
+    private val NO_PACK = StreamBadgeSlotIndex(emptyList())
+
     fun build(stream: StreamItem, fields: StreamCardFields, lookup: List<CompiledStreamBadgeFilter>): StreamCardModel =
         build(stream, fields, StreamBadgeSlotIndex(lookup))
 
-    fun build(stream: StreamItem, fields: StreamCardFields, lookup: StreamBadgeSlotIndex): StreamCardModel {
-        val imageBadges = dedupePerSlot(stream.badges.filter { it.imageURL.isNotBlank() })
+    fun build(stream: StreamItem, fields: StreamCardFields, packLookup: StreamBadgeSlotIndex): StreamCardModel {
+        // Rows that are not a release (an AIOStreams trailer or ratings row) get no pack badges: "UK" in a rating
+        // line is not an audio language, "Trailer" is not a sample file.
+        val fallback = fields.resolution == null && fields.quality == null
+        val lookup = if (fallback) NO_PACK else packLookup
+        val imageBadges = if (fallback) emptyList() else dedupePerSlot(stream.badges.filter { it.imageURL.isNotBlank() })
         val labelBadges = stream.badges.filter { it.isLabelBadge() }
         val bySlot = imageBadges.groupBy { slotOf(it.group) }
         fun slot(slot: StreamBadgeSlot) = bySlot[slot].orEmpty().map { CardItem.Badge(it) }
@@ -240,7 +246,7 @@ internal object StreamCardModelBuilder {
             delivery = delivery,
             service = fields.service,
             readyPill = fields.ready,
-            fallback = fields.resolution == null && fields.quality == null,
+            fallback = fallback,
         )
     }
 

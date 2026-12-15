@@ -173,7 +173,7 @@ internal fun StreamCard(
                 )
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             if (!model.fallback) {
                 ResolutionTile(model)
             }
@@ -274,16 +274,9 @@ private fun StructuredBody(model: StreamCardModel, labels: @Composable () -> Uni
         )
     }
     CardRow(stringResource(Res.string.stream_card_video), model.video)
-    val audioGroups = model.audio + listOf(model.audioLangs).filter { it.isNotEmpty() }
-    if (audioGroups.isNotEmpty() || model.subs.isNotEmpty()) {
-        CardRow(stringResource(Res.string.stream_card_audio), audioGroups, hasTrailing = model.subs.isNotEmpty()) {
-            if (model.subs.isNotEmpty()) {
-                if (audioGroups.isNotEmpty()) Separator()
-                Text(text = stringResource(Res.string.stream_card_subs), fontSize = 11.sp, color = tokens.colors.textMuted)
-                model.subs.forEach { CardItemChip(it) }
-            }
-        }
-    }
+    CardRow(stringResource(Res.string.stream_card_audio), model.audio + listOf(model.audioLangs).filter { it.isNotEmpty() })
+    // Subtitles get a row of their own so a long language list never wraps under the audio values.
+    CardRow(stringResource(Res.string.stream_card_subs), listOf(model.subs).filter { it.isNotEmpty() })
     CardRow(stringResource(Res.string.stream_card_release), model.release)
 }
 
@@ -292,10 +285,8 @@ private fun StructuredBody(model: StreamCardModel, labels: @Composable () -> Uni
 private fun CardRow(
     label: String,
     groups: List<List<CardItem>>,
-    hasTrailing: Boolean = false,
-    trailing: @Composable () -> Unit = {},
 ) {
-    if (groups.isEmpty() && !hasTrailing) return
+    if (groups.isEmpty()) return
     val tokens = MaterialTheme.nuvio
     Row(verticalAlignment = Alignment.Top) {
         Text(
@@ -316,7 +307,6 @@ private fun CardRow(
                 if (index > 0) Separator()
                 group.forEach { CardItemChip(it) }
             }
-            trailing()
         }
     }
 }
@@ -353,15 +343,8 @@ private fun FallbackBody(stream: StreamItem, labels: @Composable () -> Unit) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
-    val badges = stream.badges.filter { it.imageURL.isNotBlank() || it.isLabelBadge() }
-    if (badges.isNotEmpty()) {
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            badges.forEach { CardItemChip(CardItem.Badge(it)) }
-        }
-    }
+    // No pack badges here: a row without release fields is a trailer or ratings note. App labels show in the
+    // source column.
 }
 
 @Composable

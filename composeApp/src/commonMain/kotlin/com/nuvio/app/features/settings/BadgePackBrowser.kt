@@ -1,5 +1,6 @@
 package com.nuvio.app.features.settings
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -13,6 +14,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -28,9 +30,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,13 +70,13 @@ import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_close
 import nuvio.composeapp.generated.resources.action_retry
-import nuvio.composeapp.generated.resources.badge_browser_count
-import nuvio.composeapp.generated.resources.badge_browser_empty
-import nuvio.composeapp.generated.resources.badge_browser_failed
 import nuvio.composeapp.generated.resources.badge_browser_by
 import nuvio.composeapp.generated.resources.badge_browser_category_all
 import nuvio.composeapp.generated.resources.badge_browser_category_title
+import nuvio.composeapp.generated.resources.badge_browser_count
 import nuvio.composeapp.generated.resources.badge_browser_coverage
+import nuvio.composeapp.generated.resources.badge_browser_empty
+import nuvio.composeapp.generated.resources.badge_browser_failed
 import nuvio.composeapp.generated.resources.badge_browser_filter_animated
 import nuvio.composeapp.generated.resources.badge_browser_filter_images
 import nuvio.composeapp.generated.resources.badge_browser_filter_light
@@ -98,9 +103,9 @@ import nuvio.composeapp.generated.resources.badge_preview_disabled_note
 import nuvio.composeapp.generated.resources.settings_fusion_badge_group_title
 import nuvio.composeapp.generated.resources.settings_fusion_badge_other_group_title
 import nuvio.composeapp.generated.resources.settings_fusion_badge_preview_empty
+import nuvio.composeapp.generated.resources.settings_stream_badges_in_player_description
 import nuvio.composeapp.generated.resources.settings_stream_player_badges_choose
 import nuvio.composeapp.generated.resources.settings_stream_player_badges_choose_description
-import nuvio.composeapp.generated.resources.settings_stream_badges_in_player_description
 import nuvio.composeapp.generated.resources.settings_stream_player_badges_off
 import nuvio.composeapp.generated.resources.settings_stream_player_badges_same
 import nuvio.composeapp.generated.resources.settings_stream_player_badges_title
@@ -198,6 +203,9 @@ internal fun BadgePackBrowserDialog(
     var preview by remember { mutableStateOf<StreamBadgeImport?>(null) }
     val fetched = remember { mutableStateMapOf<String, StreamBadgeImport>() }
     val inUse = slots.urlInUse(target)
+    val gridState = rememberLazyGridState()
+    val inUseFocus = remember { FocusRequester() }
+    var revealedInUse by remember { mutableStateOf(false) }
 
     LaunchedEffect(loadAttempt) {
         loadError = null
@@ -321,6 +329,16 @@ internal fun BadgePackBrowserDialog(
                 val shown = remember(loaded, query, type, category, sort) {
                     BadgePackFilter(query = query, type = type, category = category, sort = sort).apply(loaded)
                 }
+                // The browser opens on the pack in use: scrolled to, outlined and focused.
+                LaunchedEffect(shown) {
+                    if (revealedInUse) return@LaunchedEffect
+                    revealedInUse = true
+                    val index = shown.indexOfFirst { it.url.equals(inUse, ignoreCase = true) }
+                    if (index < 0) return@LaunchedEffect
+                    gridState.scrollToItem(index)
+                    withFrameNanos { }
+                    runCatching { inUseFocus.requestFocus() }
+                }
                 Text(
                     text = if (shown.isEmpty()) {
                         stringResource(Res.string.badge_browser_empty)
@@ -335,14 +353,17 @@ internal fun BadgePackBrowserDialog(
                     val gridHeight = (maxHeight - BrowserChromeHeight).coerceIn(BrowserMinGridHeight, BrowserMaxGridHeight)
                     LazyVerticalGrid(
                         columns = GridCells.Adaptive(minSize = PackCardMinWidth),
+                        state = gridState,
                         modifier = Modifier.fillMaxWidth().heightIn(max = gridHeight),
                         horizontalArrangement = Arrangement.spacedBy(tokens.spacing.listGap),
                         verticalArrangement = Arrangement.spacedBy(tokens.spacing.listGap),
                     ) {
                         gridItems(items = shown, key = { it.id }) { pack ->
+                            val packInUse = pack.url.equals(inUse, ignoreCase = true)
                             BadgePackCard(
                                 pack = pack,
-                                inUse = pack.url.equals(inUse, ignoreCase = true),
+                                inUse = packInUse,
+                                focusRequester = inUseFocus.takeIf { packInUse },
                                 busy = busyUrl == pack.url,
                                 enabled = busyUrl == null,
                                 onPreview = { withPack(pack.url, pack.name) { preview = it } },
@@ -424,6 +445,7 @@ internal fun BadgePackBrowserDialog(
 private fun BadgePackCard(
     pack: BadgePack,
     inUse: Boolean,
+    focusRequester: FocusRequester?,
     busy: Boolean,
     enabled: Boolean,
     onPreview: () -> Unit,
@@ -436,6 +458,7 @@ private fun BadgePackCard(
         modifier = Modifier.fillMaxWidth(),
         shape = tokens.shapes.compactCard,
         color = if (inUse) tokens.colors.overlaySelected else tokens.colors.surfaceCard,
+        border = if (inUse) BorderStroke(2.dp, tokens.colors.accent) else null,
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(NuvioTokens.Space.s14),
@@ -508,6 +531,7 @@ private fun BadgePackCard(
                 DialogButton(
                     text = stringResource(Res.string.badge_browser_preview_all),
                     onClick = onPreview,
+                    modifier = focusRequester?.let { Modifier.focusRequester(it) } ?: Modifier,
                     enabled = enabled,
                 )
                 DialogButton(

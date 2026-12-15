@@ -27,7 +27,7 @@ packs restyles the same layout. The design was settled in a throwaway browser la
 │  4K    │ Title (Year)  S01 · E11  [EXTENDED][MKV]            │ [BIG FILE]  │  [logo]      │
 │  UHD   │ Video    [REMUX] · [HEVC]                           │ 💾 92.4 GB  │  AIOStreams  │
 │ [DV]   │ Audio    [ATMOS][TRUEHD][7.1] · [ENGLISH][SPANISH]  │ 📊 54 Mbps  │  [TORRENTIO] │
-│ [10BIT]│          · Subs [ENGLISH]                           │ ⏱️ 3h 48m   │  [CACHED]    │
+│ [10BIT]│ Subs     [ENGLISH]                                  │ ⏱️ 3h 48m   │  [CACHED]    │
 │        │ Release  FraMeSToR · TorrentGalaxy · [HBO MAX]      │ 🌱 58 / 🕰️ 3d│  TB          │
 └────────┴─────────────────────────────────────────────────────┴─────────────┴──────────────┘
 ```
@@ -35,13 +35,16 @@ packs restyles the same layout. The design was settled in a throwaway browser la
   lower grey, unknown "?") with a UHD/QHD/FHD/HD/SD label; visual badges (DV, HDR10+, 10bit…) under it.
 - **Title line:** title, season · episode, then directly beside them edition/special/container chips
   (EXTENDED, REPACK, SeaDex, MKV…).
-- **Video:** source and codec. **Audio:** audio, channels, audio languages, then "Subs" and subtitle
-  languages. **Release:** release group, indexer, network. Empty rows and items are omitted.
+- **Video:** source and codec. **Audio:** audio, channels, audio languages. **Subs:** subtitle languages, on
+  their own row so a long list never wraps under the audio values. **Release:** release group, indexer, network. Empty rows and items are omitted.
 - **Stats column:** size-type badges (Big file), size (+ folder size), bitrate, duration (⏱️), seeders, age.
 - **Source column:** addon logo and name, the inner addon (pack badge, else its plain name without the AIOStreams preset suffix:
   "Meteor - Midnight" shows "Meteor"; not repeated when it is the stream's own addon), the stream type when no badge shows it (Web link), the delivery badge (CACHED,
   USENET, NOT READY…) or the Ready/Not Ready pill, with the service short name (TB/RD/AD) under it.
 - Not shown: the 💡 message line. 📄 filename only for streams with no parsed title.
+- The tile, the stats column and the source column are centred vertically on the card's height.
+- Rows with neither a resolution nor a quality (AIOStreams trailer and ratings rows) are the fallback card: name
+  and description text only, no pack badges ("UK" in a rating line is not a language, "Trailer" not a sample).
 - Narrow width (player list, below a threshold): the source column is hidden and its badges join the stats row.
 
 ## Badge pack rules
