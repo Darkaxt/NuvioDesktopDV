@@ -1,0 +1,41 @@
+{
+ "font": "montserrat_black",
+ "capRatio": 0.7,
+ "slots": {
+  "AUDIO": {
+   "kind": "text",
+   "h": 320,
+   "bigTop": 64,
+   "bigH": 192,
+   "bigColor": "#ffffff"
+  },
+  "CHANNELS": {
+   "kind": "text",
+   "h": 80,
+   "bigTop": 23,
+   "bigH": 35,
+   "bigColor": "#ffffff"
+  },
+  "VISUAL": {
+   "kind": "text",
+   "h": 80,
+   "bigTop": 23,
+   "bigH": 33,
+   "bigColor": "#ffffff"
+  },
+  "CODEC": {
+   "kind": "text",
+   "h": 1000,
+   "bigTop": 216,
+   "bigH": 568,
+   "bigColor": "#5f7872"
+  },
+  "SOURCE": {
+   "kind": "text",
+   "h": 80,
+   "bigTop": 20,
+   "bigH": 38,
+   "bigColor": "#ffffff"
+  }
+ }
+}

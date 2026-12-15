@@ -1,0 +1,90 @@
+{
+ "font": "inter_extrabold",
+ "capRatio": 0.73,
+ "slots": {
+  "CHANNELS": {
+   "kind": "plate",
+   "h": 309,
+   "bigTop": 68,
+   "bigH": 168,
+   "bigColor": "#e7e7ea",
+   "left": "fr-fr-black-white/CHANNELS-l.png",
+   "mid": "fr-fr-black-white/CHANNELS-m.png",
+   "right": "fr-fr-black-white/CHANNELS-r.png",
+   "leftW": 70,
+   "rightW": 78,
+   "textX": 0,
+   "textR": 0
+  },
+  "LANG": {
+   "kind": "plate",
+   "h": 309,
+   "bigTop": 70,
+   "bigH": 164,
+   "bigColor": "#f9f9fa",
+   "left": "fr-fr-black-white/LANG-l.png",
+   "mid": "fr-fr-black-white/LANG-m.png",
+   "right": "fr-fr-black-white/LANG-r.png",
+   "leftW": 57,
+   "rightW": 72,
+   "textX": 0,
+   "textR": 0
+  },
+  "VISUAL": {
+   "kind": "plate",
+   "h": 309,
+   "bigTop": 68,
+   "bigH": 168,
+   "bigColor": "#e7e7ea",
+   "left": "fr-fr-black-white/VISUAL-l.png",
+   "mid": "fr-fr-black-white/VISUAL-m.png",
+   "right": "fr-fr-black-white/VISUAL-r.png",
+   "leftW": 73,
+   "rightW": 69,
+   "textX": 0,
+   "textR": 0
+  },
+  "CODEC": {
+   "kind": "plate",
+   "h": 309,
+   "bigTop": 70,
+   "bigH": 164,
+   "bigColor": "#e7e7e9",
+   "left": "fr-fr-black-white/CODEC-l.png",
+   "mid": "fr-fr-black-white/CODEC-m.png",
+   "right": "fr-fr-black-white/CODEC-r.png",
+   "leftW": 66,
+   "rightW": 70,
+   "textX": 0,
+   "textR": 0
+  },
+  "SOURCE": {
+   "kind": "plate",
+   "h": 309,
+   "bigTop": 68,
+   "bigH": 168,
+   "bigColor": "#e7e7e9",
+   "left": "fr-fr-black-white/SOURCE-l.png",
+   "mid": "fr-fr-black-white/SOURCE-m.png",
+   "right": "fr-fr-black-white/SOURCE-r.png",
+   "leftW": 69,
+   "rightW": 74,
+   "textX": 0,
+   "textR": 0
+  },
+  "EDITION": {
+   "kind": "plate",
+   "h": 309,
+   "bigTop": 70,
+   "bigH": 164,
+   "bigColor": "#e7e7ea",
+   "left": "fr-fr-black-white/EDITION-l.png",
+   "mid": "fr-fr-black-white/EDITION-m.png",
+   "right": "fr-fr-black-white/EDITION-r.png",
+   "leftW": 73,
+   "rightW": 67,
+   "textX": 0,
+   "textR": 0
+  }
+ }
+}

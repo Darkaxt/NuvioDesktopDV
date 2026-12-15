@@ -1,0 +1,41 @@
+{
+ "font": "inter_extrabold",
+ "capRatio": 0.73,
+ "slots": {
+  "LANG": {
+   "kind": "text",
+   "h": 203,
+   "bigTop": 15,
+   "bigH": 174,
+   "bigColor": "#dea463"
+  },
+  "VISUAL": {
+   "kind": "text",
+   "h": 203,
+   "bigTop": 34,
+   "bigH": 135,
+   "bigColor": "#f1a95a"
+  },
+  "CODEC": {
+   "kind": "text",
+   "h": 203,
+   "bigTop": 36,
+   "bigH": 126,
+   "bigColor": "#e6a965"
+  },
+  "SOURCE": {
+   "kind": "text",
+   "h": 203,
+   "bigTop": 28,
+   "bigH": 140,
+   "bigColor": "#8798e9"
+  },
+  "EDITION": {
+   "kind": "text",
+   "h": 203,
+   "bigTop": 35,
+   "bigH": 128,
+   "bigColor": "#98a7ca"
+  }
+ }
+}

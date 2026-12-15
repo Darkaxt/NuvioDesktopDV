@@ -1,0 +1,48 @@
+{
+ "font": "roboto_semibold",
+ "capRatio": 0.71,
+ "slots": {
+  "AUDIO": {
+   "kind": "text",
+   "h": 96,
+   "bigTop": 28,
+   "bigH": 40,
+   "bigColor": "#ffffff"
+  },
+  "LANG": {
+   "kind": "text",
+   "h": 96,
+   "bigTop": 31,
+   "bigH": 32,
+   "bigColor": "#ffffff"
+  },
+  "VISUAL": {
+   "kind": "text",
+   "h": 96,
+   "bigTop": 24,
+   "bigH": 47,
+   "bigColor": "#ffffff"
+  },
+  "CODEC": {
+   "kind": "text",
+   "h": 96,
+   "bigTop": 27,
+   "bigH": 39,
+   "bigColor": "#b4b8c1"
+  },
+  "SOURCE": {
+   "kind": "text",
+   "h": 96,
+   "bigTop": 24,
+   "bigH": 46,
+   "bigColor": "#ffffff"
+  },
+  "EDITION": {
+   "kind": "text",
+   "h": 96,
+   "bigTop": 33,
+   "bigH": 29,
+   "bigColor": "#ffffff"
+  }
+ }
+}
