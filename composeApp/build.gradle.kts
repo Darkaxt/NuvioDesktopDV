@@ -1565,6 +1565,12 @@ tasks.withType<AbstractJPackageTask>()
     .matching { it.name.endsWith("Msi") || it.name.endsWith("Exe") }
     .configureEach {
         freeArgs.add("--win-shortcut-prompt")
+        // jpackage's main.wxs plus a "Launch NuvioDV" checkbox (checked) on the installer's final dialog.
+        // jpackage keeps the last --resource-dir, so this one replaces Compose's empty Windows resource dir.
+        val windowsResources = project.file("packaging/windows")
+        inputs.dir(windowsResources)
+        freeArgs.add("--resource-dir")
+        freeArgs.add(windowsResources.absolutePath)
     }
 
 val prepareLinuxJpackageResources = tasks.register<Sync>("prepareLinuxJpackageResources") {
