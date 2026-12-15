@@ -1,5 +1,14 @@
 # NuvioDesktop Personal Fork Parity Specification
 
+## 2026-12-15 Patterned plates cut a long strip -> 0.1.44-nuviodv.27
+
+- User report on .26 (clapperboard pack): the BTM label's striped header did not match the pack's badges; the template's 5 px middle column was stretched under the value. The user asked for a long strip cut to the needed width.
+- badge-templates f03477c1a: a strip builder takes the pack's own badge (matched on the template's left edge) outside the lettering band, finds the pattern's period (a real repeat that drops below 0.2 self-match in between, period >= 10% of the height, variation >= 30), and tiles one period to 20 plate heights; the lettering band keeps the clean column. Only the 7 clapperboard plates qualify (period 20 px, seam <= 2.9); a first looser rule also passed 67 smooth or glossy plates (frost, glass, neon...), and the old-vs-new sheets showed those strips added lettering lines, so they were rejected. Templates gain `strip`, `stripW`, `stripH`; older apps ignore them.
+- 8538864c7: BadgeSlotTemplate reads the strip and its aspect; StreamTemplateChip draws it at its own shape (so the badge loader does not shrink it to the label's width) and clips it to the label, over the stretched column.
+- Bump bc756ce52: VERSION_NAME 0.1.44-nuviodv.27, VERSION_CODE 76 (last application commit).
+- desktopTest through the Gradle gate: 2646 tests, 16 skipped, 0 failures (the new strip parsing test included; it was written before the parser change but not run red first).
+- Publish run 49637012165 (Windows only): non-draft, non-prerelease. MSI sha256 6b2fc6d367e9323748694b4a96aa09858a8737fc256d389c961cef9610678e8f matches the asset digest; MSI verifier passed (version 0.1.44-nuviodv.27, code 76, ProductVersion 1.1.4427). In-app rendering not visually checked; not installed locally.
+
 ## 2026-12-15 Pack look on every label, release-group parsing -> 0.1.44-nuviodv.26
 
 - User report on .25 (enamel-pins pack): the release group BTM still used the default chip; every unmanaged label, including the inner addon (Orion), should use the template; release groups showed parsed tag runs (dl.dual.ddp5.1.atmos, dl.hdr.h.265.master5.mkv).
