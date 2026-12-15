@@ -6,7 +6,8 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
 
-const val STREAM_BADGE_IMPORT_LIMIT = 3
+/** One pack for the stream list and, at most, one more for the player. */
+const val STREAM_BADGE_IMPORT_LIMIT = 2
 
 @Serializable
 data class StreamBadgeRules(
@@ -30,18 +31,29 @@ data class StreamBadgeRules(
             val existingIndex = normalizedImports.indexOfFirst { it.sourceUrl.equals(normalizedUrl, ignoreCase = true) }
             if (existingIndex >= 0) {
                 normalizedImports[existingIndex] = normalizedImport
-            } else if (normalizedImports.size < STREAM_BADGE_IMPORT_LIMIT) {
+            } else {
                 normalizedImports += normalizedImport
             }
         }
         if (normalizedImports.isEmpty()) return copy(imports = emptyList())
-        val activeIndex = normalizedImports.indexOfFirst { it.isActive }.takeIf { it >= 0 } ?: 0
-        return copy(
-            imports = normalizedImports.mapIndexed { index, import ->
-                import.copy(isActive = index == activeIndex)
-            },
-        )
+        val active = normalizedImports.firstOrNull { it.isActive } ?: normalizedImports.first()
+        // Past the limit, the active (stream list) pack always survives.
+        val kept = if (normalizedImports.size <= STREAM_BADGE_IMPORT_LIMIT) {
+            normalizedImports
+        } else {
+            val others = normalizedImports.filter { it !== active }.take(STREAM_BADGE_IMPORT_LIMIT - 1)
+            normalizedImports.filter { it === active || others.any { other -> other === it } }
+        }
+        return copy(imports = kept.map { import -> import.copy(isActive = import === active) })
     }
+
+    /** Only the packs whose URL is in [sourceUrls]; the rest are dropped. */
+    fun keepOnly(sourceUrls: Collection<String>): StreamBadgeRules =
+        copy(
+            imports = imports.filter { import ->
+                sourceUrls.any { url -> url.isNotBlank() && url.trim().equals(import.sourceUrl.trim(), ignoreCase = true) }
+            },
+        ).normalized()
 
     fun upsert(import: StreamBadgeImport, activate: Boolean = true): StreamBadgeRules {
         val normalizedUrl = import.sourceUrl.trim()
@@ -93,9 +105,15 @@ data class StreamBadgeImport(
     val filters: List<StreamBadgeFilter> = emptyList(),
     val groups: List<StreamBadgeGroup> = emptyList(),
     val isActive: Boolean = true,
+    /** The pack's name from nuviobadges.com, blank for a pasted URL. */
+    val displayName: String = "",
 ) {
     val enabledFilterCount: Int
         get() = filters.count { it.isEnabled }
+
+    /** [displayName], or a short name from the URL ("FR-Badges/badges", "xperience-app.com/7e2dd228"). */
+    val label: String
+        get() = displayName.ifBlank { badgePackUrlLabel(sourceUrl) }
 
     override fun toString(): String =
         "StreamBadgeImport(sourceUrl=$sourceUrl, filters=${filters.size}, groups=${groups.size}, isActive=$isActive)"

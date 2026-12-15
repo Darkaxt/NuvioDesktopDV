@@ -2,7 +2,6 @@ package com.nuvio.app.features.streams
 
 import com.nuvio.app.core.i18n.localizedBadgeEnterUrl
 import com.nuvio.app.core.i18n.localizedBadgeImportFailed
-import com.nuvio.app.core.i18n.localizedBadgeImportLimit
 import com.nuvio.app.core.i18n.localizedBadgeUrlSchemeInvalid
 import com.nuvio.app.features.addons.httpGetText
 import kotlinx.coroutines.CancellationException
@@ -104,59 +103,74 @@ object StreamBadgeSettingsRepository {
         return _uiState.value.badgePlacement
     }
 
-    suspend fun importStreamBadgeRulesFromUrl(url: String): StreamBadgeImportResult {
-        ensureLoaded()
+    /** Downloads and reads the pack at [url] without changing any setting (for previews). */
+    suspend fun fetchPack(url: String, displayName: String = ""): StreamBadgeImport {
         val normalizedUrl = url.trim()
-        if (normalizedUrl.isBlank()) {
-            return StreamBadgeImportResult.Error(localizedBadgeEnterUrl())
-        }
-        if (!normalizedUrl.startsWith("https://", ignoreCase = true) &&
-            !normalizedUrl.startsWith("http://", ignoreCase = true)
-        ) {
-            return StreamBadgeImportResult.Error(localizedBadgeUrlSchemeInvalid())
-        }
+        require(normalizedUrl.isNotBlank()) { localizedBadgeEnterUrl() }
+        require(
+            normalizedUrl.startsWith("https://", ignoreCase = true) ||
+                normalizedUrl.startsWith("http://", ignoreCase = true),
+        ) { localizedBadgeUrlSchemeInvalid() }
+        return StreamBadgeRulesParser.parse(sourceUrl = normalizedUrl, payload = httpGetText(normalizedUrl))
+            .copy(displayName = displayName.trim())
+    }
 
-        return try {
-            val currentRules = streamBadgeRules.normalized()
-            val isExistingImport = currentRules.imports.any { import ->
-                import.sourceUrl.equals(normalizedUrl, ignoreCase = true)
-            }
-            if (!isExistingImport && currentRules.imports.size >= STREAM_BADGE_IMPORT_LIMIT) {
-                return StreamBadgeImportResult.Error(localizedBadgeImportLimit(STREAM_BADGE_IMPORT_LIMIT))
-            }
-            val payload = httpGetText(normalizedUrl)
-            val parsedImport = StreamBadgeRulesParser.parse(
-                sourceUrl = normalizedUrl,
-                payload = payload,
-            )
-            streamBadgeRules = currentRules.upsert(parsedImport, activate = true)
+    fun currentSlots(): StreamBadgeSlots {
+        ensureLoaded()
+        return StreamBadgeSlots(streamBadgeRules, playerBadgeSource, showInPlayer)
+    }
+
+    /** Puts [import] in the stream list slot (an already-fetched pack, such as a preview). */
+    fun useListPack(import: StreamBadgeImport) = updateSlots { it.withListPack(import) }
+
+    /** Puts [import] in the player slot. */
+    fun usePlayerPack(import: StreamBadgeImport) = updateSlots { it.withPlayerPack(import) }
+
+    suspend fun useListPack(url: String, displayName: String = ""): StreamBadgeImportResult =
+        fetchThen(url, displayName) { useListPack(it) }
+
+    suspend fun usePlayerPack(url: String, displayName: String = ""): StreamBadgeImportResult =
+        fetchThen(url, displayName) { usePlayerPack(it) }
+
+    fun setPlayerSameAsList() = updateSlots { it.withPlayerSameAsList() }
+
+    fun setPlayerOff() = updateSlots { it.withPlayerOff() }
+
+    fun removeListPack() = updateSlots { it.withoutListPack() }
+
+    private suspend fun fetchThen(
+        url: String,
+        displayName: String,
+        apply: (StreamBadgeImport) -> Unit,
+    ): StreamBadgeImportResult = try {
+        apply(fetchPack(url, displayName))
+        StreamBadgeImportResult.Success(streamBadgeRules)
+    } catch (error: Exception) {
+        if (error is CancellationException) throw error
+        StreamBadgeImportResult.Error(error.message ?: localizedBadgeImportFailed())
+    }
+
+    private fun updateSlots(transform: (StreamBadgeSlots) -> StreamBadgeSlots) {
+        val current = currentSlots()
+        val next = transform(current)
+        if (next == current) return
+        storeSlots(next)
+        publish()
+    }
+
+    private fun storeSlots(slots: StreamBadgeSlots) {
+        if (slots.rules != streamBadgeRules) {
+            streamBadgeRules = slots.rules
             saveStreamBadgeRules()
-            publish()
-            StreamBadgeImportResult.Success(streamBadgeRules)
-        } catch (error: Exception) {
-            if (error is CancellationException) throw error
-            StreamBadgeImportResult.Error(error.message ?: localizedBadgeImportFailed())
         }
-    }
-
-    fun setActiveStreamBadgeRulesSource(sourceUrl: String) {
-        ensureLoaded()
-        val currentRules = streamBadgeRules.normalized()
-        val nextRules = currentRules.setActiveSource(sourceUrl)
-        if (nextRules == currentRules) return
-        streamBadgeRules = nextRules
-        saveStreamBadgeRules()
-        publish()
-    }
-
-    fun deleteStreamBadgeRulesSource(sourceUrl: String) {
-        ensureLoaded()
-        val currentRules = streamBadgeRules.normalized()
-        val nextRules = currentRules.removeSource(sourceUrl)
-        if (nextRules == currentRules) return
-        streamBadgeRules = nextRules
-        saveStreamBadgeRules()
-        publish()
+        if (slots.playerSource != playerBadgeSource) {
+            playerBadgeSource = slots.playerSource
+            StreamBadgeSettingsStorage.savePlayerBadgeSource(playerBadgeSource)
+        }
+        if (slots.showInPlayer != showInPlayer) {
+            showInPlayer = slots.showInPlayer
+            StreamBadgeSettingsStorage.saveShowInPlayer(showInPlayer)
+        }
     }
 
     fun setShowFileSizeBadges(enabled: Boolean) {
@@ -172,22 +186,6 @@ object StreamBadgeSettingsRepository {
         if (showAddonLogo == enabled) return
         showAddonLogo = enabled
         StreamBadgeSettingsStorage.saveShowAddonLogo(enabled)
-        publish()
-    }
-
-    fun setShowInPlayer(enabled: Boolean) {
-        ensureLoaded()
-        if (showInPlayer == enabled) return
-        showInPlayer = enabled
-        StreamBadgeSettingsStorage.saveShowInPlayer(enabled)
-        publish()
-    }
-
-    fun setPlayerBadgeSource(source: String) {
-        ensureLoaded()
-        if (playerBadgeSource == source) return
-        playerBadgeSource = source
-        StreamBadgeSettingsStorage.savePlayerBadgeSource(source)
         publish()
     }
 
@@ -256,6 +254,10 @@ object StreamBadgeSettingsRepository {
             saveStreamBadgeRules()
             StreamBadgeSettingsStorage.clearLegacyDebridStreamBadgeRules()
         }
+        // Older setups could hold three packs; keep the stream list pack and the player's own pack.
+        val loaded = StreamBadgeSlots(streamBadgeRules, playerBadgeSource, showInPlayer)
+        val pruned = loaded.pruned()
+        if (pruned != loaded) storeSlots(pruned)
         publish()
     }
 
@@ -286,13 +288,13 @@ object StreamBadgeSettingsRepository {
     private fun parseStreamBadgeRules(value: String?): StreamBadgeRules? {
         if (value.isNullOrBlank()) return null
         val decodedRules = try {
-            json.decodeFromString<StreamBadgeRules>(value).normalized()
+            json.decodeFromString<StreamBadgeRules>(value)
         } catch (_: SerializationException) {
             null
         } catch (_: IllegalArgumentException) {
             null
         }
-        if (decodedRules?.hasImport == true) return decodedRules
+        if (decodedRules?.normalized()?.hasImport == true) return decodedRules
 
         val legacyRules = try {
             json.decodeFromString<LegacyStreamBadgeRules>(value)
