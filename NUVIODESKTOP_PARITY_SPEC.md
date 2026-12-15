@@ -1,5 +1,13 @@
 # NuvioDesktop Personal Fork Parity Specification
 
+## 2026-12-15 Badge pack browser -> 0.1.44-nuviodv.22
+
+- User request: move badges away from the Fusion-URL-only manager to a menu linked to https://nuviobadges.com/ that still allows manual URLs; only two styles are needed (one for the stream list, one for the player); the previewer should show all badges.
+- 471b1d8d1: Settings > Streams > Badges has Badge size, Stream list badges and Player badges (Off / Same as stream badges / a pack of its own). Both open a pack browser fed by nuviobadges.com data/packs.js (search; Images only / With text tags / Dark screens / Light screens / Animated filters; per-pack preview chips) with a manual URL field. "All badges" previews every filter of a pack, grouped, disabled ones dimmed. At most two packs are kept; stored setups with three are pruned to the active and the player's pack. Storage keys unchanged (other builds still read them). Rulings: a player pack chosen before any list pack becomes the list pack; removing the list pack clears both slots; the player row is hidden without a list pack; new strings are English only.
+- Bump 85aa0f217: VERSION_NAME 0.1.44-nuviodv.22, VERSION_CODE 71 (last application commit).
+- desktopTest through the Gradle gate: 2625 tests, 16 skipped, 0 failures, 0 errors (attempt 2, after attempt 1 failed to compile on removed delegate imports).
+- Publish run 49441943823 (Windows only): non-draft, non-prerelease, Latest. MSI sha256 a905d17ecb8f5303239d4beb90f3b5d37f22194c05a62e28cc31a50fee1a3af3; SHA256SUMS verified; MSI verifier passed (ProductVersion 1.1.4422, code 71, updater Darkaxt/NuvioDesktopDV, RPDB key, runtime pins libmpv-2.dll and ajn-mvtools.dll). Not installed locally.
+
 ## 2026-12-15 Structured stream card -> 0.1.44-nuviodv.21
 
 - User request: replace the free-text stream card with the layout settled in the browser lab (spec NUVIODV_STREAM_CARD_SPEC.md); old features that conflict are rewired or removed.
