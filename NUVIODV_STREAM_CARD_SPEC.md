@@ -48,7 +48,9 @@ packs restyles the same layout. The design was settled in a throwaway browser la
 - Pack filters are assigned to slots by keyword on their group name and id (packs use different group ids:
   `resolution`, `gr`, "Media Source", "Quality"…).
 - Matching runs only on the name line, the filename and the formatter's descriptive lines (🧩, 📀, 🎶), not on
-  the stats lines (fixes false 3D from "3d" age, Season pack, Bengali).
+  the stats lines (fixes false 3D from "3d" age, Season pack, Bengali). Values read from the stats lines are
+  looked up directly in their own slot instead: indexer → trackers & indexers (TorrentGalaxy, 1337x, Nyaa),
+  network → network.
 - Languages: each flag is mapped to a language name (and "Multi" to "Multi Audio") and matched against the
   pack's language badges, separately for audio and subtitles.
 - Within one slot, a badge is shown once: the same image twice, the same name twice (REMUX / Remux 1), or a
