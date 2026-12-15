@@ -1,5 +1,13 @@
 # NuvioDesktop Personal Fork Parity Specification
 
+## 2026-12-15 Structured stream card -> 0.1.44-nuviodv.21
+
+- User request: replace the free-text stream card with the layout settled in the browser lab (spec NUVIODV_STREAM_CARD_SPEC.md); old features that conflict are rewired or removed.
+- 621e6b7c3: stream cards show a resolution tile (pack badge or tier-coloured text + visual badges), the title line with season/episode and edition/container chips, Video / Audio (+ Subs) / Release rows, a stats column (Big file, size / folder, bitrate, duration, seeders, age) and a source column (addon logo + name, inner addon, stream type, delivery badges or Ready/Not ready pill, service short name). Below 700dp the source column joins the stats row. Fields come from the release facts plus the AIOStreams description; Settings > Streams > AIOStreams formatter: NuvioDV standard (default) / None, stored as stream_card_formatter. Pack badges carry their group and fill slots by keyword, one per fact per slot, with text chips where the pack has none; badge matching skips the formatter's stats lines. Badge art is trimmed of transparent padding on desktop (BadgeTrimInterceptor); player badges get the same per-slot dedupe. Removed from the page: Badge position and Size badges (stored values still feed the native player overlay); the " - RD Instant" name suffix is replaced by the source column. Untitled streams keep their description under the title.
+- Bump 1381fcebc: VERSION_NAME 0.1.44-nuviodv.21, VERSION_CODE 70 (last application commit).
+- desktopTest through the Gradle gate: 2611 tests, 16 skipped, 0 failures, 0 errors (attempt 2, after a render review fixed tile clipping and lost descriptions).
+- Publish run 49433897910 (Windows only): non-draft, non-prerelease. MSI sha256 106a9a53bc1f5842589fb07f0dede2b94c4f2c7a2ec2c57566c94e936bd76e20; SHA256SUMS verified; MSI verifier passed (ProductVersion 1.1.4421, code 70, updater Darkaxt/NuvioDesktopDV, RPDB key, runtime pins libmpv-2.dll and ajn-mvtools.dll). Not installed locally.
+
 ## 2026-12-15 Badge size setting -> 0.1.44-nuviodv.20
 
 - User request: long labels in badge packs such as GMK Keycaps (300x96 art with small lettering) were hard to read at 22px; the user chose a Badge size setting.
