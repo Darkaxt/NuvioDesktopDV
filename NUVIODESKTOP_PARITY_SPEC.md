@@ -1,5 +1,13 @@
 # NuvioDesktop Personal Fork Parity Specification
 
+## 2026-12-15 Card and badge browser fixes -> 0.1.44-nuviodv.23
+
+- User request after reviewing .22: badges pixelated at 22px and blurry at 32px; add a 26px step; redesign the pack browser (render badges well, sort by number of badges, site-like sorting, no narrow dialog); remove the 🧩 and " -" artifacts on the inner addon; fill missing info and subtitles; drop "DebridAccount|torbox" as indexer and "DV" as release group; keep audio values without a badge (DD, DD+, 2.0); real-data fixtures.
+- fe08770b4: badges decode at full size, are trimmed, then downscaled once to the exact chip pixels (halving passes, then Mitchell); Badge size gains Medium 26px. The pack browser is a wide adaptive grid (up to 1400dp) sorted by Most badges, with Sort (Most badges / Most popular / Fewest badges / A-Z), Type and Category dropdowns, coverage line, category names, the site demo release and badges at a fixed 32dp. Cards: inner addon shows the plain name before " - " (no 🧩); indexers starting with DebridAccount are hidden; release groups made only of video tags (DV, HDR-DV, DL.2160p) are rejected; slot rows keep values without a badge as text, in order. Same-release enrichment fills empty languages, subtitles, duration, encode, audio, channels, group, network and bitrate from another stream with the same file name and size within 2%; copy facts (indexer, seeders, age, cache, service, addon) are never borrowed. Rulings: inner addon shows "Meteor"; enrichment on, conservative.
+- Bump 2ee6d8830: VERSION_NAME 0.1.44-nuviodv.23, VERSION_CODE 72 (last application commit).
+- desktopTest through the Gradle gate: 2637 tests, 16 skipped, 0 failures, 0 errors (attempt 2, after attempt 1 caught "dl.2160p" accepted as a release group).
+- Publish run 49450501119 (Windows only): non-draft, non-prerelease. MSI sha256 0e0fc936358760b0b90c3c24cca3258c80cc71a238f8a2ae2c516ef4e449984b; SHA256SUMS verified; MSI verifier passed (ProductVersion 1.1.4423, code 72, updater Darkaxt/NuvioDesktopDV, RPDB key, runtime pins libmpv-2.dll and ajn-mvtools.dll). Not installed locally.
+
 ## 2026-12-15 Badge pack browser -> 0.1.44-nuviodv.22
 
 - User request: move badges away from the Fusion-URL-only manager to a menu linked to https://nuviobadges.com/ that still allows manual URLs; only two styles are needed (one for the stream list, one for the player); the previewer should show all badges.
