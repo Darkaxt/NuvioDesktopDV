@@ -1,11 +1,13 @@
 package com.nuvio.app.features.streams
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -13,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.FirstBaseline
@@ -88,6 +91,20 @@ private fun StreamTemplateChip(text: String, template: BadgeSlotTemplate, pack: 
                 PlatePart(template.left, Modifier.width(m.leftDp.dp).fillMaxHeight())
                 Box(Modifier.fillMaxHeight()) {
                     PlatePart(template.mid, Modifier.matchParentSize())
+                    val strip = template.strip
+                    val aspect = template.stripAspect
+                    if (strip != null && aspect != null) {
+                        // the pattern at its own shape, cut to the value's width (the column above shows past its end)
+                        Box(Modifier.matchParentSize().clipToBounds()) {
+                            PlatePart(
+                                strip,
+                                Modifier
+                                    .fillMaxHeight()
+                                    .wrapContentWidth(Alignment.Start, unbounded = true)
+                                    .aspectRatio(aspect, matchHeightConstraintsFirst = true),
+                            )
+                        }
+                    }
                     Box(Modifier.fillMaxHeight().padding(start = m.textStartDp.dp, end = m.textEndDp.dp)) { label() }
                 }
                 PlatePart(template.right, Modifier.width(m.rightDp.dp).fillMaxHeight())

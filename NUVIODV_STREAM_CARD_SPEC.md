@@ -78,6 +78,8 @@ packs restyles the same layout. The design was settled in a throwaway browser la
   session and falls back to the plain chip when a pack has none or the download fails. Every other label on
   the card (release group, inner addon, service, a source's own labels such as CACHED, and slots the pack
   has no template for) takes the pack's general look (its edition, source or codec template, in that order).
+  A plate with a repeating pattern (a clapperboard's stripes) is not stretched under a long value: its template
+  carries a long strip of the pattern, drawn at its own shape and cut to the value's width.
 - A dotted run of filename tags ("dl.dual.ddp5.1.atmos") is never a release group; a dotted name with no tag
   in it ("YTS.MX") still is.
 - Badge images are decoded at full size, trimmed of transparent padding, then scaled down once (2x2 averaging

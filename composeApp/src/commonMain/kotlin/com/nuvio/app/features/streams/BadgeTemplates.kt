@@ -12,7 +12,8 @@ import kotlinx.serialization.json.Json
 /**
  * The look of a value a badge pack has no badge for (DD+, 2.0, a language), built offline per pack.
  * A plate slot draws the pack's own badge edges ([left], [right]) around a strip of its background ([mid]),
- * stretched under the value; a text slot draws the value in the pack's lettering only.
+ * stretched under the value; a text slot draws the value in the pack's lettering only. A patterned plate (a
+ * clapperboard's stripes) also has a long [strip] of its background, cut to the value's width instead of stretched.
  * Sizes are in the source badge's pixels, [h] tall.
  */
 internal data class BadgeSlotTemplate(
@@ -28,6 +29,9 @@ internal data class BadgeSlotTemplate(
     val rightW: Int = 0,
     val textX: Int = 0,
     val textR: Int = 0,
+    val strip: String? = null,
+    /** The strip's width over its height, so it is drawn at its own shape and cut, never stretched. */
+    val stripAspect: Float? = null,
 ) {
     fun metrics(imageHeightDp: Float, capRatio: Float): BadgeTemplateMetrics {
         val s = imageHeightDp / h
@@ -104,6 +108,9 @@ internal object BadgeTemplates {
         val rightW: Int = 0,
         val textX: Int = 0,
         val textR: Int = 0,
+        val strip: String = "",
+        val stripW: Int = 0,
+        val stripH: Int = 0,
     )
 
     fun parseIndex(payload: String): Map<String, String> = json.decodeFromString<IndexDto>(payload).packs
@@ -116,6 +123,7 @@ internal object BadgeTemplates {
             if (s.h <= 0 || s.bigH <= 0) return@mapNotNull null
             val plate = s.kind == "plate"
             if (plate && (s.left.isBlank() || s.mid.isBlank() || s.right.isBlank())) return@mapNotNull null
+            val hasStrip = plate && s.strip.isNotBlank() && s.stripW > 0 && s.stripH > 0
             slot to BadgeSlotTemplate(
                 isPlate = plate,
                 h = s.h,
@@ -129,6 +137,8 @@ internal object BadgeTemplates {
                 rightW = s.rightW,
                 textX = s.textX,
                 textR = s.textR,
+                strip = if (hasStrip) base + s.strip else null,
+                stripAspect = if (hasStrip) s.stripW.toFloat() / s.stripH else null,
             )
         }.toMap()
         return BadgePackTemplate(font = dto.font, capRatio = dto.capRatio.takeIf { it > 0.2f } ?: 0.7f, slots = slots)

@@ -31,6 +31,20 @@ class BadgeTemplatesTest {
     }
 
     @Test
+    fun `a patterned plate's long strip is read with its shape, and a plate without one has none`() {
+        val withStrip = pack.replace(
+            "\"textX\":6,\"textR\":8}",
+            "\"textX\":6,\"textR\":8,\"strip\":\"master-master-clapperboard/AUDIO-s.png\",\"stripW\":1920,\"stripH\":90}",
+        )
+        val audio = BadgeTemplates.parsePack(withStrip, base = "https://example.test/t/").slot(StreamBadgeSlot.AUDIO)!!
+        assertEquals("https://example.test/t/master-master-clapperboard/AUDIO-s.png", audio.strip)
+        assertEquals(1920f / 90f, audio.stripAspect)
+        val plain = BadgeTemplates.parsePack(pack, base = "").slot(StreamBadgeSlot.AUDIO)!!
+        assertNull(plain.strip)
+        assertNull(plain.stripAspect)
+    }
+
+    @Test
     fun `a plate slot without its images is not used`() {
         val t = BadgeTemplates.parsePack(pack, base = "https://example.test/t/")
         assertEquals(setOf(StreamBadgeSlot.AUDIO, StreamBadgeSlot.LANG), t.slots.keys)
