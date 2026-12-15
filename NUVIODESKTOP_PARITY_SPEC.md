@@ -1,5 +1,13 @@
 # NuvioDesktop Personal Fork Parity Specification
 
+## 2026-12-15 Browser width, pack focus, card rows -> 0.1.44-nuviodv.24
+
+- User request after reviewing .23: the pack browser was still narrow; the pack in use should get the focus; AIOStreams trailer and ratings rows should get no badges; Subs on their own row instead of wrapping; then chose middle-aligned card cells over top-aligned after comparing renders.
+- 0105019bc: DialogSurface uses a plain window Dialog when a dialog asks for more width (BasicAlertDialog caps content at 560dp), so the browser spans up to 1400dp. The browser opens scrolled to the pack in use, with an accent outline and focus on its All badges button. Cards with neither resolution nor quality (fallback cards) use no pack filters and show no badges. Subs have their own row; tile, stats and source columns are centred vertically. Renders of the browser at 1600 and 900 px and of both alignments were inspected (temporary test, not committed).
+- Bump 8e7b8ce65: VERSION_NAME 0.1.44-nuviodv.24, VERSION_CODE 73 (last application commit).
+- desktopTest through the Gradle gate: 2638 tests, 16 skipped, 0 failures, 0 errors on the final source.
+- Publish run 49514613326 (Windows only): non-draft, non-prerelease. MSI sha256 32f3bf8acf8f90fb62e7aa2a7f0cbd35ec1075fe418a5640edf301c8f576fcb7; SHA256SUMS verified; MSI verifier passed (ProductVersion 1.1.4424, code 73, updater Darkaxt/NuvioDesktopDV, RPDB key, runtime pins libmpv-2.dll and ajn-mvtools.dll). Not installed locally.
+
 ## 2026-12-15 Card and badge browser fixes -> 0.1.44-nuviodv.23
 
 - User request after reviewing .22: badges pixelated at 22px and blurry at 32px; add a 26px step; redesign the pack browser (render badges well, sort by number of badges, site-like sorting, no narrow dialog); remove the 🧩 and " -" artifacts on the inner addon; fill missing info and subtitles; drop "DebridAccount|torbox" as indexer and "DV" as release group; keep audio values without a badge (DD, DD+, 2.0); real-data fixtures.
