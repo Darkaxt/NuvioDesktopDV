@@ -162,6 +162,8 @@ fun StreamsScreen(
         StreamBadgeSettingsRepository.ensureLoaded()
         StreamBadgeSettingsRepository.uiState
     }.collectAsStateWithLifecycle()
+    val badgePackUrl = streamDisplaySettings.rules.activeImport?.sourceUrl
+    LaunchedEffect(badgePackUrl) { BadgeTemplateRepository.select(badgePackUrl) }
     val playerSettings by remember {
         PlayerSettingsRepository.ensureLoaded()
         PlayerSettingsRepository.uiState

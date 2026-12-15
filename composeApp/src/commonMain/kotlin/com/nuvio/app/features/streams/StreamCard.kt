@@ -463,7 +463,7 @@ private fun CardItemChip(item: CardItem) {
         } else {
             StreamBadgeImage(badge = item.badge)
         }
-        is CardItem.Text -> StreamTextChip(text = usenetBadgeText(item.text))
+        is CardItem.Text -> StreamFallbackChip(text = usenetBadgeText(item.text), slot = item.slot)
     }
 }
 

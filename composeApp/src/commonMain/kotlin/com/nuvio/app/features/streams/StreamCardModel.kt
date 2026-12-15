@@ -34,7 +34,8 @@ internal fun slotOf(group: String): StreamBadgeSlot {
 
 internal sealed interface CardItem {
     data class Badge(val badge: StreamBadge) : CardItem
-    data class Text(val text: String) : CardItem
+    /** A value the pack has no badge for; [slot] picks the pack's fallback look, null for a plain chip. */
+    data class Text(val text: String, val slot: StreamBadgeSlot? = null) : CardItem
 }
 
 /** The stream card's slots, each a pack badge or a generated text chip. */
@@ -163,7 +164,7 @@ internal object StreamCardModelBuilder {
                     ?.let { hit -> badges.firstOrNull { it.imageURL == hit.imageURL || normalizedName(it.name) == normalizedName(hit.name) } ?: hit }
                     ?: badges.firstOrNull { badge -> nameCovers(key, normalizedName(badge.name)) }
                 when {
-                    found == null -> items += CardItem.Text(value)
+                    found == null -> items += CardItem.Text(value, slot)
                     used.none { it.imageURL == found.imageURL } -> {
                         used += found
                         items += CardItem.Badge(found)
@@ -182,7 +183,7 @@ internal object StreamCardModelBuilder {
 
         fun langItems(values: List<String>): List<CardItem> = values.map { value ->
             val name = languageName(value)
-            lookup.find(StreamBadgeSlot.LANG, name)?.let { CardItem.Badge(it) } ?: CardItem.Text(name)
+            lookup.find(StreamBadgeSlot.LANG, name)?.let { CardItem.Badge(it) } ?: CardItem.Text(name, StreamBadgeSlot.LANG)
         }
 
         // AIOStreams appends the preset ("Meteor - Midnight"); the addon is the part before it.

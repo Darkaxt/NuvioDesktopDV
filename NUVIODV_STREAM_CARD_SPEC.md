@@ -70,6 +70,12 @@ packs restyles the same layout. The design was settled in a throwaway browser la
   type) are never borrowed.
 - Missing badges are generated as text chips in the same slot (container, languages, Big file at ≥ 50 GB,
   any tag), so a sparse pack or no pack ("None") still fills the layout.
+- For the packs with the most badges (the 45 largest in the catalogue), those text chips take the pack's look:
+  the pack's own badge plate stretched behind the value, or just the pack's lettering for packs without a
+  plate, in a bundled font matched to the pack and the pack's text colour. The templates (plate edges, a
+  background strip, text position, font and colour per slot) are built offline and published on the
+  `badge-templates` branch of Darkaxt/NuvioDesktopDV; the app fetches the active pack's template once per
+  session and falls back to the plain chip when a pack has none or the download fails.
 - Badge images are decoded at full size, trimmed of transparent padding, then scaled down once (2x2 averaging
   steps, then a Mitchell cubic pass) to the exact pixel size the chip draws (`BadgeTrimInterceptor`), so they
   draw 1:1 instead of being stretched. Sizes: Small 16, Website 22, Medium 26, Large 32 px.

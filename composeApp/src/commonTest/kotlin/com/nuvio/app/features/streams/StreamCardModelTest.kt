@@ -95,6 +95,18 @@ class StreamCardModelTest {
     }
 
     @Test
+    fun `text chips for pack slots carry their slot for a fallback badge`() {
+        val english = filter("English", "(?i)english", "languages gl")
+        val m = build(CardFixtures.dune, listOf(english))
+        assertEquals(StreamBadgeSlot.LANG, (m.audioLangs.last() as CardItem.Text).slot)
+        val lotr = build(CardFixtures.lotr)
+        assertEquals(listOf(StreamBadgeSlot.SOURCE, StreamBadgeSlot.CODEC), lotr.video.map { (it.single() as CardItem.Text).slot })
+        assertEquals(StreamBadgeSlot.VISUAL, (lotr.visual.first() as CardItem.Text).slot)
+        // a chip that is no pack slot (the release group) stays a plain chip
+        assertNull((lotr.release.first().single() as CardItem.Text).slot)
+    }
+
+    @Test
     fun `indexer and network on the stats line are looked up`() {
         val m = build(
             CardFixtures.lotr,
