@@ -801,96 +801,101 @@ internal fun StreamList(
         listState.scrollToItem(0)
     }
 
-    Box(modifier = modifier.fillMaxWidth()) {
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .fillMaxSize()
-                .nuvioDesktopDragScroll(listState, Orientation.Vertical),
-            contentPadding = PaddingValues(
-                horizontal = 12.dp,
-                vertical = 12.dp,
-            ),
-            verticalArrangement = Arrangement.spacedBy(0.dp),
-        ) {
-            sharedStream?.let { shared ->
-                item(key = "shared_stream") {
-                    Column {
-                        StreamSectionHeader(
-                            addonName = shared.label,
-                            isLoading = false,
-                            fetchingText = fetchingText,
-                        )
-                        StreamCard(
-                            stream = shared.stream,
-                            enabled = true,
-                            showAddonLogo = streamBadgeSettings.showAddonLogo,
-                            onClick = { onStreamSelected(shared.stream, resumePositionMs, resumeProgressFraction) },
-                            outlined = true,
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                    }
-                }
-            }
-            when {
-                hasGroups && anyLoading && !hasAnyStreams -> {
-                    item(
-                        key = "streams_loading",
-                        contentType = STREAM_CONTENT_TYPE_LOADING,
-                    ) {
-                        LoadingStateBlock(findingStreamsText = findingStreamsText)
-                    }
-                }
-
-                !hasAnyStreams && !uiState.isAnyLoading -> {
-                    item(
-                        key = "streams_empty",
-                        contentType = STREAM_CONTENT_TYPE_EMPTY,
-                    ) {
-                        EmptyStateBlock(reason = uiState.emptyStateReason)
-                    }
-                }
-
-                else -> {
-                    streamSections.forEach { section ->
-                        streamSection(
-                            section = section,
-                            showHeader = uiState.selectedFilter == null,
-                            debridEnabled = debridEnabled,
-                            showAddonLogo = streamBadgeSettings.showAddonLogo,
-                            torrentNotSupportedText = torrentNotSupportedText,
-                            fetchingText = fetchingText,
-                            onStreamSelected = onStreamSelected,
-                            onStreamLongPress = onStreamLongPress,
-                            onStreamSecondaryClick = onStreamSecondaryClick,
-                            resumePositionMs = resumePositionMs,
-                            resumeProgressFraction = resumeProgressFraction,
-                        )
-                    }
-                    if (anyLoading) {
-                        item(
-                            key = "streams_footer_loading",
-                            contentType = STREAM_CONTENT_TYPE_FOOTER_LOADING,
-                        ) {
-                            FooterLoadingBlock(checkingMoreAddonsText = checkingMoreAddonsText)
+    val releaseIndex = remember(filteredGroups, streamBadgeSettings.cardFormatter) {
+        StreamReleaseIndex.from(filteredGroups.flatMap { it.streams }, streamBadgeSettings.cardFormatter)
+    }
+    CompositionLocalProvider(LocalStreamReleaseIndex provides releaseIndex) {
+        Box(modifier = modifier.fillMaxWidth()) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .nuvioDesktopDragScroll(listState, Orientation.Vertical),
+                contentPadding = PaddingValues(
+                    horizontal = 12.dp,
+                    vertical = 12.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(0.dp),
+            ) {
+                sharedStream?.let { shared ->
+                    item(key = "shared_stream") {
+                        Column {
+                            StreamSectionHeader(
+                                addonName = shared.label,
+                                isLoading = false,
+                                fetchingText = fetchingText,
+                            )
+                            StreamCard(
+                                stream = shared.stream,
+                                enabled = true,
+                                showAddonLogo = streamBadgeSettings.showAddonLogo,
+                                onClick = { onStreamSelected(shared.stream, resumePositionMs, resumeProgressFraction) },
+                                outlined = true,
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
                         }
                     }
-                    item(
-                        key = "streams_bottom_spacer",
-                        contentType = STREAM_CONTENT_TYPE_BOTTOM_SPACER,
-                    ) {
-                        Spacer(modifier = Modifier.height(nuvioSafeBottomPadding(80.dp)))
+                }
+                when {
+                    hasGroups && anyLoading && !hasAnyStreams -> {
+                        item(
+                            key = "streams_loading",
+                            contentType = STREAM_CONTENT_TYPE_LOADING,
+                        ) {
+                            LoadingStateBlock(findingStreamsText = findingStreamsText)
+                        }
+                    }
+
+                    !hasAnyStreams && !uiState.isAnyLoading -> {
+                        item(
+                            key = "streams_empty",
+                            contentType = STREAM_CONTENT_TYPE_EMPTY,
+                        ) {
+                            EmptyStateBlock(reason = uiState.emptyStateReason)
+                        }
+                    }
+
+                    else -> {
+                        streamSections.forEach { section ->
+                            streamSection(
+                                section = section,
+                                showHeader = uiState.selectedFilter == null,
+                                debridEnabled = debridEnabled,
+                                showAddonLogo = streamBadgeSettings.showAddonLogo,
+                                torrentNotSupportedText = torrentNotSupportedText,
+                                fetchingText = fetchingText,
+                                onStreamSelected = onStreamSelected,
+                                onStreamLongPress = onStreamLongPress,
+                                onStreamSecondaryClick = onStreamSecondaryClick,
+                                resumePositionMs = resumePositionMs,
+                                resumeProgressFraction = resumeProgressFraction,
+                            )
+                        }
+                        if (anyLoading) {
+                            item(
+                                key = "streams_footer_loading",
+                                contentType = STREAM_CONTENT_TYPE_FOOTER_LOADING,
+                            ) {
+                                FooterLoadingBlock(checkingMoreAddonsText = checkingMoreAddonsText)
+                            }
+                        }
+                        item(
+                            key = "streams_bottom_spacer",
+                            contentType = STREAM_CONTENT_TYPE_BOTTOM_SPACER,
+                        ) {
+                            Spacer(modifier = Modifier.height(nuvioSafeBottomPadding(80.dp)))
+                        }
                     }
                 }
             }
+            NuvioDesktopVerticalScrollbar(
+                state = listState,
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .fillMaxHeight()
+                    .padding(vertical = 8.dp, horizontal = 4.dp),
+            )
         }
-        NuvioDesktopVerticalScrollbar(
-            state = listState,
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .fillMaxHeight()
-                .padding(vertical = 8.dp, horizontal = 4.dp),
-        )
     }
 }
 

@@ -1,6 +1,7 @@
 package com.nuvio.app.features.settings
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -9,8 +10,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -28,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -37,22 +41,25 @@ import com.nuvio.app.core.ui.DialogButtonStyle
 import com.nuvio.app.core.ui.DialogButtons
 import com.nuvio.app.core.ui.DialogOption
 import com.nuvio.app.core.ui.DialogSurface
+import com.nuvio.app.core.ui.NuvioDropdownChip
+import com.nuvio.app.core.ui.NuvioDropdownOption
 import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.streams.BadgePack
 import com.nuvio.app.features.streams.BadgePackCatalog
 import com.nuvio.app.features.streams.BadgePackFilter
-import com.nuvio.app.features.streams.BadgePackKind
-import com.nuvio.app.features.streams.BadgePackScreen
+import com.nuvio.app.features.streams.BadgePackSort
+import com.nuvio.app.features.streams.BadgePackType
 import com.nuvio.app.features.streams.PlayerBadgeMode
 import com.nuvio.app.features.streams.StreamBadge
 import com.nuvio.app.features.streams.StreamBadgeChip
+import com.nuvio.app.features.streams.StreamBadgeChipSize
 import com.nuvio.app.features.streams.StreamBadgeFilter
 import com.nuvio.app.features.streams.StreamBadgeImport
 import com.nuvio.app.features.streams.StreamBadgeSettingsRepository
+import com.nuvio.app.features.streams.StreamBadgeSize
 import com.nuvio.app.features.streams.StreamBadgeSlots
 import com.nuvio.app.features.streams.StreamLabelBadge
-import com.nuvio.app.features.streams.rememberStreamBadgeChipSize
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
@@ -61,8 +68,11 @@ import nuvio.composeapp.generated.resources.action_retry
 import nuvio.composeapp.generated.resources.badge_browser_count
 import nuvio.composeapp.generated.resources.badge_browser_empty
 import nuvio.composeapp.generated.resources.badge_browser_failed
+import nuvio.composeapp.generated.resources.badge_browser_by
+import nuvio.composeapp.generated.resources.badge_browser_category_all
+import nuvio.composeapp.generated.resources.badge_browser_category_title
+import nuvio.composeapp.generated.resources.badge_browser_coverage
 import nuvio.composeapp.generated.resources.badge_browser_filter_animated
-import nuvio.composeapp.generated.resources.badge_browser_filter_dark
 import nuvio.composeapp.generated.resources.badge_browser_filter_images
 import nuvio.composeapp.generated.resources.badge_browser_filter_light
 import nuvio.composeapp.generated.resources.badge_browser_filter_text
@@ -70,12 +80,18 @@ import nuvio.composeapp.generated.resources.badge_browser_in_use
 import nuvio.composeapp.generated.resources.badge_browser_loading
 import nuvio.composeapp.generated.resources.badge_browser_manual_hint
 import nuvio.composeapp.generated.resources.badge_browser_manual_label
-import nuvio.composeapp.generated.resources.badge_browser_pack_meta
 import nuvio.composeapp.generated.resources.badge_browser_preview_all
 import nuvio.composeapp.generated.resources.badge_browser_remove
 import nuvio.composeapp.generated.resources.badge_browser_search
+import nuvio.composeapp.generated.resources.badge_browser_sort_az
+import nuvio.composeapp.generated.resources.badge_browser_sort_fewest
+import nuvio.composeapp.generated.resources.badge_browser_sort_most
+import nuvio.composeapp.generated.resources.badge_browser_sort_popular
+import nuvio.composeapp.generated.resources.badge_browser_sort_title
 import nuvio.composeapp.generated.resources.badge_browser_title_list
 import nuvio.composeapp.generated.resources.badge_browser_title_player
+import nuvio.composeapp.generated.resources.badge_browser_type_all
+import nuvio.composeapp.generated.resources.badge_browser_type_title
 import nuvio.composeapp.generated.resources.badge_browser_use
 import nuvio.composeapp.generated.resources.badge_preview_count
 import nuvio.composeapp.generated.resources.badge_preview_disabled_note
@@ -92,8 +108,16 @@ import org.jetbrains.compose.resources.stringResource
 
 internal enum class BadgePackTarget { LIST, PLAYER }
 
-private val BrowserMaxWidth = 880.dp
-private const val CARD_PREVIEW_LIMIT = 14
+private val BrowserMaxWidth = 1400.dp
+private val PackCardMinWidth = 400.dp
+private val BrowserChromeHeight = 300.dp
+private val BrowserMinGridHeight = 240.dp
+private val BrowserMaxGridHeight = 900.dp
+private val PreviewChromeHeight = 220.dp
+private const val CARD_PREVIEW_LIMIT = 10
+
+// Badges in the browser are drawn large and the same size whatever the stream list uses, so packs compare fairly.
+private val BrowserChipSize = StreamBadgeChipSize.stream(StreamBadgeSize.LARGE)
 
 /** The URL of the pack [target] shows now, which the browser marks as in use. */
 private fun StreamBadgeSlots.urlInUse(target: BadgePackTarget): String? = when (target) {
@@ -154,7 +178,6 @@ internal fun PlayerBadgesDialog(
 }
 
 @Composable
-@OptIn(ExperimentalLayoutApi::class)
 internal fun BadgePackBrowserDialog(
     target: BadgePackTarget,
     slots: StreamBadgeSlots,
@@ -166,9 +189,9 @@ internal fun BadgePackBrowserDialog(
     var loadError by remember { mutableStateOf<String?>(null) }
     var loadAttempt by remember { mutableIntStateOf(0) }
     var query by rememberSaveable { mutableStateOf("") }
-    var kind by rememberSaveable { mutableStateOf(BadgePackKind.ANY) }
-    var screen by rememberSaveable { mutableStateOf(BadgePackScreen.ANY) }
-    var animatedOnly by rememberSaveable { mutableStateOf(false) }
+    var sort by rememberSaveable { mutableStateOf(BadgePackSort.MOST_BADGES) }
+    var type by rememberSaveable { mutableStateOf(BadgePackType.ALL) }
+    var category by rememberSaveable { mutableStateOf("") }
     var manualUrl by rememberSaveable { mutableStateOf("") }
     var busyUrl by remember { mutableStateOf<String?>(null) }
     var actionError by remember { mutableStateOf<String?>(null) }
@@ -220,32 +243,58 @@ internal fun BadgePackBrowserDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false),
         maxWidth = BrowserMaxWidth,
     ) {
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            placeholder = { Text(stringResource(Res.string.badge_browser_search)) },
+        val sortLabels = mapOf(
+            BadgePackSort.MOST_BADGES to stringResource(Res.string.badge_browser_sort_most),
+            BadgePackSort.POPULAR to stringResource(Res.string.badge_browser_sort_popular),
+            BadgePackSort.FEWEST to stringResource(Res.string.badge_browser_sort_fewest),
+            BadgePackSort.AZ to stringResource(Res.string.badge_browser_sort_az),
         )
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s8),
-            verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s4),
+        val typeLabels = mapOf(
+            BadgePackType.ALL to stringResource(Res.string.badge_browser_type_all),
+            BadgePackType.IMAGES to stringResource(Res.string.badge_browser_filter_images),
+            BadgePackType.TEXT to stringResource(Res.string.badge_browser_filter_text),
+            BadgePackType.ANIMATED to stringResource(Res.string.badge_browser_filter_animated),
+            BadgePackType.LIGHT to stringResource(Res.string.badge_browser_filter_light),
+        )
+        val allCategories = stringResource(Res.string.badge_browser_category_all)
+        val categories = remember(packs) { packs?.let(BadgePackCatalog::categories).orEmpty() }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(tokens.spacing.controlGap),
         ) {
-            ToggleChip(stringResource(Res.string.badge_browser_filter_images), kind == BadgePackKind.IMAGES) {
-                kind = if (kind == BadgePackKind.IMAGES) BadgePackKind.ANY else BadgePackKind.IMAGES
-            }
-            ToggleChip(stringResource(Res.string.badge_browser_filter_text), kind == BadgePackKind.WITH_TEXT) {
-                kind = if (kind == BadgePackKind.WITH_TEXT) BadgePackKind.ANY else BadgePackKind.WITH_TEXT
-            }
-            ToggleChip(stringResource(Res.string.badge_browser_filter_dark), screen == BadgePackScreen.DARK) {
-                screen = if (screen == BadgePackScreen.DARK) BadgePackScreen.ANY else BadgePackScreen.DARK
-            }
-            ToggleChip(stringResource(Res.string.badge_browser_filter_light), screen == BadgePackScreen.LIGHT) {
-                screen = if (screen == BadgePackScreen.LIGHT) BadgePackScreen.ANY else BadgePackScreen.LIGHT
-            }
-            ToggleChip(stringResource(Res.string.badge_browser_filter_animated), animatedOnly) {
-                animatedOnly = !animatedOnly
-            }
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                modifier = Modifier.weight(1f),
+                singleLine = true,
+                placeholder = { Text(stringResource(Res.string.badge_browser_search)) },
+            )
+            NuvioDropdownChip(
+                title = stringResource(Res.string.badge_browser_sort_title),
+                label = sortLabels.getValue(sort),
+                selectedKey = sort.name,
+                options = sortLabels.map { (key, label) -> NuvioDropdownOption(key.name, label) },
+                onSelected = { option -> sort = BadgePackSort.valueOf(option.key) },
+                focusId = "badge_browser_sort",
+            )
+            NuvioDropdownChip(
+                title = stringResource(Res.string.badge_browser_type_title),
+                label = typeLabels.getValue(type),
+                selectedKey = type.name,
+                options = typeLabels.map { (key, label) -> NuvioDropdownOption(key.name, label) },
+                onSelected = { option -> type = BadgePackType.valueOf(option.key) },
+                focusId = "badge_browser_type",
+            )
+            NuvioDropdownChip(
+                title = stringResource(Res.string.badge_browser_category_title),
+                label = category.ifBlank { allCategories },
+                selectedKey = category,
+                options = listOf(NuvioDropdownOption("", allCategories)) + categories.map { NuvioDropdownOption(it, it) },
+                onSelected = { option -> category = option.key },
+                enabled = categories.isNotEmpty(),
+                focusId = "badge_browser_category",
+            )
         }
 
         val loaded = packs
@@ -269,7 +318,9 @@ internal fun BadgePackBrowserDialog(
                 color = tokens.colors.textMuted,
             )
             else -> {
-                val shown = BadgePackFilter(query, kind, screen, animatedOnly).apply(loaded)
+                val shown = remember(loaded, query, type, category, sort) {
+                    BadgePackFilter(query = query, type = type, category = category, sort = sort).apply(loaded)
+                }
                 Text(
                     text = if (shown.isEmpty()) {
                         stringResource(Res.string.badge_browser_empty)
@@ -279,19 +330,25 @@ internal fun BadgePackBrowserDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = tokens.colors.textMuted,
                 )
-                LazyColumn(
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
-                    verticalArrangement = Arrangement.spacedBy(tokens.spacing.controlGap),
-                ) {
-                    items(items = shown, key = { it.id }) { pack ->
-                        BadgePackCard(
-                            pack = pack,
-                            inUse = pack.url.equals(inUse, ignoreCase = true),
-                            busy = busyUrl == pack.url,
-                            enabled = busyUrl == null,
-                            onPreview = { withPack(pack.url, pack.name) { preview = it } },
-                            onUse = { withPack(pack.url, pack.name, ::use) },
-                        )
+                // The grid takes the room the window leaves after the toolbar, the URL row and the buttons.
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val gridHeight = (maxHeight - BrowserChromeHeight).coerceIn(BrowserMinGridHeight, BrowserMaxGridHeight)
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = PackCardMinWidth),
+                        modifier = Modifier.fillMaxWidth().heightIn(max = gridHeight),
+                        horizontalArrangement = Arrangement.spacedBy(tokens.spacing.listGap),
+                        verticalArrangement = Arrangement.spacedBy(tokens.spacing.listGap),
+                    ) {
+                        gridItems(items = shown, key = { it.id }) { pack ->
+                            BadgePackCard(
+                                pack = pack,
+                                inUse = pack.url.equals(inUse, ignoreCase = true),
+                                busy = busyUrl == pack.url,
+                                enabled = busyUrl == null,
+                                onPreview = { withPack(pack.url, pack.name) { preview = it } },
+                                onUse = { withPack(pack.url, pack.name, ::use) },
+                            )
+                        }
                     }
                 }
             }
@@ -363,11 +420,6 @@ internal fun BadgePackBrowserDialog(
 }
 
 @Composable
-private fun ToggleChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    FilterChip(selected = selected, onClick = onClick, label = { Text(label) })
-}
-
-@Composable
 @OptIn(ExperimentalLayoutApi::class)
 private fun BadgePackCard(
     pack: BadgePack,
@@ -378,41 +430,81 @@ private fun BadgePackCard(
     onUse: () -> Unit,
 ) {
     val tokens = MaterialTheme.nuvio
-    val chipSize = rememberStreamBadgeChipSize()
+    val demo = pack.demo?.takeIf { it.badges.isNotEmpty() }
+    val sample = demo?.badges ?: pack.preview
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = tokens.shapes.compactCard,
         color = if (inUse) tokens.colors.overlaySelected else tokens.colors.surfaceCard,
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = NuvioTokens.Space.s12, vertical = NuvioTokens.Space.s10),
-            verticalArrangement = Arrangement.spacedBy(tokens.spacing.controlGap),
+            modifier = Modifier.fillMaxWidth().padding(NuvioTokens.Space.s14),
+            verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s8),
         ) {
+            Text(
+                text = pack.name,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = tokens.colors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = listOf(stringResource(Res.string.badge_browser_by, pack.creator), pack.note)
+                    .filter { it.isNotBlank() }
+                    .joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall,
+                color = tokens.colors.textMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = stringResource(Res.string.badge_browser_coverage, pack.badgeCount, pack.groupCount),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = tokens.colors.textSecondary,
+            )
+            if (pack.groupNames.isNotEmpty()) {
+                Text(
+                    text = pack.groupNames.joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.colors.textMuted,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            demo?.let {
+                Text(
+                    text = it.release,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = tokens.colors.textMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (sample.isNotEmpty()) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s6),
+                    verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s6),
+                ) {
+                    sample.take(CARD_PREVIEW_LIMIT).forEach { badge ->
+                        StreamBadgeChip(
+                            imageURL = badge.imageUrl,
+                            name = badge.name,
+                            tagColor = "",
+                            tagStyle = "",
+                            borderColor = "",
+                            size = BrowserChipSize,
+                        )
+                    }
+                }
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(tokens.spacing.controlGap),
+                horizontalArrangement = Arrangement.spacedBy(tokens.spacing.controlGap, Alignment.End),
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = pack.name,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = tokens.colors.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = listOf(
-                            stringResource(Res.string.badge_browser_pack_meta, pack.creator, pack.badgeCount),
-                            pack.note,
-                        ).filter { it.isNotBlank() }.joinToString(" · "),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = tokens.colors.textMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
                 DialogButton(
                     text = stringResource(Res.string.badge_browser_preview_all),
                     onClick = onPreview,
@@ -425,24 +517,6 @@ private fun BadgePackCard(
                     loading = busy,
                     style = DialogButtonStyle.Primary,
                 )
-            }
-            if (pack.preview.isNotEmpty()) {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s5),
-                    verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s5),
-                ) {
-                    pack.preview.take(CARD_PREVIEW_LIMIT).forEach { badge ->
-                        StreamBadgeChip(
-                            imageURL = badge.imageUrl,
-                            name = badge.name,
-                            tagColor = "",
-                            tagStyle = "",
-                            borderColor = "",
-                            size = chipSize,
-                        )
-                    }
-                }
             }
         }
     }
@@ -459,7 +533,7 @@ internal fun BadgePackPreviewDialog(
 ) {
     val tokens = MaterialTheme.nuvio
     val sections = badgePreviewSections(import)
-    val chipSize = rememberStreamBadgeChipSize()
+    val chipSize = BrowserChipSize
 
     DialogSurface(
         onDismissRequest = onDismiss,
@@ -494,8 +568,10 @@ internal fun BadgePackPreviewDialog(
                 color = tokens.colors.textMuted,
             )
         } else {
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val listHeight = (maxHeight - PreviewChromeHeight).coerceIn(BrowserMinGridHeight, BrowserMaxGridHeight)
             LazyColumn(
-                modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(max = listHeight),
                 verticalArrangement = Arrangement.spacedBy(tokens.spacing.railGap),
             ) {
                 items(items = sections, key = { it.id }) { section ->
@@ -534,6 +610,7 @@ internal fun BadgePackPreviewDialog(
                         }
                     }
                 }
+            }
             }
         }
         DialogButtons {

@@ -38,6 +38,7 @@ import nuvio.composeapp.generated.resources.settings_stream_badge_size_dialog_de
 import nuvio.composeapp.generated.resources.settings_stream_badge_size_small
 import nuvio.composeapp.generated.resources.settings_stream_badge_size_website
 import nuvio.composeapp.generated.resources.settings_stream_badge_size_large
+import nuvio.composeapp.generated.resources.settings_stream_badge_size_medium
 import com.nuvio.app.features.streams.StreamBadgeSettingsRepository
 import com.nuvio.app.features.streams.StreamBackgroundMode
 import nuvio.composeapp.generated.resources.Res
@@ -201,6 +202,7 @@ private fun streamBadgeSizeLabel(size: StreamBadgeSize): String =
     when (size) {
         StreamBadgeSize.SMALL -> stringResource(Res.string.settings_stream_badge_size_small)
         StreamBadgeSize.WEBSITE -> stringResource(Res.string.settings_stream_badge_size_website)
+        StreamBadgeSize.MEDIUM -> stringResource(Res.string.settings_stream_badge_size_medium)
         StreamBadgeSize.LARGE -> stringResource(Res.string.settings_stream_badge_size_large)
     }
 

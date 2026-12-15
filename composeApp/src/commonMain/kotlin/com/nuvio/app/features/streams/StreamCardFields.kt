@@ -61,6 +61,12 @@ internal object StreamCardFieldsReader {
         "criterion" to "Criterion", "repack" to "Repack", "proper" to "Proper",
     )
     private val networkTokens = setOf("AMZN", "NF", "HMAX", "MAX", "ATVP", "DSNP", "HULU", "PCOK", "PMTP", "STAN", "CR", "iT")
+    // Video and audio tags a filename can end with ("…HDR-DV.mkv"); never a release group.
+    private val techTokens = setOf(
+        "DV", "DOVI", "HDR", "HDR10", "HDR10+", "HDR10PLUS", "HLG", "SDR", "HEVC", "AVC", "X264", "X265", "H264", "H265",
+        "AV1", "VP9", "AAC", "AC3", "EAC3", "DD", "DDP", "DTS", "TRUEHD", "ATMOS", "FLAC", "OPUS", "WEB", "DL", "WEBDL",
+        "WEBRIP", "BLURAY", "REMUX", "HDTV", "UHD", "10BIT", "8BIT", "MKV", "MP4", "2160P", "1080P", "720P", "480P",
+    )
 
     fun read(stream: StreamItem, formatter: StreamCardFormatterKind): StreamCardFields {
         val description = stream.description.orEmpty()
@@ -93,11 +99,11 @@ internal object StreamCardFieldsReader {
             audioLangs = facts.languages.filter { it != DebridStreamLanguage.UNKNOWN }.map { it.label },
             sizeBytes = facts.size,
             size = facts.size?.let(::formatGigabytes),
-            group = stream.clientResolve?.stream?.raw?.parsed?.group?.takeIf { it.isNotBlank() }
+            group = stream.clientResolve?.stream?.raw?.parsed?.group?.let(::releaseGroup)
                 ?: releaseTexts.firstNotNullOfOrNull { text ->
-                    (groupRegex.find(text.trim()) ?: bracketGroupRegex.find(text.trim()))?.groupValues?.get(1)
+                    (groupRegex.find(text.trim()) ?: bracketGroupRegex.find(text.trim()))?.groupValues?.get(1)?.let(::releaseGroup)
                 }
-                ?: facts.releaseGroup.takeIf { it.isNotBlank() },
+                ?: releaseGroup(facts.releaseGroup),
             network = filename?.split(tokenSplitRegex)?.firstOrNull { it in networkTokens },
             container = filename?.let { containerRegex.find(it)?.groupValues?.get(1)?.uppercase() },
             ready = when (stream.debridCacheStatus?.state) {
@@ -145,8 +151,8 @@ internal object StreamCardFieldsReader {
             bitrate = text("📊"),
             seeders = text("🌱"),
             age = text("🕰"),
-            group = text("🏷") ?: base.group,
-            indexer = text("📡"),
+            group = text("🏷")?.let(::releaseGroup) ?: base.group,
+            indexer = text("📡")?.takeUnless { it.startsWith("DebridAccount", ignoreCase = true) },
             network = text("🎭") ?: base.network,
             container = filename?.let { containerRegex.find(it)?.groupValues?.get(1)?.uppercase() } ?: base.container,
             ready = when {
@@ -197,6 +203,15 @@ internal object StreamCardFieldsReader {
         if ("open matte" in joined || "open.matte" in joined) editions += "Open Matte"
         return editions
     }
+
+    // "DL.2160p" from "WEB-DL.2160p.HDR-DV" is tags, not a group: reject a value made only of video tags.
+    private fun releaseGroup(value: String): String? =
+        value.trim().takeIf { group ->
+            group.isNotBlank() && group.uppercase().replace("-", "") !in techTokens &&
+                !group.uppercase().split(groupSeparators).filter { it.isNotEmpty() }.all { it in techTokens }
+        }
+
+    private val groupSeparators = Regex("[.\\s_-]+")
 
     /** Drops a label another label extends ("DTS" beside "DTS-HD MA", "DD" beside "DD+"). */
     private fun withoutPrefixes(labels: List<String>): List<String> =

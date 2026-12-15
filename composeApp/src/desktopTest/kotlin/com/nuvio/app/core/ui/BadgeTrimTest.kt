@@ -40,4 +40,24 @@ class BadgeTrimTest {
     fun `a fully transparent image is left as it is`() {
         assertNull(trimTransparent(bitmap(IntRange.EMPTY)))
     }
+
+    @Test
+    fun `badge art is scaled down once to the drawn height, keeping its shape`() {
+        val art = assertNotNull(trimTransparent(bitmap(26..69)))
+        val scaled = assertNotNull(downscaleToFit(art, maxWidth = 300, maxHeight = 22))
+        assertEquals(22, scaled.height)
+        assertEquals(48, scaled.width)
+    }
+
+    @Test
+    fun `a narrow width limit wins over the height`() {
+        val scaled = assertNotNull(downscaleToFit(bitmap(0..95), maxWidth = 30, maxHeight = 60))
+        assertEquals(30, scaled.width)
+        assertEquals(30, scaled.height)
+    }
+
+    @Test
+    fun `art that already fits is not scaled up`() {
+        assertNull(downscaleToFit(bitmap(0..95), maxWidth = null, maxHeight = 120))
+    }
 }

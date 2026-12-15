@@ -41,6 +41,7 @@ enum class StreamBadgePlacement {
 enum class StreamBadgeSize(val imageHeightDp: Int) {
     SMALL(16),
     WEBSITE(22),
+    MEDIUM(26),
     LARGE(32),
 }
 

@@ -141,7 +141,7 @@ class StreamCardModelTest {
 
     @Test
     fun `inner addon is shown only when it differs from the stream addon`() {
-        assertEquals("🧩 Torrentio", (build(CardFixtures.lotr).innerAddon as CardItem.Text).text)
+        assertEquals("Torrentio", (build(CardFixtures.lotr).innerAddon as CardItem.Text).text)
         assertNull(build(CardFixtures.lotr.copy(addonName = "Torrentio")).innerAddon)
     }
 

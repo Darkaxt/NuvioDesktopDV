@@ -38,8 +38,8 @@ packs restyles the same layout. The design was settled in a throwaway browser la
 - **Video:** source and codec. **Audio:** audio, channels, audio languages, then "Subs" and subtitle
   languages. **Release:** release group, indexer, network. Empty rows and items are omitted.
 - **Stats column:** size-type badges (Big file), size (+ folder size), bitrate, duration (⏱️), seeders, age.
-- **Source column:** addon logo and name, the inner addon (pack badge, else "🧩 name"; not repeated when it is
-  the stream's own addon), the stream type when no badge shows it (Web link), the delivery badge (CACHED,
+- **Source column:** addon logo and name, the inner addon (pack badge, else its plain name without the AIOStreams preset suffix:
+  "Meteor - Midnight" shows "Meteor"; not repeated when it is the stream's own addon), the stream type when no badge shows it (Web link), the delivery badge (CACHED,
   USENET, NOT READY…) or the Ready/Not Ready pill, with the service short name (TB/RD/AD) under it.
 - Not shown: the 💡 message line. 📄 filename only for streams with no parsed title.
 - Narrow width (player list, below a threshold): the source column is hidden and its badges join the stats row.
@@ -57,10 +57,19 @@ packs restyles the same layout. The design was settled in a throwaway browser la
   name that the other badge extends (WEB vs WEB-DL keeps WEB-DL). Audio and subtitle languages are different
   slots and may both show English.
 - A text item is dropped when a badge already says it (addon name, stream type, name-line tags).
+- Every value the addon wrote stays on the card: within a slot, values with a pack badge show the badge and
+  the others stay as text beside it ("DD | DD+ | Atmos" with only an Atmos badge shows DD, DD+, [ATMOS]).
+- Indexer values naming a debrid account ("DebridAccount|torbox") are not indexers and are dropped. A video or
+  audio tag at the end of a filename ("…HDR-DV.mkv") is never taken as the release group.
+- The same file listed by several addons (same file name after `.`/`_`/space normalising, same size within 2%)
+  fills the card's missing audio languages, subtitles, duration, encode, audio, channels, group, network and
+  bitrate from the others. Facts about the copy itself (indexer, seeders, age, ready, service, inner addon,
+  type) are never borrowed.
 - Missing badges are generated as text chips in the same slot (container, languages, Big file at ≥ 50 GB,
   any tag), so a sparse pack or no pack ("None") still fills the layout.
-- Badge images are trimmed of transparent padding before scaling (Coil transformation in
-  `BadgeImageLoader`), then sized as release .20 does (`StreamBadgeChipSize`).
+- Badge images are decoded at full size, trimmed of transparent padding, then scaled down once (2x2 averaging
+  steps, then a Mitchell cubic pass) to the exact pixel size the chip draws (`BadgeTrimInterceptor`), so they
+  draw 1:1 instead of being stretched. Sizes: Small 16, Website 22, Medium 26, Large 32 px.
 
 ## Existing features and how they change
 | Feature (today) | Conflict | Decision |

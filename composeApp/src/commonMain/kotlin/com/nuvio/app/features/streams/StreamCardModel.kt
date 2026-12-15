@@ -74,7 +74,9 @@ internal class StreamBadgeSlotIndex(filters: List<CompiledStreamBadgeFilter>) {
 
     fun find(slot: StreamBadgeSlot, value: String?): StreamBadge? {
         if (value.isNullOrBlank()) return null
-        return bySlot[slot]?.firstOrNull { it.regex.containsMatchIn(value) }?.badge
+        val hits = bySlot[slot]?.filter { it.regex.containsMatchIn(value) }.orEmpty()
+        // A loose pattern ("\bDD\b") also matches "DD+": the badge named like the value wins.
+        return (hits.firstOrNull { it.badge.name.equals(value.trim(), ignoreCase = true) } ?: hits.firstOrNull())?.badge
     }
 }
 
@@ -96,6 +98,10 @@ private fun languageName(value: String): String =
     flagLanguages[value] ?: if (value.startsWith("multi", ignoreCase = true)) "Multi Audio" else value
 
 private fun normalizedName(name: String): String = name.lowercase().replace(Regex("\\s*\\d+$"), "").trim()
+
+/** A badge named "remux" covers the value "bluray remux"; "dd+" does not cover "dd". */
+private fun nameCovers(value: String, badgeName: String): Boolean =
+    badgeName.isNotEmpty() && (value == badgeName || value.split(' ', '-', '.').contains(badgeName))
 
 /**
  * One badge per fact within a slot: the same image twice, the same name twice ("REMUX" / "Remux 1"), or a
@@ -136,8 +142,30 @@ internal object StreamCardModelBuilder {
         val labelBadges = stream.badges.filter { it.isLabelBadge() }
         val bySlot = imageBadges.groupBy { slotOf(it.group) }
         fun slot(slot: StreamBadgeSlot) = bySlot[slot].orEmpty().map { CardItem.Badge(it) }
-        fun slotOr(slot: StreamBadgeSlot, texts: List<String?>): List<CardItem> =
-            slot(slot).ifEmpty { texts.filterNot { it.isNullOrBlank() }.map { CardItem.Text(it!!) } }
+        // Every value the addon wrote stays: its pack badge when there is one, otherwise text ("DD", "DD+" beside an
+        // Atmos badge). Badges the stream matched that no value names keep their place after the values.
+        fun slotOr(slot: StreamBadgeSlot, texts: List<String?>): List<CardItem> {
+            val badges = bySlot[slot].orEmpty()
+            val values = texts.filterNot { it.isNullOrBlank() }.map { it!!.trim() }
+            // Without the pack's filters a value cannot be told apart from a badge: badges win, as before.
+            if (lookup.isEmpty && badges.isNotEmpty()) return badges.map { CardItem.Badge(it) }
+            val used = mutableSetOf<StreamBadge>()
+            val items = mutableListOf<CardItem>()
+            values.forEach { value ->
+                val key = normalizedName(value)
+                val found = lookup.find(slot, value)
+                    ?.let { hit -> badges.firstOrNull { it.imageURL == hit.imageURL || normalizedName(it.name) == normalizedName(hit.name) } ?: hit }
+                    ?: badges.firstOrNull { badge -> nameCovers(key, normalizedName(badge.name)) }
+                when {
+                    found == null -> items += CardItem.Text(value)
+                    used.none { it.imageURL == found.imageURL } -> {
+                        used += found
+                        items += CardItem.Badge(found)
+                    }
+                }
+            }
+            return items + badges.filter { badge -> used.none { it.imageURL == badge.imageURL } }.map { CardItem.Badge(it) }
+        }
         val hasPack = !lookup.isEmpty || imageBadges.isNotEmpty()
         val badgeNames = imageBadges.map { it.name.lowercase() }
         fun saidByBadge(text: String) = badgeNames.any { it.contains(text.lowercase()) }
@@ -151,13 +179,15 @@ internal object StreamCardModelBuilder {
             lookup.find(StreamBadgeSlot.LANG, name)?.let { CardItem.Badge(it) } ?: CardItem.Text(name)
         }
 
-        val addonName = (fields.innerAddon ?: stream.addonName).lowercase()
+        // AIOStreams appends the preset ("Meteor - Midnight"); the addon is the part before it.
+        val innerName = fields.innerAddon?.substringBefore(" - ")?.trim()?.takeIf { it.isNotBlank() }
+        val addonName = (innerName ?: stream.addonName).lowercase()
         fun isAddonBadge(badge: StreamBadge): Boolean {
             val name = badge.name.lowercase()
             return addonName.isNotBlank() && (name.contains(addonName) || addonName.contains(name))
         }
-        val innerAddon = fields.innerAddon?.takeUnless { it.equals(stream.addonName, ignoreCase = true) }?.let { inner ->
-            imageBadges.firstOrNull { isAddonBadge(it) }?.let { CardItem.Badge(it) } ?: CardItem.Text("🧩 $inner")
+        val innerAddon = innerName?.takeUnless { it.equals(stream.addonName, ignoreCase = true) }?.let { inner ->
+            imageBadges.firstOrNull { isAddonBadge(it) }?.let { CardItem.Badge(it) } ?: CardItem.Text(inner)
         }
 
         val indexer = lookup.find(StreamBadgeSlot.TRACKER, fields.indexer)?.let { listOf(CardItem.Badge(it)) }

@@ -98,8 +98,10 @@ internal fun StreamCard(
 ) {
     val settings by StreamBadgeSettingsRepository.uiState.collectAsState()
     val lookup = rememberStreamBadgeSlotIndex(settings.rules)
-    val model = remember(stream, settings.cardFormatter, lookup) {
-        StreamCardModelBuilder.build(stream, StreamCardFieldsReader.read(stream, settings.cardFormatter), lookup)
+    val releaseIndex = LocalStreamReleaseIndex.current
+    val model = remember(stream, settings.cardFormatter, lookup, releaseIndex) {
+        val fields = StreamCardFieldsReader.read(stream, settings.cardFormatter)
+        StreamCardModelBuilder.build(stream, releaseIndex?.enrich(fields) ?: fields, lookup)
     }
     val partyLabel = if (isCurrent) null else LocalStreamHighlight.current(stream)
     val cardShape = RoundedCornerShape(12.dp)

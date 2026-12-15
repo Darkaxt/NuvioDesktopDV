@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -24,10 +25,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.features.debrid.DebridSettingsRepository
+import com.nuvio.app.features.streams.LocalStreamReleaseIndex
 import com.nuvio.app.features.streams.StreamBadgeSettingsRepository
 import com.nuvio.app.features.streams.StreamCard
 import com.nuvio.app.features.streams.StreamCardSkeleton
 import com.nuvio.app.features.streams.StreamItem
+import com.nuvio.app.features.streams.StreamReleaseIndex
 import com.nuvio.app.features.streams.StreamsUiState
 import com.nuvio.app.features.streams.isSelectableForPlayback
 import nuvio.composeapp.generated.resources.Res
@@ -115,28 +118,33 @@ internal fun PlayerStreamList(
                 scrolledToCurrent = true
                 listState.scrollToItem(currentStreamIndex)
             }
-            LazyColumn(
-                state = listState,
-                modifier = modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = contentPadding,
-            ) {
-                itemsIndexed(
-                    items = streams,
-                    key = { index, _ -> streamKeys[index] },
-                ) { index, stream ->
-                    StreamCard(
-                        stream = stream,
-                        enabled = stream.isSelectableForPlayback(debridSettings.canResolvePlayableLinks),
-                        showAddonLogo = streamBadgeSettings.showAddonLogo,
-                        isCurrent = index == currentStreamIndex,
-                        currentLabel = currentLabel,
-                        onClick = { onStreamSelected(stream) },
-                    )
-                }
-                if (streamsUiState.isAnyLoading) {
-                    item {
-                        StreamCardSkeleton()
+            val releaseIndex = remember(streams, streamBadgeSettings.cardFormatter) {
+                StreamReleaseIndex.from(streams, streamBadgeSettings.cardFormatter)
+            }
+            CompositionLocalProvider(LocalStreamReleaseIndex provides releaseIndex) {
+                LazyColumn(
+                    state = listState,
+                    modifier = modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = contentPadding,
+                ) {
+                    itemsIndexed(
+                        items = streams,
+                        key = { index, _ -> streamKeys[index] },
+                    ) { index, stream ->
+                        StreamCard(
+                            stream = stream,
+                            enabled = stream.isSelectableForPlayback(debridSettings.canResolvePlayableLinks),
+                            showAddonLogo = streamBadgeSettings.showAddonLogo,
+                            isCurrent = index == currentStreamIndex,
+                            currentLabel = currentLabel,
+                            onClick = { onStreamSelected(stream) },
+                        )
+                    }
+                    if (streamsUiState.isAnyLoading) {
+                        item {
+                            StreamCardSkeleton()
+                        }
                     }
                 }
             }

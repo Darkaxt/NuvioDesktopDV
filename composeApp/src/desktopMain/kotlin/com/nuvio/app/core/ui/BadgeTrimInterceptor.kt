@@ -5,18 +5,25 @@ import coil3.asImage
 import coil3.intercept.Interceptor
 import coil3.request.ImageResult
 import coil3.request.SuccessResult
+import coil3.size.Dimension
+import coil3.size.Size
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.ColorAlphaType
 import org.jetbrains.skia.ColorType
 import org.jetbrains.skia.IRect
+import org.jetbrains.skia.Image
 import org.jetbrains.skia.ImageInfo
+import org.jetbrains.skia.SamplingMode
+import kotlin.math.roundToInt
 
 private const val TRIMMED_CACHE_LIMIT = 256
 
 /**
- * Crops the transparent padding around static badge art, so badges from different packs fill their chip
- * the same way. Animated badges ([AnimatedSkiaImage]) are left as they are. The memory cache keeps the
- * untrimmed image, so trimmed results are kept here by URL and decoded size.
+ * Crops the transparent padding around static badge art and scales it once, with good filtering, to the pixel
+ * size the chip draws it at. Decoding at chip size first and trimming the small bitmap afterwards left it a few
+ * pixels short, so it was stretched back up when drawn: blurry at large sizes, jagged at small ones.
+ * Animated badges ([AnimatedSkiaImage]) are left as they are. The memory cache keeps the decoded original, so
+ * results are kept here by URL and target size.
  */
 internal class BadgeTrimInterceptor : Interceptor {
     private val trimmed = object : LinkedHashMap<String, BitmapImage>(64, 0.75f, true) {
@@ -24,17 +31,59 @@ internal class BadgeTrimInterceptor : Interceptor {
     }
 
     override suspend fun intercept(chain: Interceptor.Chain): ImageResult {
-        val result = chain.proceed()
+        val target = chain.size
+        val targetHeight = (target.height as? Dimension.Pixels)?.px
+        val targetWidth = (target.width as? Dimension.Pixels)?.px
+        val key = "${chain.request.data}@${targetWidth ?: "-"}x${targetHeight ?: "-"}"
+        val result = if (targetHeight != null) chain.withSize(Size.ORIGINAL).proceed() else chain.proceed()
         if (result !is SuccessResult) return result
         val image = result.image as? BitmapImage ?: return result
-        val key = "${chain.request.data}@${image.width}x${image.height}"
         val cached = synchronized(trimmed) { trimmed[key] }
         if (cached != null) return result.copy(image = cached)
-        val bitmap = trimTransparent(image.bitmap) ?: return result
-        val trimmedImage = bitmap.asImage() as BitmapImage
-        synchronized(trimmed) { trimmed[key] = trimmedImage }
-        return result.copy(image = trimmedImage)
+        val source = trimTransparent(image.bitmap) ?: image.bitmap
+        val scaled = if (targetHeight != null) downscaleToFit(source, targetWidth, targetHeight) else null
+        val out = scaled ?: source
+        if (out === image.bitmap) return result
+        val outImage = out.asImage() as BitmapImage
+        synchronized(trimmed) { trimmed[key] = outImage }
+        return result.copy(image = outImage)
     }
+}
+
+/**
+ * [bitmap] scaled down to fit [maxWidth] x [maxHeight], keeping its shape, or null when it already fits. Halves
+ * with linear filtering (a 2x2 average each pass) while far above the target, then one Mitchell cubic pass,
+ * which keeps thin strokes and small text crisp without the shimmer of a single large jump.
+ */
+internal fun downscaleToFit(bitmap: Bitmap, maxWidth: Int?, maxHeight: Int): Bitmap? {
+    if (bitmap.width <= 0 || bitmap.height <= 0 || maxHeight <= 0) return null
+    val scale = minOf(
+        maxHeight.toFloat() / bitmap.height,
+        if (maxWidth != null && maxWidth > 0) maxWidth.toFloat() / bitmap.width else Float.MAX_VALUE,
+    )
+    if (scale >= 1f) return null
+    val finalWidth = (bitmap.width * scale).roundToInt().coerceAtLeast(1)
+    val finalHeight = (bitmap.height * scale).roundToInt().coerceAtLeast(1)
+    var current = bitmap
+    while (current.width / 2 >= finalWidth * 2 && current.height / 2 >= finalHeight * 2) {
+        current = resample(current, current.width / 2, current.height / 2, SamplingMode.LINEAR) ?: return null
+    }
+    return resample(current, finalWidth, finalHeight, SamplingMode.MITCHELL)
+}
+
+private fun resample(bitmap: Bitmap, width: Int, height: Int, sampling: SamplingMode): Bitmap? {
+    val out = Bitmap()
+    if (!out.allocPixels(ImageInfo.makeN32Premul(width, height))) return null
+    val pixmap = out.peekPixels() ?: return null
+    val image = Image.makeFromBitmap(bitmap)
+    val ok = try {
+        image.scalePixels(pixmap, sampling, false)
+    } finally {
+        image.close()
+    }
+    if (!ok) return null
+    out.setImmutable()
+    return out
 }
 
 /** [bitmap] cropped to its pixels with alpha above [alphaThreshold], or null when there is nothing to crop. */

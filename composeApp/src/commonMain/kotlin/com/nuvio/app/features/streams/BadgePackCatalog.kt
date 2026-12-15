@@ -21,35 +21,52 @@ data class BadgePack(
     val forLightScreens: Boolean,
     val animated: Boolean,
     val preview: List<BadgePackPreview>,
+    val groupCount: Int = 0,
+    /** The pack's categories as the site names them ("Resolution", "Subtitles"). */
+    val groupNames: List<String> = emptyList(),
+    val popularity: Double = 0.0,
+    /** The site's sample release, with the badges the pack gives it. */
+    val demo: BadgePackDemo? = null,
 )
 
 data class BadgePackPreview(val name: String, val imageUrl: String)
 
-enum class BadgePackKind { ANY, IMAGES, WITH_TEXT }
+data class BadgePackDemo(val title: String, val release: String, val badges: List<BadgePackPreview>)
 
-enum class BadgePackScreen { ANY, DARK, LIGHT }
+/** The site's orders; most badges first, as a pack covering more of a release is more useful. */
+enum class BadgePackSort { MOST_BADGES, POPULAR, FEWEST, AZ }
+
+/** The site's type selector. */
+enum class BadgePackType { ALL, IMAGES, TEXT, ANIMATED, LIGHT }
 
 data class BadgePackFilter(
     val query: String = "",
-    val kind: BadgePackKind = BadgePackKind.ANY,
-    val screen: BadgePackScreen = BadgePackScreen.ANY,
-    val animatedOnly: Boolean = false,
+    val type: BadgePackType = BadgePackType.ALL,
+    /** A category name from [BadgePackCatalog.categories]; blank keeps every pack. */
+    val category: String = "",
+    val sort: BadgePackSort = BadgePackSort.MOST_BADGES,
 ) {
     fun apply(packs: List<BadgePack>): List<BadgePack> {
         val needle = query.trim()
-        return packs.filter { pack ->
+        val shown = packs.filter { pack ->
             (needle.isEmpty() || listOf(pack.name, pack.creator, pack.note).any { it.contains(needle, ignoreCase = true) }) &&
-                when (kind) {
-                    BadgePackKind.ANY -> true
-                    BadgePackKind.IMAGES -> !pack.hasTextBadges
-                    BadgePackKind.WITH_TEXT -> pack.hasTextBadges
+                when (type) {
+                    BadgePackType.ALL -> true
+                    BadgePackType.IMAGES -> !pack.hasTextBadges
+                    BadgePackType.TEXT -> pack.hasTextBadges
+                    BadgePackType.ANIMATED -> pack.animated
+                    BadgePackType.LIGHT -> pack.forLightScreens
                 } &&
-                when (screen) {
-                    BadgePackScreen.ANY -> true
-                    BadgePackScreen.DARK -> !pack.forLightScreens
-                    BadgePackScreen.LIGHT -> pack.forLightScreens
-                } &&
-                (!animatedOnly || pack.animated)
+                (category.isBlank() || pack.groupNames.any { it.equals(category, ignoreCase = true) })
+        }
+        val byName = compareBy<BadgePack, String>(String.CASE_INSENSITIVE_ORDER) { it.name }
+        return when (sort) {
+            BadgePackSort.MOST_BADGES -> shown.sortedWith(compareByDescending<BadgePack> { it.badgeCount }.then(byName))
+            BadgePackSort.POPULAR -> shown.sortedWith(
+                compareByDescending<BadgePack> { it.popularity }.thenByDescending { it.badgeCount }.then(byName),
+            )
+            BadgePackSort.FEWEST -> shown.sortedWith(compareBy<BadgePack> { it.badgeCount }.then(byName))
+            BadgePackSort.AZ -> shown.sortedWith(byName)
         }
     }
 }
@@ -64,6 +81,15 @@ object BadgePackCatalog {
         ignoreUnknownKeys = true
         explicitNulls = false
     }
+
+    /** Every category the packs use, the most common first. */
+    fun categories(packs: List<BadgePack>): List<String> =
+        packs.flatMap { it.groupNames.distinct() }
+            .groupingBy { it }
+            .eachCount()
+            .entries
+            .sortedByDescending { it.value }
+            .map { it.key }
 
     private val mutex = Mutex()
     private var cached: List<BadgePack>? = null
@@ -96,12 +122,24 @@ object BadgePackCatalog {
                 hasTextBadges = pack.kind.equals("mixed", ignoreCase = true) || pack.kind.equals("text", ignoreCase = true),
                 forLightScreens = pack.bg.equals("light", ignoreCase = true),
                 animated = pack.animated == true,
-                preview = pack.preview.mapNotNull { entry ->
-                    val image = entry.image?.trim().orEmpty()
-                    if (image.isEmpty()) null else BadgePackPreview(entry.name.orEmpty(), image)
+                preview = pack.preview.orEmpty().mapNotNull { it.toPreview() },
+                groupCount = pack.groups ?: 0,
+                groupNames = pack.groupNames.orEmpty().map { it.trim() }.filter { it.isNotEmpty() },
+                popularity = pack.popularity ?: 0.0,
+                demo = pack.demo.orEmpty().firstOrNull { !it.release.isNullOrBlank() }?.let { demo ->
+                    BadgePackDemo(
+                        title = demo.title.orEmpty(),
+                        release = demo.release.orEmpty(),
+                        badges = demo.badges.orEmpty().mapNotNull { it.toPreview() },
+                    )
                 },
             )
         }
+    }
+
+    private fun PreviewPayload.toPreview(): BadgePackPreview? {
+        val url = image?.trim().orEmpty()
+        return if (url.isEmpty()) null else BadgePackPreview(name.orEmpty(), url)
     }
 
     @Serializable
@@ -118,7 +156,18 @@ object BadgePackCatalog {
         val kind: String? = null,
         val animated: Boolean? = null,
         val badges: Int? = null,
-        val preview: List<PreviewPayload> = emptyList(),
+        val groups: Int? = null,
+        val groupNames: List<String>? = null,
+        val popularity: Double? = null,
+        val preview: List<PreviewPayload>? = null,
+        val demo: List<DemoPayload>? = null,
+    )
+
+    @Serializable
+    private data class DemoPayload(
+        val title: String? = null,
+        val release: String? = null,
+        val badges: List<PreviewPayload>? = null,
     )
 
     @Serializable
