@@ -29,15 +29,26 @@ import com.nuvio.app.core.ui.NuvioDesktopImageScaling
 
 /**
  * A value the pack has no badge for. With a template for the pack in use it is drawn in the pack's own look
- * (its plate and lettering); otherwise it is the plain text chip.
+ * (its plate and lettering: the slot's own, or the pack's general look); otherwise it is the plain text chip.
  */
 @Composable
 internal fun StreamFallbackChip(text: String, slot: StreamBadgeSlot?, size: StreamBadgeChipSize = rememberStreamBadgeChipSize()) {
+    StreamPackLabel(text = text, slot = slot, size = size) { StreamTextChip(text = text, size = size) }
+}
+
+/** Any label on the card (a source's own label, the service): the pack's look when there is one, else [plain]. */
+@Composable
+internal fun StreamPackLabel(
+    text: String,
+    slot: StreamBadgeSlot? = null,
+    size: StreamBadgeChipSize = rememberStreamBadgeChipSize(),
+    plain: @Composable () -> Unit,
+) {
     val pack by BadgeTemplateRepository.current.collectAsState()
-    val template = slot?.let { pack?.slot(it) }
     val current = pack
+    val template = current?.lookFor(slot)
     if (current == null || template == null) {
-        StreamTextChip(text = text, size = size)
+        plain()
         return
     }
     StreamTemplateChip(text = text.uppercase(), template = template, pack = current, size = size)

@@ -62,6 +62,20 @@ internal data class BadgePackTemplate(
     val slots: Map<StreamBadgeSlot, BadgeSlotTemplate>,
 ) {
     fun slot(slot: StreamBadgeSlot): BadgeSlotTemplate? = slots[slot]
+
+    /** The look for a label: its own slot's, or the pack's general look for a slot (or label) the pack has none for. */
+    fun lookFor(slot: StreamBadgeSlot?): BadgeSlotTemplate? = slot?.let { slots[it] } ?: general
+
+    private val general: BadgeSlotTemplate? =
+        GENERAL_ORDER.firstNotNullOfOrNull { slots[it] } ?: slots.values.firstOrNull()
+
+    private companion object {
+        // the most neutral looks first: an edition or source plate suits any word
+        val GENERAL_ORDER = listOf(
+            StreamBadgeSlot.EDITION, StreamBadgeSlot.SOURCE, StreamBadgeSlot.CODEC, StreamBadgeSlot.AUDIO,
+            StreamBadgeSlot.VISUAL, StreamBadgeSlot.CHANNELS, StreamBadgeSlot.LANG,
+        )
+    }
 }
 
 internal object BadgeTemplates {

@@ -37,6 +37,15 @@ class BadgeTemplatesTest {
     }
 
     @Test
+    fun `a slot the pack has no template for takes the pack's general look`() {
+        val t = BadgeTemplates.parsePack(pack, base = "")
+        assertEquals(t.slot(StreamBadgeSlot.AUDIO), t.lookFor(StreamBadgeSlot.FLAGS))
+        // a label with no slot at all (release group, inner addon, service)
+        assertEquals(t.slot(StreamBadgeSlot.AUDIO), t.lookFor(null))
+        assertEquals(t.slot(StreamBadgeSlot.LANG), t.lookFor(StreamBadgeSlot.LANG))
+    }
+
+    @Test
     fun `the index maps a pack url to its template file`() {
         val index = BadgeTemplates.parseIndex("""{"packs":{"https://x.test/a.json":"a.json"}}""")
         assertEquals("a.json", index["https://x.test/a.json"])

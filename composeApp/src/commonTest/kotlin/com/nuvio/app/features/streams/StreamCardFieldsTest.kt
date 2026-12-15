@@ -110,6 +110,15 @@ class StreamCardFieldsTest {
     }
 
     @Test
+    fun `a dotted run of video and audio tags is not a release group`() {
+        fun group(tag: String) = read(CardFixtures.dune.copy(description = CardFixtures.dune.description!!.replace("🏷️ FLUX", "🏷️ $tag"))).group
+        assertNull(group("dl.dual.ddp5.1.atmos"))
+        assertNull(group("dl.hdr.h.265.master5.mkv"))
+        assertEquals("YTS.MX", group("YTS.MX"))
+        assertEquals("D-Z0N3", group("D-Z0N3"))
+    }
+
+    @Test
     fun `reads a plain torrentio stream`() {
         val f = read(CardFixtures.torrentio)
         assertEquals("4K", f.resolution)

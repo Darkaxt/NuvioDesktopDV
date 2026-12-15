@@ -407,7 +407,9 @@ private fun SourceItems(model: StreamCardModel) {
         model.readyPill?.let { ReadyPill(it) }
     }
     model.service?.let { service ->
-        Text(text = service, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.nuvio.colors.textSecondary)
+        StreamPackLabel(text = service) {
+            Text(text = service, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.nuvio.colors.textSecondary)
+        }
     }
 }
 
@@ -459,7 +461,7 @@ private fun ReadyPill(ready: Boolean) {
 private fun CardItemChip(item: CardItem) {
     when (item) {
         is CardItem.Badge -> if (item.badge.isLabelBadge()) {
-            StreamLabelBadge(badge = item.badge)
+            StreamPackLabel(text = usenetBadgeText(item.badge.name)) { StreamLabelBadge(badge = item.badge) }
         } else {
             StreamBadgeImage(badge = item.badge)
         }

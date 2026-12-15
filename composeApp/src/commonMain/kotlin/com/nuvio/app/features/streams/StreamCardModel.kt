@@ -178,7 +178,7 @@ internal object StreamCardModelBuilder {
         fun saidByBadge(text: String) = badgeNames.any { it.contains(text.lowercase()) }
 
         val editionTexts = fields.nameTags.filterNot { visualTagRegex.matches(it) || saidByBadge(it) }
-        val container = slot(StreamBadgeSlot.CONTAINER).ifEmpty { listOfNotNull(fields.container?.let { CardItem.Text(it) }) }
+        val container = slot(StreamBadgeSlot.CONTAINER).ifEmpty { listOfNotNull(fields.container?.let { CardItem.Text(it, StreamBadgeSlot.CONTAINER) }) }
         val seasonPack = labelBadges.filter { it.name == USENET_BADGE_SEASON_PACK }.map { CardItem.Text(it.name) }
 
         fun langItems(values: List<String>): List<CardItem> = values.map { value ->
@@ -199,11 +199,11 @@ internal object StreamCardModelBuilder {
 
         val indexer = lookup.find(StreamBadgeSlot.TRACKER, fields.indexer)?.let { listOf(CardItem.Badge(it)) }
             ?: slot(StreamBadgeSlot.TRACKER).filterNot { isAddonBadge(it.badge) }
-                .ifEmpty { listOfNotNull(fields.indexer?.let { CardItem.Text(it) }) }
+                .ifEmpty { listOfNotNull(fields.indexer?.let { CardItem.Text(it, StreamBadgeSlot.TRACKER) }) }
         val network = slot(StreamBadgeSlot.NETWORK).ifEmpty {
             listOfNotNull(
                 lookup.find(StreamBadgeSlot.NETWORK, fields.network)?.let { CardItem.Badge(it) }
-                    ?: fields.network?.let { CardItem.Text(it) },
+                    ?: fields.network?.let { CardItem.Text(it, StreamBadgeSlot.NETWORK) },
             )
         }
 

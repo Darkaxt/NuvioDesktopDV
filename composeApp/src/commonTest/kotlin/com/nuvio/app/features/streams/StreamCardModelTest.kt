@@ -102,7 +102,7 @@ class StreamCardModelTest {
         val lotr = build(CardFixtures.lotr)
         assertEquals(listOf(StreamBadgeSlot.SOURCE, StreamBadgeSlot.CODEC), lotr.video.map { (it.single() as CardItem.Text).slot })
         assertEquals(StreamBadgeSlot.VISUAL, (lotr.visual.first() as CardItem.Text).slot)
-        // a chip that is no pack slot (the release group) stays a plain chip
+        // the release group has no pack slot; it takes the pack's general look
         assertNull((lotr.release.first().single() as CardItem.Text).slot)
     }
 

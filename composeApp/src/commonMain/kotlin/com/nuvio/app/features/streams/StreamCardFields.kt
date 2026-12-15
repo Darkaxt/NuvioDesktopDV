@@ -208,10 +208,20 @@ internal object StreamCardFieldsReader {
     private fun releaseGroup(value: String): String? =
         value.trim().takeIf { group ->
             group.isNotBlank() && group.uppercase().replace("-", "") !in techTokens &&
-                !group.uppercase().split(groupSeparators).filter { it.isNotEmpty() }.all { it in techTokens }
+                !group.uppercase().split(groupSeparators).filter { it.isNotEmpty() }.all { it in techTokens } &&
+                !isDottedTagRun(group)
         }
 
     private val groupSeparators = Regex("[.\\s_-]+")
+    private val dottedSeparators = Regex("[.\\s_]+")
+    private val techPartRegex = Regex("(?:DDP?|AAC|AC3|EAC3|DTS|H|X)\\d*|\\d+|DUAL|MULTI")
+
+    // A run of filename tags caught as the group ("dl.dual.ddp5.1.atmos", "dl.hdr.h.265.master5.mkv");
+    // a dotted name with no tag in it ("YTS.MX") is still a group.
+    private fun isDottedTagRun(group: String): Boolean {
+        val parts = group.uppercase().split(dottedSeparators).filter { it.isNotEmpty() }
+        return parts.size > 1 && parts.any { it in techTokens || techPartRegex.matches(it) }
+    }
 
     /** Drops a label another label extends ("DTS" beside "DTS-HD MA", "DD" beside "DD+"). */
     private fun withoutPrefixes(labels: List<String>): List<String> =
