@@ -105,7 +105,14 @@ private fun StreamTemplateChip(text: String, template: BadgeSlotTemplate, pack: 
                             )
                         }
                     }
-                    Box(Modifier.fillMaxHeight().padding(start = m.textStartDp.dp, end = m.textEndDp.dp)) { label() }
+                    // a striped middle is whole periods wide, so the stripes run straight into the right edge
+                    val period = m.stripPeriodDp?.takeIf { strip != null && aspect != null }
+                    Box(
+                        Modifier
+                            .then(if (period != null) Modifier.wholePeriodsWide(period.dp) else Modifier)
+                            .fillMaxHeight()
+                            .padding(start = m.textStartDp.dp, end = m.textEndDp.dp),
+                    ) { label() }
                 }
                 PlatePart(template.right, Modifier.width(m.rightDp.dp).fillMaxHeight())
             }
@@ -125,6 +132,13 @@ private fun PlatePart(url: String, modifier: Modifier) {
         contentScale = ContentScale.FillBounds,
         desktopImageScaling = NuvioDesktopImageScaling.Disabled,
     )
+}
+
+/** Widens the content to a whole number of [period]s, keeping it centred. */
+private fun Modifier.wholePeriodsWide(period: Dp): Modifier = layout { measurable, constraints ->
+    val p = measurable.measure(constraints.copy(minWidth = 0))
+    val width = wholePeriods(p.width, period.toPx())
+    layout(width, p.height) { p.place((width - p.width) / 2, 0) }
 }
 
 /** Places the text so its capital letters start [top] below the box top and are [cap] tall. */

@@ -45,6 +45,28 @@ class BadgeTemplatesTest {
     }
 
     @Test
+    fun `a strip's period is scaled to the drawn height, and a plate without one has none`() {
+        val withStrip = pack.replace(
+            "\"textX\":6,\"textR\":8}",
+            "\"textX\":6,\"textR\":8,\"strip\":\"s.png\",\"stripW\":1920,\"stripH\":96,\"stripPeriod\":20}",
+        )
+        val audio = BadgeTemplates.parsePack(withStrip, base = "").slot(StreamBadgeSlot.AUDIO)!!
+        // 24dp for 96px: a quarter
+        assertEquals(5f, audio.metrics(imageHeightDp = 24f, capRatio = 0.72f).stripPeriodDp)
+        val plain = BadgeTemplates.parsePack(pack, base = "").slot(StreamBadgeSlot.AUDIO)!!
+        assertNull(plain.metrics(imageHeightDp = 24f, capRatio = 0.72f).stripPeriodDp)
+    }
+
+    @Test
+    fun `the middle of a striped chip is widened to whole periods so the stripes meet the right edge`() {
+        assertEquals(50, wholePeriods(widthPx = 41, periodPx = 10f))
+        assertEquals(40, wholePeriods(widthPx = 40, periodPx = 10f))
+        // a fractional period rounds the total, never the period, so the phase error stays under a pixel
+        assertEquals(32, wholePeriods(widthPx = 30, periodPx = 10.8f))
+        assertEquals(11, wholePeriods(widthPx = 0, periodPx = 10.8f))
+    }
+
+    @Test
     fun `a plate slot without its images is not used`() {
         val t = BadgeTemplates.parsePack(pack, base = "https://example.test/t/")
         assertEquals(setOf(StreamBadgeSlot.AUDIO, StreamBadgeSlot.LANG), t.slots.keys)

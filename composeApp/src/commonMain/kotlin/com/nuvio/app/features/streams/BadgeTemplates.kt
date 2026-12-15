@@ -32,6 +32,8 @@ internal data class BadgeSlotTemplate(
     val strip: String? = null,
     /** The strip's width over its height, so it is drawn at its own shape and cut, never stretched. */
     val stripAspect: Float? = null,
+    /** The strip's stripe period in source pixels; the edges continue the strip from phase 0. */
+    val stripPeriod: Int? = null,
 ) {
     fun metrics(imageHeightDp: Float, capRatio: Float): BadgeTemplateMetrics {
         val s = imageHeightDp / h
@@ -44,6 +46,7 @@ internal data class BadgeSlotTemplate(
             capTopDp = capTop * s,
             capHeightDp = cap,
             fontSizeDp = cap / capRatio,
+            stripPeriodDp = stripPeriod?.let { it * s },
         )
     }
 }
@@ -57,7 +60,15 @@ internal data class BadgeTemplateMetrics(
     val capHeightDp: Float,
     /** The font size whose capital letters are [capHeightDp] tall. */
     val fontSizeDp: Float,
+    /** A striped plate's period at the drawn height: its middle is a whole number of these wide. */
+    val stripPeriodDp: Float? = null,
 )
+
+/** [widthPx] rounded up to a whole number (at least one) of [periodPx], so the strip ends at phase 0. */
+internal fun wholePeriods(widthPx: Int, periodPx: Float): Int {
+    val periods = kotlin.math.ceil(widthPx / periodPx).toInt().coerceAtLeast(1)
+    return kotlin.math.round(periods * periodPx).toInt()
+}
 
 /** One pack's fallback looks. [font] names a bundled font; [capRatio] is its cap height over its size. */
 internal data class BadgePackTemplate(
@@ -111,6 +122,7 @@ internal object BadgeTemplates {
         val strip: String = "",
         val stripW: Int = 0,
         val stripH: Int = 0,
+        val stripPeriod: Int = 0,
     )
 
     fun parseIndex(payload: String): Map<String, String> = json.decodeFromString<IndexDto>(payload).packs
@@ -139,6 +151,7 @@ internal object BadgeTemplates {
                 textR = s.textR,
                 strip = if (hasStrip) base + s.strip else null,
                 stripAspect = if (hasStrip) s.stripW.toFloat() / s.stripH else null,
+                stripPeriod = if (hasStrip && s.stripPeriod > 0) s.stripPeriod else null,
             )
         }.toMap()
         return BadgePackTemplate(font = dto.font, capRatio = dto.capRatio.takeIf { it > 0.2f } ?: 0.7f, slots = slots)
