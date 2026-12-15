@@ -1,57 +1,88 @@
 # Structured stream card (NuvioDV Desktop)
 
 ## Intent
-The stream card shows an addon's free text (emoji lines from AIOStreams) plus a badge row. The owner wants a
-proper UI instead of a text blurb, inspired by a mockup: a resolution tile, a title line with chips, labelled
-Video / Audio / Release rows, and a right column with cache status, size and bitrate.
+The stream card shows an addon's free text (emoji lines from AIOStreams) plus a separate badge row. The owner
+wants a proper UI instead: a resolution tile, a title line with chips, labelled Video / Audio / Release rows, a
+stats column and a source column. The card's slots are filled with the active badge pack's images, so switching
+packs restyles the same layout. The design was settled in a throwaway browser lab on 2026-12-15.
 
 ## Goals
 - Every stream card is laid out from fields, not from the addon's text.
-- The fields come from two sources:
-  1. **Filename parser** (all addons): Nuvio's release parser (`StreamReleaseParser` in
-     `usenet/StreamRankingEngine.kt`), extended with AIOStreams' filename patterns
-     (`packages/core/src/parser`, AGPL-3.0; the ported file keeps an AGPL notice). It reads
-     `behaviorHints.filename`, falling back to the name/description text. It yields resolution, quality,
-     encode, visual tags (DV, HDR10+, HDR, 10bit), audio tags/channels, release group, network, editions,
-     repack, container, season/episode and season pack.
-  2. **AIOStreams description reader** for the configured formatter. It fills only what a filename cannot
-     carry: Ready/Not Ready and the service short name, indexer, seeders, age, SeaDex, languages and subtitles
-     (flags), folder size, library/proxied/type, message. When both sources have a value, the
-     description's value wins for languages and size (it is AIOStreams' own); the parser's wins for the rest.
-- Bitrate: the description's 📊 value, else size ÷ runtime from the title's metadata, else hidden.
-- A setting, **AIOStreams formatter**, under Settings → Streams: `NuvioDV standard` (default; the owner's
-  name/description templates of 2026-12-15, recorded below) or `None` (filename parser only). More formatters
-  can be added later as new entries.
+- Fields come from two sources:
+  1. **Release facts** (all addons): Nuvio's existing `DebridStreamMetadata.facts()` (resolution, quality,
+     visual tags, audio tags/channels, encode, languages, release group, size; it already reads
+     `clientResolve.parsed` and the stream text). Extended where the card needs more: container, editions,
+     repack, network, season/episode. No AIOStreams parser port.
+  2. **AIOStreams description reader** for the configured formatter, for what a filename cannot carry:
+     Ready/Not Ready and the service short name, indexer, seeders, age, SeaDex, audio and subtitle language
+     flags, folder size, stream type, inner addon, duration, bitrate. The description wins for languages and
+     size; the facts win for the rest. Plain addons (Torrentio style) also yield 👤 seeders, ⚙️ indexer, flags
+     and "Multi Audio".
+- Setting **AIOStreams formatter** under Settings → Streams: `NuvioDV standard` (default, the owner's templates
+  recorded below) or `None` (facts only). More formatters can be added later.
 
 ## Layout
 ```
-┌────────┬──────────────────────────────────────────────┬──────────────┐
-│ 🍿 4K  │ Title (Year)  S01 · E11   [Extended][Repack]  │ ⚡ READY  TB │
-│ DV·10b │ Video   WEB-DL · HEVC · 57m                   │ 💾 4.2 GB    │
-│        │ Audio   DDP Atmos · 5.1 · 🇬🇧 🇪🇸 +2 · Subs 🇬🇧  │ 📊 18.3 Mbps │
-│        │ Release NTb · indexer · network · 🧩 addon    │ 🌱 120       │
-└────────┴──────────────────────────────────────────────┴──────────────┘
+┌────────┬─────────────────────────────────────────────────────┬─────────────┬──────────────┐
+│  4K    │ Title (Year)  S01 · E11  [EXTENDED][MKV]            │ [BIG FILE]  │  [logo]      │
+│  UHD   │ Video    [REMUX] · [HEVC]                           │ 💾 92.4 GB  │  AIOStreams  │
+│ [DV]   │ Audio    [ATMOS][TRUEHD][7.1] · [ENGLISH][SPANISH]  │ 📊 54 Mbps  │  [TORRENTIO] │
+│ [10BIT]│          · Subs [ENGLISH]                           │ ⏱️ 3h 48m   │  [CACHED]    │
+│        │ Release  FraMeSToR · TorrentGalaxy · [HBO MAX]      │ 🌱 58 / 🕰️ 3d│  TB          │
+└────────┴─────────────────────────────────────────────────────┴─────────────┴──────────────┘
 ```
-- Tile: resolution coloured by tier (4K gold, 1440/1080p blue, lower grey; unknown "?"), visual tags under it.
-- Chips after the title: editions, Repack, SeaDex, Regraded, Open Matte, Season pack.
-- Rows are omitted when empty; a row's empty items are skipped.
-- Right column: Ready pill (green) / Not Ready (grey) with service short name; size (+ folder size); bitrate;
-  seeders (P2P) or age (Usenet).
-- Footnote line (small, muted): 💡 message and 📄 filename, only when present.
-- Existing parts kept: the badge-pack row with its placement and size settings, the current/party labels,
-  the addon logo, click/long-click/right-click behaviour, the current-stream highlight.
-- When neither source yields a resolution or quality, the card shows the addon text as today.
-- The player's stream list uses the same card; below a width threshold the right column moves under the rows.
+- **Tile:** the pack's resolution badge, else resolution text coloured by tier (4K gold, 1440/1080p blue,
+  lower grey, unknown "?") with a UHD/QHD/FHD/HD/SD label; visual badges (DV, HDR10+, 10bit…) under it.
+- **Title line:** title, season · episode, then directly beside them edition/special/container chips
+  (EXTENDED, REPACK, SeaDex, MKV…).
+- **Video:** source and codec. **Audio:** audio, channels, audio languages, then "Subs" and subtitle
+  languages. **Release:** release group, indexer, network. Empty rows and items are omitted.
+- **Stats column:** size-type badges (Big file), size (+ folder size), bitrate, duration (⏱️), seeders, age.
+- **Source column:** addon logo and name, the inner addon (pack badge, else "🧩 name"; not repeated when it is
+  the stream's own addon), the stream type when no badge shows it (Web link), the delivery badge (CACHED,
+  USENET, NOT READY…) or the Ready/Not Ready pill, with the service short name (TB/RD/AD) under it.
+- Not shown: the 💡 message line. 📄 filename only for streams with no parsed title.
+- Narrow width (player list, below a threshold): the source column is hidden and its badges join the stats row.
+
+## Badge pack rules
+- Pack filters are assigned to slots by keyword on their group name and id (packs use different group ids:
+  `resolution`, `gr`, "Media Source", "Quality"…).
+- Matching runs only on the name line, the filename and the formatter's descriptive lines (🧩, 📀, 🎶), not on
+  the stats lines (fixes false 3D from "3d" age, Season pack, Bengali).
+- Languages: each flag is mapped to a language name (and "Multi" to "Multi Audio") and matched against the
+  pack's language badges, separately for audio and subtitles.
+- Within one slot, a badge is shown once: the same image twice, the same name twice (REMUX / Remux 1), or a
+  name that the other badge extends (WEB vs WEB-DL keeps WEB-DL). Audio and subtitle languages are different
+  slots and may both show English.
+- A text item is dropped when a badge already says it (addon name, stream type, name-line tags).
+- Missing badges are generated as text chips in the same slot (container, languages, Big file at ≥ 50 GB,
+  any tag), so a sparse pack or no pack ("None") still fills the layout.
+- Badge images are trimmed of transparent padding before scaling (Coil transformation in
+  `BadgeImageLoader`), then sized as release .20 does (`StreamBadgeChipSize`).
+
+## Existing features and how they change
+| Feature (today) | Conflict | Decision |
+| --- | --- | --- |
+| Badge row and **Badge position** setting (Top / Bottom) | Badges now live in slots, there is no row | Remove the setting from the page; the stored value is ignored |
+| **Badge size** setting | None | Kept; drives chip height |
+| **File size badges** setting and `StreamFileSizeBadge` | Size is always in the stats column | Setting removed; size shown whenever known |
+| **Addon logo** setting (default off) | The source column is part of the layout | Setting kept but only toggles the logo image; the name and source badges always show |
+| `appendInstantServiceToDefaultName` (" - RD Instant" after the name) | Duplicates the delivery badge and service letters | Removed; cached debrid status feeds the source column (CACHED + provider short name) |
+| Built-in debrid formatter (`DebridStreamFormatter`, name template "4K RD Instant") | Rewrites the name/description of streams Nuvio resolves itself, which the reader cannot parse | The card takes facts from `DebridStreamFacts` and the cache status, not from the formatted text; the formatter keeps running for its other consumers (to be confirmed per consumer in the plan) |
+| Usenet label badges (`isLabelBadge`: AVAILABLE, UNAVAILABLE, SEASON PACK) | Not images | AVAILABLE/UNAVAILABLE go to the source column as delivery text; SEASON PACK to the title chips |
+| `streamSubtitle` (addon description text) | Replaced by the rows | Kept as the fallback card when neither source yields a resolution or quality; still passed to player and downloads |
+| Current-stream label, watch-party label, outlined shared card, click / long-click / right-click | None | Kept on the title line and card frame |
+| Badges in player (`PlayerBadges`, own source) | None | Unchanged; gets the same per-slot dedupe |
+| Stream background mode | None | Unchanged |
 
 ## Non-goals
-- The mockup's ratings header ("73 overall | IMDb …") and the All/AIOStreams filter.
-- Reimplementing AIOStreams' template language.
-- Spoofing AIOStreams' user agent to get its `streamData` JSON.
+- The mockup's ratings header and the All/AIOStreams filter.
+- Reimplementing AIOStreams' template language or spoofing its user agent for `streamData`.
 - Mobile and TV in this pass (they follow once Desktop is accepted).
 
 ## Anti-goals
 - Losing information the current card shows: every field the formatter prints has a place.
-- Breaking cards from other addons: they get the parser fields or the current text.
+- Breaking cards from other addons: they get the facts layout or the current text.
 
 ## Owner's formatter (NuvioDV standard), markers the reader keys on
 Name: resolution emoji (🍿 4K, 🎟️ 1440p, 🎫 1080p, 🖥️ 720p, 💿 576p, 📺 480p, 📼 360p, 🧱 240p, 🥔 144p, ❓ Unknown),
@@ -60,9 +91,10 @@ then ` • `-separated tags (🎨 HDR, 🎆 HDR10+, 🌈 DV, 🤖 AI, 👁️ IM
 Description: 🎬 title (year) 🍂 seasons 📼 episodes / 📀 quality ⚙️ encode ⏱️ duration / 🎶 audio 🔊 channels
 🗣️ language flags 💬 subtitle flags / 💾 size 📁 folder size 📊 bitrate 🌱 seeders 🕰️ age / 🏷️ group 📡 indexer
 🎭 network / ⚡ Ready or ❌ Not Ready (service) 📌 Library ☁️ Usenet 🔗 P2P 🌍 Web Link 🟥 Youtube 📡 Live
-🛡️ Proxied 🕵️ Private 🧩 addon / 💡 message / 📄 filename. Note 📼 and 📡 each have two meanings; position
+🛡️ Proxied 🕵️ Private 🧩 addon / 💡 message / 📄 filename. 📼 and 📡 each have two meanings; position
 (line and order) disambiguates them.
 
 ## Left to the builder
-Exact colours and spacing within the app theme, parser data structures, the width threshold, and tests:
-parser fixtures from real filenames, reader fixtures from formatter output, and card rendering checks.
+Exact colours and spacing within the app theme, data structures, the width threshold, and tests: facts
+fixtures from real filenames, reader fixtures from formatter output, slot/dedupe tests against real packs,
+and card rendering checks.
