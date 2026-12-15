@@ -1,5 +1,21 @@
 # NuvioDesktop Personal Fork Parity Specification
 
+## 2026-12-15 Upstream recent-search fix -> 0.1.44-nuviodv.29
+
+- Conflict-free merge 9ae230b51 of upstream Dev 92092717d (#1456: a click removes or picks a recent search; recent rows and the remove button no longer take focus on desktop). One commonMain file; fork features untouched.
+- Bump 148b5afa3: VERSION_NAME 0.1.44-nuviodv.29, VERSION_CODE 78 (last application commit). TMDB key count 0 in the diff since .28.
+- desktopTest through the Gradle gate: 2648 tests, 16 skipped, 0 failures.
+- Publish run 49662120338 (Windows only): non-draft, non-prerelease. MSI sha256 211efba6bb110ebbd28495d9425fc88e9f3ad13e0923f6fee40d4e3c9c5cbf13 matches the asset digest; MSI verifier passed (version 0.1.44-nuviodv.29, code 78, ProductVersion 1.1.4429). Not installed locally.
+
+## 2026-12-15 Clapperboard stripes join their edges -> 0.1.44-nuviodv.28
+
+- User report on .27: a glitch at the right corner of the BTM chip. The pack's edges start and end the stripes at their own phases (LANG's left edge even slants them the other way), so a strip with a fixed start and end broke at the seams; the template's stripH (87-89) was also smaller than the strip image's real 96 px, stretching the strip about 10% wider.
+- badge-templates c7bd09caf, 5b2659971: for the 7 clapperboard plates the edges' stripe rows are rebuilt from the strip (each edge's own outline kept), the strip is trimmed to whole periods with the plate's plain middle column below the stripes, stripH is the real height, and `stripPeriod` (20 px) is added. The user's suggestion was to integrate the stripe into the end; rebuilding the edges' stripe rows from the strip does that while keeping the rounded corner.
+- b6487496d: StreamTemplateChip widens a striped middle to a whole number of periods (centred), so the stripes run into the right edge; BadgeSlotTemplate reads stripPeriod and scales it. Two tests added (written first; their red run was not executed separately).
+- Bump 787ab4905: VERSION_NAME 0.1.44-nuviodv.28, VERSION_CODE 77.
+- desktopTest through the Gradle gate: 2648 tests, 16 skipped, 0 failures.
+- Publish run 49659434006 (Windows only): non-draft, non-prerelease. MSI sha256 11896720a4e6b2560c667c651bd9c303bffedd872df3d1640af18c3759c209bb matches the asset digest; MSI verifier passed (version 0.1.44-nuviodv.28, code 77, ProductVersion 1.1.4428). Seams checked on rendered composites of the published templates; in-app rendering not visually checked; not installed locally.
+
 ## 2026-12-15 Patterned plates cut a long strip -> 0.1.44-nuviodv.27
 
 - User report on .26 (clapperboard pack): the BTM label's striped header did not match the pack's badges; the template's 5 px middle column was stretched under the value. The user asked for a long strip cut to the needed width.
