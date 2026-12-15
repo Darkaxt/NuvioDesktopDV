@@ -14,7 +14,10 @@
    "leftW": 23,
    "rightW": 22,
    "textX": 0,
-   "textR": 0
+   "textR": 0,
+   "strip": "master-master-clapperboard/AUDIO-s.png",
+   "stripW": 1920,
+   "stripH": 89
   },
   "CHANNELS": {
    "kind": "plate",
@@ -28,7 +31,10 @@
    "leftW": 21,
    "rightW": 22,
    "textX": 0,
-   "textR": 0
+   "textR": 0,
+   "strip": "master-master-clapperboard/CHANNELS-s.png",
+   "stripW": 1920,
+   "stripH": 89
   },
   "LANG": {
    "kind": "plate",
@@ -42,7 +48,10 @@
    "leftW": 25,
    "rightW": 25,
    "textX": 0,
-   "textR": 0
+   "textR": 0,
+   "strip": "master-master-clapperboard/LANG-s.png",
+   "stripW": 1920,
+   "stripH": 89
   },
   "VISUAL": {
    "kind": "plate",
@@ -56,7 +65,10 @@
    "leftW": 23,
    "rightW": 22,
    "textX": 0,
-   "textR": 0
+   "textR": 0,
+   "strip": "master-master-clapperboard/VISUAL-s.png",
+   "stripW": 1920,
+   "stripH": 89
   },
   "CODEC": {
    "kind": "plate",
@@ -70,7 +82,10 @@
    "leftW": 21,
    "rightW": 23,
    "textX": 0,
-   "textR": 0
+   "textR": 0,
+   "strip": "master-master-clapperboard/CODEC-s.png",
+   "stripW": 1920,
+   "stripH": 89
   },
   "SOURCE": {
    "kind": "plate",
@@ -84,7 +99,10 @@
    "leftW": 23,
    "rightW": 22,
    "textX": 0,
-   "textR": 0
+   "textR": 0,
+   "strip": "master-master-clapperboard/SOURCE-s.png",
+   "stripW": 1920,
+   "stripH": 89
   },
   "EDITION": {
    "kind": "plate",
@@ -98,7 +116,10 @@
    "leftW": 22,
    "rightW": 23,
    "textX": 0,
-   "textR": 0
+   "textR": 0,
+   "strip": "master-master-clapperboard/EDITION-s.png",
+   "stripW": 1920,
+   "stripH": 87
   }
  }
 }
