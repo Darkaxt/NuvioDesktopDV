@@ -1,6 +1,14 @@
 # NuvioDesktop Personal Fork Parity Specification
 
 
+## 2026-12-16 Upstream engine 0.1.9, installer and updater audit fixes -> 0.1.44-nuviodv.31
+- Upstream: merge e23ef55e4 of 9419c682c (nuvio P2P engine 0.1.8 -> 0.1.9: jar, nuvio_engine.dll, test). Clean merge; runtime-pins are mpv-only.
+- Audit (new pre-deployment rule): Astra 6.3 reviewed 148b5afa3..e23ef55e4 (includes the .30 installer). BLOCK with A1 (the launch checkbox also showed and fired in an administrative image, msiexec /a, since WiX shows ExitDialog in AdminUISequence) and A2 (pre-existing: a second Install click within the 500 ms before exit opened a second MSI wizard). Fixed in 2e9b38a81: the checkbox text is set by a type-51 action in InstallUISequence only (NOT Installed) and both Finish events require it; Windows installer dispatch is single-flight. Follow-up: AUTHORIZE.
+- Audited by gpt-6.3-astra at 2e9b38a81: AUTHORIZE (2 findings fixed, 0 declined).
+- Tests: gated desktopTest 2648, 16 skipped, 0 failures. Build-only run 49682873700 MSI tables: set-text action at InstallUISequence 1295, none in AdminUISequence; Finish events conditioned on the text.
+- Bump 477335ad1; run 49684376607 success; MSI sha256 077cb80a010e535597956d99312ac55624b222e7e13983da3b0f0952f6bc648c; normal release; verifier exit 0; tables as in the build-only MSI.
+- Not installed locally.
+
 ## 2026-12-16 Installer launch checkbox -> 0.1.44-nuviodv.30
 - Request: the installer's final screen offers to start NuvioDV, checked by default.
 - Change: `composeApp/packaging/windows/main.wxs` (jpackage jdk25u template plus WiX's exit-dialog optional checkbox, WixShellExec of `[INSTALLDIR]NuvioDV.exe`, only when not already installed), passed to jpackage with `--resource-dir` for the MSI/EXE tasks. The updater's full-UI `msiexec /i` also shows it, so an update relaunches the app.
