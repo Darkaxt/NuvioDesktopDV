@@ -95,9 +95,11 @@ private val visualTagRegex = Regex("(?i)^(DV|HDR.*|10 ?bit|IMAX|3D|AI|HLG|SDR|H-
 private val sizeBadgeRegex = Regex("(?i)big ?file|\\d+\\s*gb")
 private const val BIG_FILE_BYTES = 50_000_000_000L
 
-/** A row says "Big file" when none of its size badges matched and the file is 50 GB or more. */
+/** A row says "Big file" when none of its drawable size badges matched and the file is 50 GB or more. */
 internal fun needsBigFileText(badges: List<StreamBadge>, sizeBytes: Long?): Boolean =
-    badges.none { slotOf(it.group) == StreamBadgeSlot.DELIVERY && sizeBadgeRegex.containsMatchIn(it.name) } &&
+    badges.none {
+        it.isDrawable() && slotOf(it.group) == StreamBadgeSlot.DELIVERY && sizeBadgeRegex.containsMatchIn(it.name)
+    } &&
         (sizeBytes ?: 0L) >= BIG_FILE_BYTES
 
 /** The file size a row knows: the addon's byte count, else the size its description states. */

@@ -210,5 +210,7 @@ class StreamCardModelTest {
         assertTrue(needsBigFileText(listOf(badge("English", "languages gl")), big))
         assertFalse(needsBigFileText(listOf(badge("Big file 50 GB+", "debrid & delivery gd")), big))
         assertFalse(needsBigFileText(emptyList(), 4_000_000_000L))
+        // A matched size rule the player cannot draw (no art, not filled) must not hide Big file.
+        assertTrue(needsBigFileText(listOf(badge("Big file 50 GB+", "debrid & delivery gd", image = "")), big))
     }
 }

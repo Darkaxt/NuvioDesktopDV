@@ -26,7 +26,10 @@ internal actual object StreamBadgeSettingsStorage {
     private val legacyDebridStore = DesktopStorage.store("nuvio_debrid_settings")
 
     actual fun loadStreamBadgeRules(): String? = loadString(streamBadgeRulesKey)
-    actual fun saveStreamBadgeRules(rules: String) = saveString(streamBadgeRulesKey, rules)
+    actual fun saveStreamBadgeRules(rules: String) {
+        saveString(streamBadgeRulesKey, rules)
+        retireLegacyRulesIfSaved()
+    }
     actual fun loadShowFileSizeBadges(): Boolean? = loadBoolean(showFileSizeBadgesKey)
     actual fun saveShowFileSizeBadges(enabled: Boolean) = saveBoolean(showFileSizeBadgesKey, enabled)
     actual fun loadShowAddonLogo(): Boolean? = loadBoolean(showAddonLogoKey)
@@ -51,8 +54,11 @@ internal actual object StreamBadgeSettingsStorage {
     actual fun loadLegacyDebridStreamBadgeRules(): String? =
         legacyDebridStore.getString(ProfileScopedKey.of(legacyDebridStreamBadgeRulesKey))
 
-    actual fun clearLegacyDebridStreamBadgeRules() {
-        // The migrated copy must be on disk before the original goes; a failed save keeps the legacy copy for a retry.
+    actual fun clearLegacyDebridStreamBadgeRules() = retireLegacyRulesIfSaved()
+
+    // Once this profile's rules are on disk (migrated, edited, emptied or synced) the old copy must go, or the next
+    // load would import it again. A failed save keeps the legacy copy for a retry.
+    private fun retireLegacyRulesIfSaved() {
         if (!store.isDurable) return
         legacyDebridStore.remove(ProfileScopedKey.of(legacyDebridStreamBadgeRulesKey))
     }
@@ -85,5 +91,6 @@ internal actual object StreamBadgeSettingsStorage {
             removed = syncKeys.map(ProfileScopedKey::of),
             values = values.mapKeys { (key, _) -> ProfileScopedKey.of(key) },
         )
+        if (streamBadgeRulesKey in values) retireLegacyRulesIfSaved()
     }
 }

@@ -931,9 +931,23 @@ let playerBadgesSignature = "";
 const isTextBadge = (badge, imageUrl) =>
   !imageUrl && Boolean(badge.name) && String(badge.tagStyle || "").trim().toLowerCase() === "filled";
 
+// The pack's own text colour wins; on a fill without one, black or white, whichever reads on that fill.
+const badgeNameColor = (badge) => {
+  const own = formatCssColor(badge.textColor);
+  if (own) return own;
+  if (String(badge.tagStyle || "").trim().toLowerCase() !== "filled") return null;
+  const hex = String(badge.tagColor || "").trim().replace(/^#/, "");
+  const rgb = hex.length === 3 ? hex.split("").map(c => c + c) : hex.length >= 6 ? hex.match(/../g).slice(-3) : null;
+  if (!rgb || rgb.some(v => !/^[0-9a-f]{2}$/i.test(v))) return null;
+  const [r, g, b] = rgb.map(v => parseInt(v, 16));
+  return (0.299 * r + 0.587 * g + 0.114 * b) > 150 ? "#000000" : "#FFFFFF";
+};
+
 const showBadgeName = (container, badge, textClass) => {
   container.textContent = badge.name;
   container.classList.add(textClass);
+  const color = badgeNameColor(badge);
+  if (color) container.style.color = color;
 };
 
 const renderPlayerBadges = () => {

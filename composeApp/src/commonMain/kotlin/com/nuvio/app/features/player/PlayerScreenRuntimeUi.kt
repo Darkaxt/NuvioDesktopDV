@@ -1785,7 +1785,7 @@ private fun PlayerScreenRuntime.buildPlayerControlSourceItems(): List<PlayerCont
     val rows = sourceStreamsState.groups.flatMap { group ->
         group.streams.map { stream -> group.addonId to stream }
     }
-    val bigFiles = rememberBigFileRows(rows.map { it.second }, streamBadgeState.cardFormatter)
+    val bigFileSizes = rememberStreamSizes(rows.map { it.second }, streamBadgeState.cardFormatter)
     return rows.mapIndexed { index, (filterId, stream) ->
         PlayerControlSourceItem(
             index = index,
@@ -1803,9 +1803,10 @@ private fun PlayerScreenRuntime.buildPlayerControlSourceItems(): List<PlayerCont
                     imageURL = it.imageURL,
                     tagColor = it.tagColor,
                     tagStyle = it.tagStyle,
+                    textColor = it.textColor,
                     borderColor = it.borderColor,
                 )
-            } + listOfNotNull(BigFileBadgeItem.takeIf { bigFiles[index] }),
+            } + listOfNotNull(BigFileBadgeItem.takeIf { needsBigFileText(stream.badges, bigFileSizes[index]) }),
             formattedSize = if (showFileSizeBadges) formatStreamVideoSize(stream.behaviorHints.videoSize) else "",
             badgePlacement = badgePlacement,
         )
@@ -1822,7 +1823,7 @@ private fun PlayerScreenRuntime.buildPlayerControlEpisodeStreamItems(): List<Pla
     val rows = episodeStreamsRepoState.groups.flatMap { group ->
         group.streams.map { stream -> group.addonId to stream }
     }
-    val bigFiles = rememberBigFileRows(rows.map { it.second }, streamBadgeState.cardFormatter)
+    val bigFileSizes = rememberStreamSizes(rows.map { it.second }, streamBadgeState.cardFormatter)
     return rows.mapIndexed { index, (filterId, stream) ->
         PlayerControlSourceItem(
             index = index,
@@ -1840,26 +1841,27 @@ private fun PlayerScreenRuntime.buildPlayerControlEpisodeStreamItems(): List<Pla
                     imageURL = it.imageURL,
                     tagColor = it.tagColor,
                     tagStyle = it.tagStyle,
+                    textColor = it.textColor,
                     borderColor = it.borderColor,
                 )
-            } + listOfNotNull(BigFileBadgeItem.takeIf { bigFiles[index] }),
+            } + listOfNotNull(BigFileBadgeItem.takeIf { needsBigFileText(stream.badges, bigFileSizes[index]) }),
             formattedSize = if (showFileSizeBadges) formatStreamVideoSize(stream.behaviorHints.videoSize) else "",
             badgePlacement = badgePlacement,
         )
     }
 }
 
-// The Windows player's rows say "Big file" like the stream card; sizes are read off the main thread once per list.
+// The Windows player's rows say "Big file" like the stream card. Sizes are read off the main thread once per list;
+// they are weighed against each row's current badges, so a late badge match is never paired with old flags.
 private val BigFileBadgeItem = PlayerControlSourceBadgeItem(name = "Big file", tagStyle = "filled")
 
 @Composable
-private fun rememberBigFileRows(streams: List<StreamItem>, formatter: StreamCardFormatterKind): List<Boolean> {
-    val flags by produceState(initialValue = emptyList<Boolean>(), streams, formatter) {
-        value = withContext(Dispatchers.Default) {
-            streams.map { needsBigFileText(it.badges, streamSizeBytes(it, formatter)) }
-        }
+private fun rememberStreamSizes(streams: List<StreamItem>, formatter: StreamCardFormatterKind): List<Long?> {
+    val computed by produceState<Pair<List<StreamItem>, List<Long?>>?>(initialValue = null, streams, formatter) {
+        value = streams to withContext(Dispatchers.Default) { streams.map { streamSizeBytes(it, formatter) } }
     }
-    return if (flags.size == streams.size) flags else List(streams.size) { false }
+    // Sizes read for an earlier list are dropped until this list's sizes arrive.
+    return computed?.takeIf { it.first == streams }?.second ?: List(streams.size) { null }
 }
 
 @Composable

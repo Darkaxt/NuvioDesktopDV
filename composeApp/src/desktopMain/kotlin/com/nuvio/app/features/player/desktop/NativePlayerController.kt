@@ -2051,6 +2051,7 @@ private fun PlayerControlsState.toControlsJson(isFullscreen: Boolean, onImageRea
             append(",\"imageUrl\":").append(it.imageURL.toJsonString())
             append(",\"tagColor\":").append(it.tagColor.toJsonString())
             append(",\"tagStyle\":").append(it.tagStyle.toJsonString())
+            append(",\"textColor\":").append(it.textColor.toJsonString())
             append(",\"borderColor\":").append(it.borderColor.toJsonString())
             append('}')
         }
@@ -2241,6 +2242,8 @@ private fun StringBuilder.appendSourceItemJson(item: PlayerControlSourceItem) {
         appendJsonField("tagColor", badge.tagColor)
         append(',')
         appendJsonField("tagStyle", badge.tagStyle)
+        append(',')
+        appendJsonField("textColor", badge.textColor)
         append(',')
         appendJsonField("borderColor", badge.borderColor)
         append('}')

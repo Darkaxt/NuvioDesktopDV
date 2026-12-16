@@ -382,6 +382,7 @@ data class PlayerControlSourceBadgeItem(
     val imageURL: String = "",
     val tagColor: String = "",
     val tagStyle: String = "",
+    val textColor: String = "",
     val borderColor: String = "",
 )
 
