@@ -20,6 +20,7 @@ import java.net.http.HttpResponse
 import java.time.Duration
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 import kotlin.io.path.createDirectories
 import kotlin.system.exitProcess
@@ -146,9 +147,18 @@ actual object AppUpdaterPlatform {
         val updateFile = File(path)
         check(updateFile.exists()) { runBlocking { getString(Res.string.updates_downloaded_file_missing) } }
 
-        launchInstaller(updateFile)
+        // One installer per exit: a second Install click in the 500 ms before exit must not open a second wizard.
+        if (!installerDispatched.compareAndSet(false, true)) return@runCatching
+        try {
+            launchInstaller(updateFile)
+        } catch (t: Throwable) {
+            installerDispatched.set(false)
+            throw t
+        }
         scheduleAppExit()
     }
+
+    private val installerDispatched = AtomicBoolean(false)
 
     private fun updatesDir(): File =
         File(DesktopStorage.rootDir.resolve("updates").also { it.createDirectories() }.toUri())
