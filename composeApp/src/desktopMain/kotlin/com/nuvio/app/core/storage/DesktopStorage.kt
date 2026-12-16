@@ -92,6 +92,11 @@ internal object DesktopStorage {
         private val properties = Properties()
         private var loaded = false
 
+        /** False while the file on disk is behind memory because the last write failed. */
+        @Volatile
+        var isDurable: Boolean = true
+            private set
+
         fun contains(key: String): Boolean = synchronized(lock) {
             ensureLoaded()
             properties.containsKey(key)
@@ -156,6 +161,19 @@ internal object DesktopStorage {
             if (changed) persist()
         }
 
+        /** Removes [removed] and sets [values] in one atomic file write, so no half-replaced state reaches disk. */
+        fun replace(removed: Iterable<String>, values: Map<String, String>) = synchronized(lock) {
+            ensureLoaded()
+            var changed = false
+            removed.forEach { key ->
+                if (key !in values && properties.remove(key) != null) changed = true
+            }
+            values.forEach { (key, value) ->
+                if (properties.setProperty(key, value) != value) changed = true
+            }
+            if (changed) persist()
+        }
+
         fun clearInMemory() = synchronized(lock) {
             properties.clear()
             loaded = false
@@ -174,13 +192,13 @@ internal object DesktopStorage {
         }
 
         private fun persist() {
-            runCatching {
+            isDurable = runCatching {
                 DesktopCache.writeAtomically(file) { pending ->
                     Files.newOutputStream(pending).use { output ->
                         properties.store(output, "NuvioDV desktop preferences")
                     }
                 }
-            }.onFailure { error -> log.w(error) { "could not save ${file.fileName}" } }
+            }.onFailure { error -> log.w(error) { "could not save ${file.fileName}" } }.isSuccess
         }
     }
 }

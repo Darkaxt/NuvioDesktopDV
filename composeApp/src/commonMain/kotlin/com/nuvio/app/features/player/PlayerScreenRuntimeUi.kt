@@ -68,6 +68,12 @@ import kotlin.math.roundToInt
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
+import androidx.compose.runtime.produceState
+import com.nuvio.app.features.streams.StreamCardFormatterKind
+import com.nuvio.app.features.streams.needsBigFileText
+import com.nuvio.app.features.streams.streamSizeBytes
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private val playerControlsLog = Logger.withTag("PlayerControls")
 
@@ -1776,9 +1782,11 @@ private fun PlayerScreenRuntime.buildPlayerControlSourceItems(): List<PlayerCont
     val showFileSizeBadges = streamBadgeState.showFileSizeBadges
     val showAddonLogo = streamBadgeState.showAddonLogo
     val badgePlacement = streamBadgeState.badgePlacement.name
-    return sourceStreamsState.groups.flatMap { group ->
+    val rows = sourceStreamsState.groups.flatMap { group ->
         group.streams.map { stream -> group.addonId to stream }
-    }.mapIndexed { index, (filterId, stream) ->
+    }
+    val bigFiles = rememberBigFileRows(rows.map { it.second }, streamBadgeState.cardFormatter)
+    return rows.mapIndexed { index, (filterId, stream) ->
         PlayerControlSourceItem(
             index = index,
             filterId = filterId,
@@ -1797,7 +1805,7 @@ private fun PlayerScreenRuntime.buildPlayerControlSourceItems(): List<PlayerCont
                     tagStyle = it.tagStyle,
                     borderColor = it.borderColor,
                 )
-            },
+            } + listOfNotNull(BigFileBadgeItem.takeIf { bigFiles[index] }),
             formattedSize = if (showFileSizeBadges) formatStreamVideoSize(stream.behaviorHints.videoSize) else "",
             badgePlacement = badgePlacement,
         )
@@ -1811,9 +1819,11 @@ private fun PlayerScreenRuntime.buildPlayerControlEpisodeStreamItems(): List<Pla
     val showFileSizeBadges = streamBadgeState.showFileSizeBadges
     val showAddonLogo = streamBadgeState.showAddonLogo
     val badgePlacement = streamBadgeState.badgePlacement.name
-    return episodeStreamsRepoState.groups.flatMap { group ->
+    val rows = episodeStreamsRepoState.groups.flatMap { group ->
         group.streams.map { stream -> group.addonId to stream }
-    }.mapIndexed { index, (filterId, stream) ->
+    }
+    val bigFiles = rememberBigFileRows(rows.map { it.second }, streamBadgeState.cardFormatter)
+    return rows.mapIndexed { index, (filterId, stream) ->
         PlayerControlSourceItem(
             index = index,
             filterId = filterId,
@@ -1832,11 +1842,24 @@ private fun PlayerScreenRuntime.buildPlayerControlEpisodeStreamItems(): List<Pla
                     tagStyle = it.tagStyle,
                     borderColor = it.borderColor,
                 )
-            },
+            } + listOfNotNull(BigFileBadgeItem.takeIf { bigFiles[index] }),
             formattedSize = if (showFileSizeBadges) formatStreamVideoSize(stream.behaviorHints.videoSize) else "",
             badgePlacement = badgePlacement,
         )
     }
+}
+
+// The Windows player's rows say "Big file" like the stream card; sizes are read off the main thread once per list.
+private val BigFileBadgeItem = PlayerControlSourceBadgeItem(name = "Big file", tagStyle = "filled")
+
+@Composable
+private fun rememberBigFileRows(streams: List<StreamItem>, formatter: StreamCardFormatterKind): List<Boolean> {
+    val flags by produceState(initialValue = emptyList<Boolean>(), streams, formatter) {
+        value = withContext(Dispatchers.Default) {
+            streams.map { needsBigFileText(it.badges, streamSizeBytes(it, formatter)) }
+        }
+    }
+    return if (flags.size == streams.size) flags else List(streams.size) { false }
 }
 
 @Composable

@@ -95,6 +95,15 @@ private val visualTagRegex = Regex("(?i)^(DV|HDR.*|10 ?bit|IMAX|3D|AI|HLG|SDR|H-
 private val sizeBadgeRegex = Regex("(?i)big ?file|\\d+\\s*gb")
 private const val BIG_FILE_BYTES = 50_000_000_000L
 
+/** A row says "Big file" when none of its size badges matched and the file is 50 GB or more. */
+internal fun needsBigFileText(badges: List<StreamBadge>, sizeBytes: Long?): Boolean =
+    badges.none { slotOf(it.group) == StreamBadgeSlot.DELIVERY && sizeBadgeRegex.containsMatchIn(it.name) } &&
+        (sizeBytes ?: 0L) >= BIG_FILE_BYTES
+
+/** The file size a row knows: the addon's byte count, else the size its description states. */
+internal fun streamSizeBytes(stream: StreamItem, formatter: StreamCardFormatterKind): Long? =
+    stream.behaviorHints.videoSize?.takeIf { it > 0L } ?: StreamCardFieldsReader.read(stream, formatter).sizeBytes
+
 private val flagLanguages = mapOf(
     "🇬🇧" to "English", "🇺🇸" to "English", "🇪🇸" to "Spanish", "🇲🇽" to "Latino Spanish", "🇫🇷" to "French",
     "🇩🇪" to "German", "🇮🇹" to "Italian", "🇵🇹" to "Portuguese", "🇧🇷" to "Brazilian Portuguese", "🇯🇵" to "Japanese",
@@ -219,7 +228,7 @@ internal object StreamCardModelBuilder {
         val deliveryBadges = bySlot[StreamBadgeSlot.DELIVERY].orEmpty()
         val sizeBadges = deliveryBadges.filter { sizeBadgeRegex.containsMatchIn(it.name) }.map { CardItem.Badge(it) }
             .ifEmpty {
-                if ((fields.sizeBytes ?: 0L) >= BIG_FILE_BYTES) listOf(CardItem.Text("Big file")) else emptyList()
+                if (needsBigFileText(deliveryBadges, fields.sizeBytes)) listOf(CardItem.Text("Big file")) else emptyList()
             }
         // AVAILABLE, UNAVAILABLE and the "E02 FAILED" sibling labels describe delivery.
         val delivery = deliveryBadges.filterNot { sizeBadgeRegex.containsMatchIn(it.name) }.map { CardItem.Badge(it) } +

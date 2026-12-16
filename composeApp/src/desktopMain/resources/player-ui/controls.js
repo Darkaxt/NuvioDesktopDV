@@ -927,6 +927,15 @@ function formatCssColor(colorStr) {
 
 let playerBadgesSignature = "";
 
+// A badge without art (a filled text badge, or art that failed to load) shows its name, like the stream card.
+const isTextBadge = (badge, imageUrl) =>
+  !imageUrl && Boolean(badge.name) && String(badge.tagStyle || "").trim().toLowerCase() === "filled";
+
+const showBadgeName = (container, badge, textClass) => {
+  container.textContent = badge.name;
+  container.classList.add(textClass);
+};
+
 const renderPlayerBadges = () => {
   const badges = Array.isArray(state.badges) ? state.badges : [];
   const signature = JSON.stringify(badges);
@@ -942,16 +951,26 @@ const renderPlayerBadges = () => {
     }
     const borderColor = formatCssColor(badge.borderColor);
     if (borderColor) chip.style.borderColor = borderColor;
+    if (!badge.imageUrl) {
+      if (!isTextBadge(badge, badge.imageUrl)) return;
+      showBadgeName(chip, badge, "player-badge-text");
+      playerBadges.appendChild(chip);
+      return;
+    }
     const image = document.createElement("img");
     image.alt = badge.name || "";
     image.draggable = false;
-    image.addEventListener("error", () => chip.remove());
+    image.addEventListener("error", () => {
+      if (badge.name) showBadgeName(chip, badge, "player-badge-text");
+      else chip.remove();
+      playerBadges.hidden = !playerBadges.childElementCount;
+    });
     image.addEventListener("load", () => { playerBadges.hidden = !playerBadges.childElementCount; });
     image.src = badge.imageUrl;
     chip.appendChild(image);
     playerBadges.appendChild(chip);
   });
-  playerBadges.hidden = badges.length === 0;
+  playerBadges.hidden = !playerBadges.childElementCount;
 };
 
 const setVisible = (element, visible) => {
@@ -1908,7 +1927,7 @@ const buildSourceRow = (item, onSelect) => {
   }
 
   const isTopPlacement = (item.badgePlacement || "").toUpperCase() === "TOP";
-  const badges = Array.isArray(item.badges) ? item.badges.filter(b => b && b.imageURL) : [];
+  const badges = Array.isArray(item.badges) ? item.badges.filter(b => b && (b.imageURL || isTextBadge(b, b.imageURL))) : [];
   const hasSize = Boolean(item.formattedSize);
   let badgeRow = null;
   if (badges.length > 0 || hasSize) {
@@ -1932,10 +1951,19 @@ const buildSourceRow = (item, onSelect) => {
         if (borderCol) container.style.border = `1px solid ${borderCol}`;
       }
 
+      if (!badge.imageURL) {
+        showBadgeName(container, badge, "stream-badge-chip-text");
+        badgeRow.appendChild(container);
+        return;
+      }
       const img = document.createElement("img");
       img.className = "stream-badge-chip-img";
       img.alt = badge.name || "";
       img.loading = "lazy";
+      img.addEventListener("error", () => {
+        if (badge.name) showBadgeName(container, badge, "stream-badge-chip-text");
+        else container.remove();
+      });
       setImageSource(img, badge.imageURL);
       container.appendChild(img);
       badgeRow.appendChild(container);

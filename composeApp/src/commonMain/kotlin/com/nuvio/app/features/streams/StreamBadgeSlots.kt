@@ -40,7 +40,21 @@ data class StreamBadgeSlots(
             else -> PlayerBadgeMode.SAME_AS_LIST
         }
 
+    /** Choosing a pack a slot already shows only refreshes that pack's content; nothing else is trimmed. */
+    private fun refreshed(import: StreamBadgeImport): StreamBadgeSlots = copy(
+        rules = rules.copy(
+            imports = rules.imports.map { existing ->
+                if (sameUrl(existing.sourceUrl, import.sourceUrl)) {
+                    import.copy(sourceUrl = existing.sourceUrl, isActive = existing.isActive)
+                } else {
+                    existing
+                }
+            },
+        ),
+    )
+
     fun withListPack(import: StreamBadgeImport): StreamBadgeSlots {
+        if (sameUrl(listImport?.sourceUrl, import.sourceUrl)) return refreshed(import)
         val keptPlayer = playerOwnImport?.takeUnless { it.sourceUrl.trim().equals(import.sourceUrl.trim(), ignoreCase = true) }
         return copy(
             rules = rules.keepOnly(listOfNotNull(keptPlayer?.sourceUrl)).upsert(import, activate = true),
@@ -50,6 +64,12 @@ data class StreamBadgeSlots(
 
     fun withPlayerPack(import: StreamBadgeImport): StreamBadgeSlots {
         val list = listImport ?: return withListPack(import).withPlayerSameAsList()
+        val alreadyShown = when (playerMode) {
+            PlayerBadgeMode.SAME_AS_LIST -> sameUrl(list.sourceUrl, import.sourceUrl)
+            PlayerBadgeMode.OWN_PACK -> sameUrl(playerOwnImport?.sourceUrl, import.sourceUrl)
+            PlayerBadgeMode.OFF -> false
+        }
+        if (alreadyShown) return refreshed(import)
         if (import.sourceUrl.trim().equals(list.sourceUrl, ignoreCase = true)) return withPlayerSameAsList()
         return copy(
             rules = rules.keepOnly(listOf(list.sourceUrl)).upsert(import, activate = false),
@@ -74,6 +94,9 @@ data class StreamBadgeSlots(
         )
     }
 }
+
+private fun sameUrl(a: String?, b: String?): Boolean =
+    !a.isNullOrBlank() && !b.isNullOrBlank() && a.trim().equals(b.trim(), ignoreCase = true)
 
 /** A short name for a pack URL: repository and file for GitHub, otherwise host and file. */
 internal fun badgePackUrlLabel(url: String): String {

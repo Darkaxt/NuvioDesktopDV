@@ -202,4 +202,13 @@ class StreamCardModelTest {
         val m = build(CardFixtures.lotr, listOf(filter("100 GB+", "(?i)100 GB", "debrid & delivery gd")))
         assertEquals(listOf("Big file"), names(m.sizeBadges))
     }
+
+    @Test
+    fun `player rows say Big file only without a matched size badge`() {
+        val big = 92_400_000_000L
+        assertTrue(needsBigFileText(emptyList(), big))
+        assertTrue(needsBigFileText(listOf(badge("English", "languages gl")), big))
+        assertFalse(needsBigFileText(listOf(badge("Big file 50 GB+", "debrid & delivery gd")), big))
+        assertFalse(needsBigFileText(emptyList(), 4_000_000_000L))
+    }
 }

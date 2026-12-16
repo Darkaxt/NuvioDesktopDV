@@ -137,4 +137,19 @@ class StreamBadgeSlotsTest {
         assertEquals("FR-Badges/badges", pack("https://raw.githubusercontent.com/farizmohd70/FR-Badges/main/badges.json").label)
         assertEquals("xperience-app.com/7e2dd228", pack("https://xperience-app.com/badges/7e2dd228.json").label)
     }
+
+    @Test
+    fun `choosing the pack a slot already shows keeps every stored pack`() {
+        val stored = StreamBadgeSlots(StreamBadgeRules(imports = listOf(a.copy(isActive = true), b, c)), "", true)
+        val refreshedA = a.copy(filters = a.filters + StreamBadgeFilter(id = "2", name = "HDR", pattern = "hdr"))
+
+        val samePlayer = stored.withPlayerPack(refreshedA)
+        val sameList = stored.withListPack(refreshedA)
+
+        listOf(samePlayer, sameList).forEach { slots ->
+            assertEquals(listOf("https://x/a.json", "https://x/b.json", "https://x/c.json"), slots.rules.imports.map { it.sourceUrl })
+            assertEquals(2, slots.listImport?.filters?.size)
+            assertEquals(PlayerBadgeMode.SAME_AS_LIST, slots.playerMode)
+        }
+    }
 }

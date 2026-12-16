@@ -4020,3 +4020,22 @@ svg {
   transform: translateX(18px);
   background: var(--theme-on-accent);
 }
+
+/* Badges without art show their name (filled text badges, or art that failed to load). */
+.player-badge.player-badge-text {
+  padding: 0 8px;
+  color: var(--theme-text-primary);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.stream-badge-chip-container.stream-badge-chip-text {
+  padding: 0 7px;
+  color: var(--theme-text-primary);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+}

@@ -52,6 +52,8 @@ internal actual object StreamBadgeSettingsStorage {
         legacyDebridStore.getString(ProfileScopedKey.of(legacyDebridStreamBadgeRulesKey))
 
     actual fun clearLegacyDebridStreamBadgeRules() {
+        // The migrated copy must be on disk before the original goes; a failed save keeps the legacy copy for a retry.
+        if (!store.isDurable) return
         legacyDebridStore.remove(ProfileScopedKey.of(legacyDebridStreamBadgeRulesKey))
     }
 
@@ -69,13 +71,19 @@ internal actual object StreamBadgeSettingsStorage {
         loadStreamBadgePlacement()?.let { put(streamBadgePlacementKey, encodeSyncString(it)) }
     }
 
+    // Decoded first, then written in one atomic replace: an interrupted restore never leaves an emptied profile.
     actual fun replaceFromSyncPayload(payload: JsonObject) {
-        store.removeAll(syncKeys.map(ProfileScopedKey::of))
-        payload.decodeSyncString(streamBadgeRulesKey)?.let(::saveStreamBadgeRules)
-        payload.decodeSyncBoolean(showFileSizeBadgesKey)?.let(::saveShowFileSizeBadges)
-        payload.decodeSyncBoolean(showInPlayerKey)?.let(::saveShowInPlayer)
-        payload.decodeSyncString(playerBadgeSourceKey)?.let(::savePlayerBadgeSource)
-        payload.decodeSyncString(streamBackgroundModeKey)?.let(::saveStreamBackgroundMode)
-        payload.decodeSyncString(streamBadgePlacementKey)?.let(::saveStreamBadgePlacement)
+        val values = buildMap {
+            payload.decodeSyncString(streamBadgeRulesKey)?.let { put(streamBadgeRulesKey, it) }
+            payload.decodeSyncBoolean(showFileSizeBadgesKey)?.let { put(showFileSizeBadgesKey, it.toString()) }
+            payload.decodeSyncBoolean(showInPlayerKey)?.let { put(showInPlayerKey, it.toString()) }
+            payload.decodeSyncString(playerBadgeSourceKey)?.let { put(playerBadgeSourceKey, it) }
+            payload.decodeSyncString(streamBackgroundModeKey)?.let { put(streamBackgroundModeKey, it) }
+            payload.decodeSyncString(streamBadgePlacementKey)?.let { put(streamBadgePlacementKey, it) }
+        }
+        store.replace(
+            removed = syncKeys.map(ProfileScopedKey::of),
+            values = values.mapKeys { (key, _) -> ProfileScopedKey.of(key) },
+        )
     }
 }
