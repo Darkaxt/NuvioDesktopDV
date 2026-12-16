@@ -1,6 +1,15 @@
 # NuvioDesktop Personal Fork Parity Specification
 
 
+## 2026-12-16 Stream card audit fixes ported from Android -> 0.1.44-nuviodv.32
+- Port of the NuvioMobileDV v1.1.0-nuviodv.36 stream card audit fixes (Android #11-#19) to shared Desktop code: 47f767d01 (3-way apply; Desktop keeps its own BadgePackBrowser layout and desktop image parameters).
+- Desktop audit: c0eb5b70a fixes #1 (choosing the pack a slot already shows keeps every stored pack), #4 (legacy rules cleared only after a durable save), #5 (sync restore is one atomic write), #3 (Windows player overlay shows text badges and Big file). 34e6ff57b fixes #3 remainder (badge text colour bridged to the overlay, readable fallback; only drawable size badges hide Big file), #6 (Big file flags weigh current badges against sizes of the same list), #7 (any durable rules write retires the legacy copy).
+- Deferred #2 (Windows Sources does not apply the pack template; pre-existing) to the next Desktop release, plus the round-4 nit on transparent fills (comment on #2).
+- Audited by gpt-6.3-astra at ba25d3035: AUTHORIZE (7 findings fixed, 0 declined), deferred #2.
+- Tests: gated desktopTest 2655, 16 skipped, 0 failures at ba25d3035. TMDB key count 0 in the staged diffs.
+- Bump ba25d3035 (VERSION_NAME 0.1.44-nuviodv.32, VERSION_CODE 81, last application commit). Publish run 49765443413 (Windows only) success; normal release targeting ba25d3035; MSI sha256 bb6e9c9230efb783a795bdb5950e06397ee318b392d3aa7cb6cc1e446473367e matches the asset digest and SHA256SUMS. Packaged AppVersionConfig 0.1.44-nuviodv.32; Supabase, MDBList, SIMKL, TMDB and Trakt configs populated (values not printed); updater targets Darkaxt/NuvioDesktopDV.
+- Not installed locally.
+
 ## 2026-12-16 Upstream engine 0.1.9, installer and updater audit fixes -> 0.1.44-nuviodv.31
 - Upstream: merge e23ef55e4 of 9419c682c (nuvio P2P engine 0.1.8 -> 0.1.9: jar, nuvio_engine.dll, test). Clean merge; runtime-pins are mpv-only.
 - Audit (new pre-deployment rule): Astra 6.3 reviewed 148b5afa3..e23ef55e4 (includes the .30 installer). BLOCK with A1 (the launch checkbox also showed and fired in an administrative image, msiexec /a, since WiX shows ExitDialog in AdminUISequence) and A2 (pre-existing: a second Install click within the 500 ms before exit opened a second MSI wizard). Fixed in 2e9b38a81: the checkbox text is set by a type-51 action in InstallUISequence only (NOT Installed) and both Finish events require it; Windows installer dispatch is single-flight. Follow-up: AUTHORIZE.
