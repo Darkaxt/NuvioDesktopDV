@@ -1,5 +1,8 @@
 package com.nuvio.app.features.player
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import androidx.compose.runtime.produceState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +28,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.features.debrid.DebridSettingsRepository
+import com.nuvio.app.features.streams.BadgeTemplateRepository
 import com.nuvio.app.features.streams.LocalStreamReleaseIndex
 import com.nuvio.app.features.streams.StreamBadgeSettingsRepository
 import com.nuvio.app.features.streams.StreamCard
@@ -59,6 +63,9 @@ internal fun PlayerStreamList(
         StreamBadgeSettingsRepository.ensureLoaded()
         StreamBadgeSettingsRepository.uiState
     }.collectAsStateWithLifecycle()
+    // The player can open its sources without the stream picker ever showing, so it loads the pack's look itself.
+    val badgePackUrl = streamBadgeSettings.rules.activeImport?.sourceUrl
+    LaunchedEffect(badgePackUrl) { BadgeTemplateRepository.select(badgePackUrl) }
     val streams = streamsUiState.allStreams
     val visibleGroups = streamsUiState.filteredGroups
     val listState = rememberLazyListState()
@@ -118,8 +125,10 @@ internal fun PlayerStreamList(
                 scrolledToCurrent = true
                 listState.scrollToItem(currentStreamIndex)
             }
-            val releaseIndex = remember(streams, streamBadgeSettings.cardFormatter) {
-                StreamReleaseIndex.from(streams, streamBadgeSettings.cardFormatter)
+            // Built off the main thread; cards show their own facts until it is ready.
+            val releaseIndex by produceState<StreamReleaseIndex?>(null, streams, streamBadgeSettings.cardFormatter) {
+                val formatter = streamBadgeSettings.cardFormatter
+                value = withContext(Dispatchers.Default) { StreamReleaseIndex.from(streams, formatter) }
             }
             CompositionLocalProvider(LocalStreamReleaseIndex provides releaseIndex) {
                 LazyColumn(

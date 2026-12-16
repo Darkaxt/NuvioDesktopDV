@@ -22,7 +22,8 @@ data class StreamBadgeRules(
     val enabledFilterCount: Int
         get() = activeImport?.enabledFilterCount ?: 0
 
-    fun normalized(): StreamBadgeRules {
+    /** Deduplicated packs with one active; past [limit] the extras are dropped (stored data passes no limit). */
+    fun normalized(limit: Int = STREAM_BADGE_IMPORT_LIMIT): StreamBadgeRules {
         val normalizedImports = mutableListOf<StreamBadgeImport>()
         imports.forEach { import ->
             val normalizedUrl = import.sourceUrl.trim()
@@ -38,10 +39,10 @@ data class StreamBadgeRules(
         if (normalizedImports.isEmpty()) return copy(imports = emptyList())
         val active = normalizedImports.firstOrNull { it.isActive } ?: normalizedImports.first()
         // Past the limit, the active (stream list) pack always survives.
-        val kept = if (normalizedImports.size <= STREAM_BADGE_IMPORT_LIMIT) {
+        val kept = if (normalizedImports.size <= limit) {
             normalizedImports
         } else {
-            val others = normalizedImports.filter { it !== active }.take(STREAM_BADGE_IMPORT_LIMIT - 1)
+            val others = normalizedImports.filter { it !== active }.take(limit - 1)
             normalizedImports.filter { it === active || others.any { other -> other === it } }
         }
         return copy(imports = kept.map { import -> import.copy(isActive = import === active) })
@@ -140,11 +141,6 @@ data class StreamBadgeGroup(
     val color: String = "",
     val isExpanded: Boolean = true,
 )
-
-sealed interface StreamBadgeImportResult {
-    data class Success(val rules: StreamBadgeRules) : StreamBadgeImportResult
-    data class Error(val message: String) : StreamBadgeImportResult
-}
 
 internal object StreamBadgeRulesParser {
     @OptIn(ExperimentalSerializationApi::class)

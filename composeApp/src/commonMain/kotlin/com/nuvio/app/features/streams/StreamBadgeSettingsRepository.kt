@@ -1,10 +1,8 @@
 package com.nuvio.app.features.streams
 
 import com.nuvio.app.core.i18n.localizedBadgeEnterUrl
-import com.nuvio.app.core.i18n.localizedBadgeImportFailed
 import com.nuvio.app.core.i18n.localizedBadgeUrlSchemeInvalid
 import com.nuvio.app.features.addons.httpGetText
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -127,29 +125,18 @@ object StreamBadgeSettingsRepository {
     /** Puts [import] in the player slot. */
     fun usePlayerPack(import: StreamBadgeImport) = updateSlots { it.withPlayerPack(import) }
 
-    suspend fun useListPack(url: String, displayName: String = ""): StreamBadgeImportResult =
-        fetchThen(url, displayName) { useListPack(it) }
+    // Choosing the mode that is already selected changes nothing (and trims nothing).
+    fun setPlayerSameAsList() {
+        if (currentSlots().playerMode == PlayerBadgeMode.SAME_AS_LIST) return
+        updateSlots { it.withPlayerSameAsList() }
+    }
 
-    suspend fun usePlayerPack(url: String, displayName: String = ""): StreamBadgeImportResult =
-        fetchThen(url, displayName) { usePlayerPack(it) }
-
-    fun setPlayerSameAsList() = updateSlots { it.withPlayerSameAsList() }
-
-    fun setPlayerOff() = updateSlots { it.withPlayerOff() }
+    fun setPlayerOff() {
+        if (currentSlots().playerMode == PlayerBadgeMode.OFF) return
+        updateSlots { it.withPlayerOff() }
+    }
 
     fun removeListPack() = updateSlots { it.withoutListPack() }
-
-    private suspend fun fetchThen(
-        url: String,
-        displayName: String,
-        apply: (StreamBadgeImport) -> Unit,
-    ): StreamBadgeImportResult = try {
-        apply(fetchPack(url, displayName))
-        StreamBadgeImportResult.Success(streamBadgeRules)
-    } catch (error: Exception) {
-        if (error is CancellationException) throw error
-        StreamBadgeImportResult.Error(error.message ?: localizedBadgeImportFailed())
-    }
 
     private fun updateSlots(transform: (StreamBadgeSlots) -> StreamBadgeSlots) {
         val current = currentSlots()
@@ -255,10 +242,8 @@ object StreamBadgeSettingsRepository {
             saveStreamBadgeRules()
             StreamBadgeSettingsStorage.clearLegacyDebridStreamBadgeRules()
         }
-        // Older setups could hold three packs; keep the stream list pack and the player's own pack.
-        val loaded = StreamBadgeSlots(streamBadgeRules, playerBadgeSource, showInPlayer)
-        val pruned = loaded.pruned()
-        if (pruned != loaded) storeSlots(pruned)
+        // Older setups and synced profiles can hold more packs than the two slots use. Loading never drops them:
+        // the slots read what they need, and only a change the user makes trims the rest.
         publish()
     }
 
@@ -277,7 +262,8 @@ object StreamBadgeSettingsRepository {
     }
 
     private fun saveStreamBadgeRules() {
-        val normalizedRules = streamBadgeRules.normalized()
+        // Storage keeps every pack: only user changes trim to the two slots, so a migration never loses one.
+        val normalizedRules = streamBadgeRules.normalized(limit = Int.MAX_VALUE)
         val payload = if (normalizedRules.hasImport) {
             json.encodeToString(normalizedRules)
         } else {
@@ -300,7 +286,7 @@ object StreamBadgeSettingsRepository {
         val legacyRules = try {
             json.decodeFromString<LegacyStreamBadgeRules>(value)
                 .toBadgeRules()
-                .normalized()
+                .normalized(limit = Int.MAX_VALUE)
         } catch (_: SerializationException) {
             null
         } catch (_: IllegalArgumentException) {

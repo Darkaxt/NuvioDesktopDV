@@ -16,6 +16,7 @@ import com.nuvio.app.features.streams.StreamBadge
 import com.nuvio.app.isDesktop
 import com.nuvio.app.features.streams.StreamBadgeChipSize
 import com.nuvio.app.features.streams.StreamBadgeImage
+import com.nuvio.app.features.streams.isDrawable
 import com.nuvio.app.features.streams.StreamBadgeMatcher
 import com.nuvio.app.features.streams.StreamBadgeSettingsRepository
 import com.nuvio.app.features.streams.dedupePerSlot
@@ -62,7 +63,7 @@ internal fun PlayerScreenRuntime.rememberPlayerBadges(): List<StreamBadge> {
             value = withContext(Dispatchers.Default) {
                 dedupePerSlot(
                     StreamBadgeMatcher.matchedPlayerBadges(playbackCandidate, metaCandidates, compiled)
-                        .filter { it.imageURL.isNotBlank() },
+                        .filter { it.isDrawable() },
                 )
             }
         }.value

@@ -12,7 +12,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -93,6 +95,12 @@ internal fun StreamBadgeChip(
     size: StreamBadgeChipSize,
     modifier: Modifier = Modifier,
 ) {
+    // Unreachable art (offline, a pack host down) must not hide the fact the badge stands for: show its name.
+    var failed by remember(imageURL) { mutableStateOf(false) }
+    if (failed && name.isNotBlank()) {
+        StreamTextChip(text = name, size = size)
+        return
+    }
     val backgroundColorArgb = if (tagStyle.equals("filled", ignoreCase = true)) {
         tagColor.toBadgeColorArgbOrNull()
     } else {
@@ -127,6 +135,7 @@ internal fun StreamBadgeChip(
             // with mipmaps, instead of squeezing the full image at every draw, which looked pixelated.
             desktopImageScaling = NuvioDesktopImageScaling.Disabled,
             desktopAnimation = NuvioDesktopAnimation.Always,
+            onError = { failed = true },
         )
     }
 }
@@ -136,6 +145,10 @@ internal fun StreamBadgeImage(
     badge: StreamBadge,
     size: StreamBadgeChipSize = rememberStreamBadgeChipSize(),
 ) {
+    if (badge.isTextBadge()) {
+        StreamLabelBadge(badge = badge, size = size)
+        return
+    }
     StreamBadgeChip(
         imageURL = badge.imageURL,
         name = badge.name,

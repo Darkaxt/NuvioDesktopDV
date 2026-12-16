@@ -34,11 +34,13 @@ internal class StreamReleaseIndex private constructor(private val byFile: Map<St
         val EMPTY = StreamReleaseIndex(emptyMap())
         private val separators = Regex("[._\\s]+")
 
+        // Only files listed more than once are read in full; a list of unique files costs one name lookup each.
         fun from(streams: List<StreamItem>, formatter: StreamCardFormatterKind): StreamReleaseIndex {
-            val byFile = streams.map { StreamCardFieldsReader.read(it, formatter) }
-                .mapNotNull { fields -> fileKey(fields.filename)?.let { it to fields } }
-                .groupBy({ it.first }, { it.second })
-                .filterValues { it.size > 1 }
+            val byFile = streams
+                .groupBy { fileKey(StreamCardFieldsReader.filenameOf(it, formatter)) }
+                .filter { (key, copies) -> key != null && copies.size > 1 }
+                .map { (key, copies) -> key!! to copies.map { StreamCardFieldsReader.read(it, formatter) } }
+                .toMap()
             return if (byFile.isEmpty()) EMPTY else StreamReleaseIndex(byFile)
         }
 

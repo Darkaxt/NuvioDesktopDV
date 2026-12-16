@@ -68,9 +68,19 @@ internal data class StreamCardModel(
     val fallback: Boolean,
 )
 
+/** A text badge: a pack label drawn as its name on a filled plate, with no image. */
+internal fun StreamBadge.isTextBadge(): Boolean =
+    imageURL.isBlank() && tagStyle.equals("filled", ignoreCase = true) && name.isNotBlank()
+
+/** Badges the card can draw: an image, or a text badge. */
+internal fun StreamBadge.isDrawable(): Boolean = imageURL.isNotBlank() || isTextBadge()
+
+/** What makes two badges the same picture: the image, or a text badge's name. */
+private val StreamBadge.drawKey: String get() = imageURL.ifBlank { "text:" + name.trim().lowercase() }
+
 /** Pack filters grouped by slot, for looking values up directly (languages, indexer, network). */
 internal class StreamBadgeSlotIndex(filters: List<CompiledStreamBadgeFilter>) {
-    private val bySlot = filters.filter { it.badge.imageURL.isNotBlank() }.groupBy { slotOf(it.badge.group) }
+    private val bySlot = filters.filter { it.badge.isDrawable() }.groupBy { slotOf(it.badge.group) }
     val isEmpty: Boolean = bySlot.isEmpty()
 
     fun find(slot: StreamBadgeSlot, value: String?): StreamBadge? {
@@ -116,7 +126,7 @@ internal fun dedupePerSlot(badges: List<StreamBadge>): List<StreamBadge> {
             if (j == i || slots[j] != slots[i]) return@none false
             val other = badges[j]
             val otherName = normalizedName(other.name)
-            val sameImage = badge.imageURL.isNotBlank() && other.imageURL == badge.imageURL && j < i
+            val sameImage = badge.isDrawable() && other.drawKey == badge.drawKey && j < i
             sameImage || (otherName == name && j < i) || (otherName != name && otherName.startsWith("$name-"))
         }
     }
@@ -145,7 +155,7 @@ internal object StreamCardModelBuilder {
         // line is not an audio language, "Trailer" is not a sample file.
         val fallback = fields.resolution == null && fields.quality == null
         val lookup = if (fallback) NO_PACK else packLookup
-        val imageBadges = if (fallback) emptyList() else dedupePerSlot(stream.badges.filter { it.imageURL.isNotBlank() })
+        val imageBadges = if (fallback) emptyList() else dedupePerSlot(stream.badges.filter { it.isDrawable() })
         val labelBadges = stream.badges.filter { it.isLabelBadge() }
         val bySlot = imageBadges.groupBy { slotOf(it.group) }
         fun slot(slot: StreamBadgeSlot) = bySlot[slot].orEmpty().map { CardItem.Badge(it) }
@@ -161,19 +171,18 @@ internal object StreamCardModelBuilder {
             values.forEach { value ->
                 val key = normalizedName(value)
                 val found = lookup.find(slot, value)
-                    ?.let { hit -> badges.firstOrNull { it.imageURL == hit.imageURL || normalizedName(it.name) == normalizedName(hit.name) } ?: hit }
+                    ?.let { hit -> badges.firstOrNull { it.drawKey == hit.drawKey || normalizedName(it.name) == normalizedName(hit.name) } ?: hit }
                     ?: badges.firstOrNull { badge -> nameCovers(key, normalizedName(badge.name)) }
                 when {
                     found == null -> items += CardItem.Text(value, slot)
-                    used.none { it.imageURL == found.imageURL } -> {
+                    used.none { it.drawKey == found.drawKey } -> {
                         used += found
                         items += CardItem.Badge(found)
                     }
                 }
             }
-            return items + badges.filter { badge -> used.none { it.imageURL == badge.imageURL } }.map { CardItem.Badge(it) }
+            return items + badges.filter { badge -> used.none { it.drawKey == badge.drawKey } }.map { CardItem.Badge(it) }
         }
-        val hasPack = !lookup.isEmpty || imageBadges.isNotEmpty()
         val badgeNames = imageBadges.map { it.name.lowercase() }
         fun saidByBadge(text: String) = badgeNames.any { it.contains(text.lowercase()) }
 
@@ -210,7 +219,7 @@ internal object StreamCardModelBuilder {
         val deliveryBadges = bySlot[StreamBadgeSlot.DELIVERY].orEmpty()
         val sizeBadges = deliveryBadges.filter { sizeBadgeRegex.containsMatchIn(it.name) }.map { CardItem.Badge(it) }
             .ifEmpty {
-                if (!hasPack && (fields.sizeBytes ?: 0L) >= BIG_FILE_BYTES) listOf(CardItem.Text("Big file")) else emptyList()
+                if ((fields.sizeBytes ?: 0L) >= BIG_FILE_BYTES) listOf(CardItem.Text("Big file")) else emptyList()
             }
         // AVAILABLE, UNAVAILABLE and the "E02 FAILED" sibling labels describe delivery.
         val delivery = deliveryBadges.filterNot { sizeBadgeRegex.containsMatchIn(it.name) }.map { CardItem.Badge(it) } +

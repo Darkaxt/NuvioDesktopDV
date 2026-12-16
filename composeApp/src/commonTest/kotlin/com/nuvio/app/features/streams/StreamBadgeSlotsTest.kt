@@ -124,6 +124,14 @@ class StreamBadgeSlotsTest {
     }
 
     @Test
+    fun `stored and migrated packs keep every pack`() {
+        val rules = StreamBadgeRules(imports = listOf(a.copy(isActive = false), b.copy(isActive = false), c)).normalized(limit = Int.MAX_VALUE)
+
+        assertEquals(3, rules.imports.size)
+        assertEquals("https://x/c.json", rules.activeImport?.sourceUrl)
+    }
+
+    @Test
     fun `pack labels prefer the catalog name and fall back to the URL file`() {
         assertEquals("Glass", a.label)
         assertEquals("FR-Badges/badges", pack("https://raw.githubusercontent.com/farizmohd70/FR-Badges/main/badges.json").label)

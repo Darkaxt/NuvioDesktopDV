@@ -68,6 +68,17 @@ internal object StreamCardFieldsReader {
         "WEBRIP", "BLURAY", "REMUX", "HDTV", "UHD", "10BIT", "8BIT", "MKV", "MP4", "2160P", "1080P", "720P", "480P",
     )
 
+    /** The file name [read] gives the card, without parsing anything else. */
+    fun filenameOf(stream: StreamItem, formatter: StreamCardFormatterKind): String? {
+        val description = stream.description.orEmpty()
+        val formatted = formatter == StreamCardFormatterKind.NUVIODV_STANDARD && NuvioFormatter.isFormatted(description)
+        val fromFormatter = if (formatted) NuvioFormatter.read(description)["📄"]?.takeIf { it.isNotBlank() } else null
+        return fromFormatter ?: hintedFilename(stream)
+    }
+
+    private fun hintedFilename(stream: StreamItem): String? =
+        stream.behaviorHints.filename ?: stream.clientResolve?.filename ?: stream.clientResolve?.stream?.raw?.filename
+
     fun read(stream: StreamItem, formatter: StreamCardFormatterKind): StreamCardFields {
         val description = stream.description.orEmpty()
         val formatted = formatter == StreamCardFormatterKind.NUVIODV_STANDARD && NuvioFormatter.isFormatted(description)
@@ -78,7 +89,7 @@ internal object StreamCardFieldsReader {
             stream
         }
         val facts = DebridStreamMetadata.facts(factsStream, defaultPreferences)
-        val filename = stream.behaviorHints.filename ?: stream.clientResolve?.filename ?: stream.clientResolve?.stream?.raw?.filename
+        val filename = hintedFilename(stream)
         val releaseTexts = listOfNotNull(filename, stream.clientResolve?.torrentName, stream.debridCacheStatus?.cachedName) +
             description.lines()
         val base = StreamCardFields(

@@ -108,16 +108,21 @@ object StreamBadgePresentation {
     }
 
     // Each addon group is presented on its own with the same rules, so their regexes are
-    // compiled once and reused until the rules change.
-    private fun compiledFilters(rules: StreamBadgeRules): List<CompiledStreamBadgeFilter> =
-        synchronized(filterCacheLock) {
+    // compiled once and reused until the rules change. Compiling happens outside the lock, so a card
+    // on the main thread asking for the cached filters never waits for a large pack to compile.
+    private fun compiledFilters(rules: StreamBadgeRules): List<CompiledStreamBadgeFilter> {
+        synchronized(filterCacheLock) { if (adoptIfEqual(rules)) return cachedFilters }
+        val compiled = StreamBadgeMatcher.compile(rules)
+        return synchronized(filterCacheLock) {
+            // Another caller may have compiled the same rules meanwhile: keep theirs and its matches.
             if (!adoptIfEqual(rules)) {
-                cachedFilters = StreamBadgeMatcher.compile(rules)
+                cachedFilters = compiled
                 cachedRules = rules
                 matchedCache.clear()
             }
             cachedFilters
         }
+    }
 
     // Called under the lock. An equal copy of the cached rules takes their place, so later calls
     // with it are settled by identity instead of comparing every pattern again.

@@ -188,6 +188,7 @@ internal object BadgeTemplateRepository {
                 _current.value = null
                 return
             }
+            if (url !in cache) _current.value = null // plain chips while the new pack's template downloads
             val result = if (url in cache) Result.success(cache[url]) else runCatching { load(url) }
             // a failed download is tried again the next time the streams open, not kept as "no template"
             result.onSuccess { cache[url] = it }

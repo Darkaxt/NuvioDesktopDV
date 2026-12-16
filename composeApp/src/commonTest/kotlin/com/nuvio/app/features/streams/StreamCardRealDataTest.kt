@@ -146,4 +146,11 @@ class StreamCardRealDataTest {
         assertEquals(emptyList(), enriched.subLangs)
         assertNull(enriched.duration)
     }
+
+    @Test
+    fun `the cheap filename key matches the full read`() {
+        listOf(RealStreams.wildwoodComet, RealStreams.wildwoodOrion, RealStreams.goblinMeteor, RealStreams.goblinEasynews).forEach {
+            assertEquals(fields(it).filename, StreamCardFieldsReader.filenameOf(it, StreamCardFormatterKind.NUVIODV_STANDARD))
+        }
+    }
 }
