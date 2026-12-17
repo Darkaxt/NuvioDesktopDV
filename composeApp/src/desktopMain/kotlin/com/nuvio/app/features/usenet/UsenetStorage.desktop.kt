@@ -25,13 +25,15 @@ internal class DesktopUsenetSourceStorage {
     @Synchronized
     fun update(profileId: Int, value: UsenetSourceConfiguration) {
         value.validate()
-        store.putString(key(profileId), json.encodeToString(UsenetSourceConfiguration.serializer(), value))
+        // Only a save that reached the disk is reported (and kept): a failed write throws with the old sources kept.
+        store.commitString(key(profileId), json.encodeToString(UsenetSourceConfiguration.serializer(), value))
         decoded[profileId] = value
     }
 
     @Synchronized
     fun removeProfile(profileId: Int) {
-        // Dropped first: a failed write must not leave removed credentials readable.
+        // Dropped first: a failed write must not leave removed credentials readable. The store keeps the removal
+        // and writes it again with its next change.
         decoded.remove(profileId)
         store.remove(key(profileId))
     }

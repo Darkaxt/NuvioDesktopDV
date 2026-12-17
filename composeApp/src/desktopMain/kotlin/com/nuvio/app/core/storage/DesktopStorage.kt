@@ -3,6 +3,7 @@ package com.nuvio.app.core.storage
 import co.touchlab.kermit.Logger
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
@@ -92,7 +93,10 @@ internal object DesktopStorage {
         private val properties = Properties()
         private var loaded = false
 
-        /** False while the file on disk is behind memory because the last write failed. */
+        /**
+         * False while the file on disk is behind memory because the last write failed. The next change to the store
+         * writes again, even one that sets a value memory already holds, so retrying the same save persists it.
+         */
         @Volatile
         var isDurable: Boolean = true
             private set
@@ -114,7 +118,23 @@ internal object DesktopStorage {
             } else {
                 properties.setProperty(key, value) != value
             }
-            if (changed) persist()
+            if (changed || !isDurable) persist()
+        }
+
+        /**
+         * Sets [key] and returns only once it is on disk, for values (credentials) whose save must not be reported
+         * before it is committed. A failed write throws and puts the old value back in memory, so nothing reads a
+         * value the disk does not hold and saving the same value again tries the write again.
+         */
+        fun commitString(key: String, value: String) = synchronized(lock) {
+            ensureLoaded()
+            val previous = properties.getProperty(key)
+            if (previous == value && isDurable) return@synchronized
+            properties.setProperty(key, value)
+            if (!persist()) {
+                if (previous == null) properties.remove(key) else properties.setProperty(key, previous)
+                throw IOException("could not save ${file.fileName}")
+            }
         }
 
         fun getBoolean(key: String): Boolean? =
@@ -149,13 +169,13 @@ internal object DesktopStorage {
 
         fun remove(key: String) = synchronized(lock) {
             ensureLoaded()
-            if (properties.remove(key) != null) persist()
+            if (properties.remove(key) != null || !isDurable) persist()
         }
 
         /** Removes every key of this store. */
         fun clear() = synchronized(lock) {
             ensureLoaded()
-            if (properties.isNotEmpty()) {
+            if (properties.isNotEmpty() || !isDurable) {
                 properties.clear()
                 persist()
             }
@@ -167,7 +187,7 @@ internal object DesktopStorage {
             keys.forEach { key ->
                 if (properties.remove(key) != null) changed = true
             }
-            if (changed) persist()
+            if (changed || !isDurable) persist()
         }
 
         /** Removes [removed] and sets [values] in one atomic file write, so no half-replaced state reaches disk. */
@@ -180,7 +200,7 @@ internal object DesktopStorage {
             values.forEach { (key, value) ->
                 if (properties.setProperty(key, value) != value) changed = true
             }
-            if (changed) persist()
+            if (changed || !isDurable) persist()
         }
 
         fun clearInMemory() = synchronized(lock) {
@@ -200,7 +220,7 @@ internal object DesktopStorage {
             }
         }
 
-        private fun persist() {
+        private fun persist(): Boolean {
             isDurable = runCatching {
                 DesktopCache.writeAtomically(file) { pending ->
                     Files.newOutputStream(pending).use { output ->
@@ -208,6 +228,7 @@ internal object DesktopStorage {
                     }
                 }
             }.onFailure { error -> log.w(error) { "could not save ${file.fileName}" } }.isSuccess
+            return isDurable
         }
     }
 }
