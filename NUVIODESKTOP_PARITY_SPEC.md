@@ -1,6 +1,15 @@
 # NuvioDesktop Personal Fork Parity Specification
 
 
+## 2026-12-17 Durable store writes, Usenet engine MSI check -> 0.1.44-nuviodv.40
+- #26 (e3d5a6517): a DesktopStorage store whose last write failed writes again with its next change, even an identical value; Store.commitString acknowledges a write or throws and restores the old in-memory value, and Usenet source saves use it. #50, #52 (7f7eb6967): Usenet delete sheets close only on a saved removal; window geometry is one store write.
+- #27 (0fc9b2e6f): the Windows MSI check requires native/windows/nuvio-usenet.exe in the app jar and compares its SHA-256 to the windows-x64 pin in composeApp/build.gradle.kts (exercised by this publish); the release contract test no longer pins 0.1.42. The fruc_vulkan -15 fallback reason no longer repeats "video output".
+- #25 withdrawn: the slot-reconciliation commit 7dcfbda26 (branch nuviodv-25-profile-identity-wip) was taken out after the audit showed slot reuse needs a profile-identity redesign (requirements in #25; #47, #48, #49, #51 deferred with it; #44-#46, #53 closed as not shipped).
+- Audited by gpt-6.3-astra at ca1958814: AUTHORIZE (request nuviodesktopdv-1797523560002; #26, #27, #50, #52 fixed; #25 withdrawn and deferred). Nit left: a failed Usenet delete shows the field-validation text instead of usenet_sources_save_error.
+- Tests: gated desktopTest full suite 2691, 16 skipped, 0 failures (head with the withdrawn commit); focused 294/0, 64/0 and 199/0 at the release sources; contract tests 12/12; the MSI-check PowerShell run locally on match and mismatch. TMDB key count 0 in every staged diff.
+- Bump ca1958814 (0.1.44-nuviodv.40, VERSION_CODE 89). Publish run 50099986463 (Windows only) success; normal release targeting ca1958814; MSI sha256 c199c5c5345e4308ac605f409b3302a99f3a9a912a1b3f21b52fc4901c3f50a1 matches SHA256SUMS. Packaged AppVersionConfig 0.1.44-nuviodv.40; DesktopStorage.Store.commitString packaged; nuvio-usenet.exe matches the Windows pin; Supabase, MDBList, SIMKL, TMDB and Trakt configs populated (values not printed); updater targets Darkaxt/NuvioDesktopDV.
+- Not installed locally.
+
 ## 2026-12-17 Template labels in the Windows player's stream rows (#2) -> 0.1.44-nuviodv.39
 - #2: the native Sources and episode stream rows select the active pack's badge template themselves (PlayerControlBadges.kt) and draw "Big file" and the Usenet labels in its look (badge-template.js, fonts exported with the player page); Usenet labels were previously dropped from these rows. A template is used only for the pack URL it was selected for (BadgePackSelection): plain chips until it arrives. A filled badge with a fully transparent fill keeps the theme text colour. Commit f6175aab0.
 - Audit (Astra 6.3 on a reset credit, request nuviodesktopdv-1797521212330, range 574794163..1c5b75d73): BLOCK, then #43 fixed in b699583be (rows remeasured after a late badge font changes them). A1 declined and accepted by the auditor: the native rows keep the addon's description text, so the card's generated fallback chips are not projected. A3 test nit fixed in a test-only commit.
