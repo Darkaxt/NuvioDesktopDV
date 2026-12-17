@@ -1,6 +1,16 @@
 # NuvioDesktop Personal Fork Parity Specification
 
 
+## 2026-12-17 SVP on HDR10 and Dolby Vision -> 0.1.44-nuviodv.33
+- Owner report: SVP showed "Skipped: HDR/Dolby Vision is not verified for SVP" and HDR had been excluded without a choice. The skip was an untested precaution.
+- Check: mpv vf_vapoursynth with the app's SVP script on Chromium's DV Profile 5, Profile 8.1 and HDR10 (P8.1 with format=dolbyvision=no) fixtures. Colour matrix, transfer, primaries and peak survive the filter; screenshots match playback without SVP. The auditor repeated it on the pinned nuviodv-windows-ajn.3 runtime with the app's filter options.
+- e09b675a0 removes the HDR skip. 49f7d3bbd (Fixes #8, #9, #10): the Automatic SVP description no longer says HDR is skipped; non-4:2:0 sources deeper than 8 bits convert to 4:2:0 10-bit rather than 8-bit; HDR frame-budget breaches are learned under <class>-hdr, apart from SDR.
+- Not verified: HLG, 4K 23.976 performance, the app's own libmpv host through the bridge, Dolby Vision at scene cuts. Maintenance #11-#13 left for a later refactoring change.
+- Audited by fable at 0bef87f8d: AUTHORIZE (3 findings fixed, 0 declined), deferred #2.
+- Tests: gated desktopTest playback.svp.* 13/0 at 49f7d3bbd. TMDB key count 0 over 8cbb1a9bf..0bef87f8d.
+- Bump 0bef87f8d (0.1.44-nuviodv.33, VERSION_CODE 82). Publish run 49960470627 (Windows only) success; normal release targeting 0bef87f8d; MSI sha256 43f5208cbdc32944801b96e14006457a55e3ce14e1752d3d7f8cb41e5eae44ba matches the asset digest and SHA256SUMS. Packaged AppVersionConfig 0.1.44-nuviodv.33; Supabase, MDBList, SIMKL, TMDB and Trakt configs populated (values not printed); updater targets Darkaxt/NuvioDesktopDV; no HDR skip in SvpPlanner.
+- Not installed locally.
+
 ## 2026-12-16 Stream card audit fixes ported from Android -> 0.1.44-nuviodv.32
 - Port of the NuvioMobileDV v1.1.0-nuviodv.36 stream card audit fixes (Android #11-#19) to shared Desktop code: 47f767d01 (3-way apply; Desktop keeps its own BadgePackBrowser layout and desktop image parameters).
 - Desktop audit: c0eb5b70a fixes #1 (choosing the pack a slot already shows keeps every stored pack), #4 (legacy rules cleared only after a durable save), #5 (sync restore is one atomic write), #3 (Windows player overlay shows text badges and Big file). 34e6ff57b fixes #3 remainder (badge text colour bridged to the overlay, readable fallback; only drawable size badges hide Big file), #6 (Big file flags weigh current badges against sizes of the same list), #7 (any durable rules write retires the legacy copy).
