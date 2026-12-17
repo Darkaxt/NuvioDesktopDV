@@ -950,11 +950,28 @@ const showBadgeName = (container, badge, textClass) => {
   if (color) container.style.color = color;
 };
 
+// Video facts, then audio facts (the order comes from the app), with a divider between the two.
+const appendPlayerBadge = (chip, section) => {
+  const last = playerBadges.lastElementChild;
+  const lastSection = last ? last.dataset.section : null;
+  if (last && section && lastSection && section !== lastSection) {
+    const divider = document.createElement("span");
+    divider.className = "player-badge-divider";
+    divider.dataset.section = section;
+    playerBadges.appendChild(divider);
+  }
+  chip.dataset.section = section || "";
+  playerBadges.appendChild(chip);
+};
+
 const renderPlayerBadges = () => {
   const badges = Array.isArray(state.badges) ? state.badges : [];
-  const signature = JSON.stringify(badges);
+  // Same art height as the stream cards (Settings > Streams > Badge size).
+  const height = Number(state.badgeImageHeight) > 0 ? Number(state.badgeImageHeight) : 22;
+  const signature = height + JSON.stringify(badges);
   if (signature === playerBadgesSignature) return;
   playerBadgesSignature = signature;
+  playerBadges.style.setProperty("--player-badge-height", `${height}px`);
   playerBadges.textContent = "";
   badges.forEach((badge) => {
     const chip = document.createElement("span");
@@ -968,7 +985,7 @@ const renderPlayerBadges = () => {
     if (!badge.imageUrl) {
       if (!isTextBadge(badge, badge.imageUrl)) return;
       showBadgeName(chip, badge, "player-badge-text");
-      playerBadges.appendChild(chip);
+      appendPlayerBadge(chip, badge.section);
       return;
     }
     const image = document.createElement("img");
@@ -976,15 +993,26 @@ const renderPlayerBadges = () => {
     image.draggable = false;
     image.addEventListener("error", () => {
       if (badge.name) showBadgeName(chip, badge, "player-badge-text");
-      else chip.remove();
-      playerBadges.hidden = !playerBadges.childElementCount;
+      else removePlayerBadge(chip);
+      playerBadges.hidden = !playerBadges.querySelector(".player-badge");
     });
-    image.addEventListener("load", () => { playerBadges.hidden = !playerBadges.childElementCount; });
+    image.addEventListener("load", () => { playerBadges.hidden = !playerBadges.querySelector(".player-badge"); });
     image.src = badge.imageUrl;
     chip.appendChild(image);
-    playerBadges.appendChild(chip);
+    appendPlayerBadge(chip, badge.section);
   });
-  playerBadges.hidden = !playerBadges.childElementCount;
+  playerBadges.hidden = !playerBadges.querySelector(".player-badge");
+};
+
+// Removes a chip whose art failed without a name, and a divider it leaves at either end of a section.
+const removePlayerBadge = (chip) => {
+  const previous = chip.previousElementSibling;
+  const next = chip.nextElementSibling;
+  chip.remove();
+  const isDivider = (el) => el && el.classList.contains("player-badge-divider");
+  if (isDivider(previous) && (!previous.nextElementSibling || isDivider(previous.nextElementSibling) ||
+      previous.nextElementSibling.dataset.section !== previous.dataset.section)) previous.remove();
+  else if (isDivider(next) && (!next.previousElementSibling || isDivider(next.previousElementSibling))) next.remove();
 };
 
 const setVisible = (element, visible) => {

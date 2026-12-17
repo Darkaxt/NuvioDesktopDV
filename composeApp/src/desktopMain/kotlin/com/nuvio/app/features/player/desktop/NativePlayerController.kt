@@ -40,6 +40,7 @@ import com.nuvio.app.features.player.SubtitleTrack
 import com.nuvio.app.features.player.inferForcedSubtitleTrack
 import com.nuvio.app.features.player.resumeStartFraction
 import com.nuvio.app.features.player.subtitleFormatBadgeForCodec
+import com.nuvio.app.features.player.playerBadgeSection
 import com.nuvio.app.features.player.toStorageHexString
 import com.nuvio.app.features.player.videoDynamicRange
 import kotlinx.serialization.Serializable
@@ -2050,8 +2051,11 @@ private fun PlayerControlsState.toControlsJson(isFullscreen: Boolean, onImageRea
         append(',')
         appendJsonField("notificationToken", notificationToken)
         append(',')
+        appendJsonField("badgeImageHeight", badgeImageHeight)
+        append(',')
         appendJsonArrayField("badges", badges) {
             append("{\"name\":").append(it.name.toJsonString())
+            append(",\"section\":").append(playerBadgeSection(it).orEmpty().toJsonString())
             append(",\"imageUrl\":").append(it.imageURL.toJsonString())
             append(",\"tagColor\":").append(it.tagColor.toJsonString())
             append(",\"tagStyle\":").append(it.tagStyle.toJsonString())

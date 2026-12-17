@@ -545,6 +545,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         notificationToken = playerNotificationToken,
         party = partyControls,
         badges = playerBadges,
+        badgeImageHeight = StreamBadgeSettingsRepository.uiState.collectAsStateWithLifecycle().value.badgeSize.imageHeightDp,
         showOpeningOverlay = openingOverlayWanted,
         openingArtwork = background ?: poster,
         openingLogo = logo,

@@ -333,6 +333,8 @@ data class PlayerControlsState(
     val notificationToken: Long = 0L,
     val party: PlayerControlPartyState = PlayerControlPartyState(),
     val badges: List<StreamBadge> = emptyList(),
+    /** Badge art height (Settings > Streams > Badge size), so the player matches the stream cards. */
+    val badgeImageHeight: Int = 22,
     val chapters: List<PlayerControlChapter> = emptyList(),
     val chapterTitleEnabled: Boolean = true,
     val chaptersLabel: String = "Chapters",

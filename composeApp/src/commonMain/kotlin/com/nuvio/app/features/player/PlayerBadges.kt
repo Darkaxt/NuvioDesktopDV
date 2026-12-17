@@ -19,7 +19,9 @@ import com.nuvio.app.features.streams.StreamBadgeImage
 import com.nuvio.app.features.streams.isDrawable
 import com.nuvio.app.features.streams.StreamBadgeMatcher
 import com.nuvio.app.features.streams.StreamBadgeSettingsRepository
+import com.nuvio.app.features.streams.StreamBadgeSlot
 import com.nuvio.app.features.streams.dedupePerSlot
+import com.nuvio.app.features.streams.slotOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.stringResource
@@ -61,13 +63,42 @@ internal fun PlayerScreenRuntime.rememberPlayerBadges(): List<StreamBadge> {
         produceState(initialValue = emptyList<StreamBadge>(), filters, playbackCandidate) {
             val compiled = filters ?: return@produceState
             value = withContext(Dispatchers.Default) {
-                dedupePerSlot(
-                    StreamBadgeMatcher.matchedPlayerBadges(playbackCandidate, metaCandidates, compiled)
-                        .filter { it.isDrawable() },
+                orderPlayerBadges(
+                    dedupePerSlot(
+                        StreamBadgeMatcher.matchedPlayerBadges(playbackCandidate, metaCandidates, compiled)
+                            .filter { it.isDrawable() },
+                    ),
                 )
             }
         }.value
     }
+}
+
+/**
+ * The player shows what is being watched, never where it came from (owner's choice, 2026-12-17): the
+ * video facts, then the audio facts, each in the stream card's order. Delivery (cached, Usenet, debrid),
+ * tracker, network, container and other flags stay on the stream cards.
+ */
+private val playerVideoSlots = listOf(
+    StreamBadgeSlot.RESOLUTION, StreamBadgeSlot.VISUAL, StreamBadgeSlot.SOURCE, StreamBadgeSlot.CODEC, StreamBadgeSlot.EDITION,
+)
+private val playerAudioSlots = listOf(StreamBadgeSlot.AUDIO, StreamBadgeSlot.CHANNELS, StreamBadgeSlot.LANG)
+
+/** "video" or "audio" for a badge the player shows, null for one it leaves out. */
+internal fun playerBadgeSection(badge: StreamBadge): String? = when (slotOf(badge.group)) {
+    in playerVideoSlots -> "video"
+    in playerAudioSlots -> "audio"
+    else -> null
+}
+
+/** Keeps the media badges, video facts first, then audio, each in slot order (stable within a slot). */
+internal fun orderPlayerBadges(badges: List<StreamBadge>): List<StreamBadge> {
+    val order = playerVideoSlots + playerAudioSlots
+    return badges
+        .map { it to order.indexOf(slotOf(it.group)) }
+        .filter { (_, index) -> index >= 0 }
+        .sortedBy { (_, index) -> index }
+        .map { (badge, _) -> badge }
 }
 
 @Composable
