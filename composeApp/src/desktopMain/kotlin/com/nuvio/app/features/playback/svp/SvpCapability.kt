@@ -8,8 +8,9 @@ import java.security.MessageDigest
 /**
  * Learned SVP capability of this machine (spec P5 "measured machine capability"). Machine-specific
  * and never synced. Keyed by environment (GPU and driver, loaded libmpv build, SVP component
- * versions) and source resolution class; stores the lowest output rate that breached the live frame
- * budget, so later plans pick a lower refresh divisor. Any environment change starts fresh.
+ * versions) and source class (size, plus "-hdr" for HDR); stores the lowest output rate that
+ * breached the live frame budget, so later plans pick a lower refresh divisor. Any environment
+ * change starts fresh.
  */
 internal class SvpCapability(
     private val store: DesktopStorage.Store = DesktopStorage.store("svp_capability"),

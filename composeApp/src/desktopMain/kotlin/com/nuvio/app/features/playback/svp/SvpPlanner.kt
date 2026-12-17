@@ -22,6 +22,8 @@ internal sealed interface SvpDecision {
         val targetMilli: Int,
         val blockWidth: Int,
         val resolutionClass: String,
+        /** Key of the learned frame budget: HDR (10-bit, heavier) learns apart from SDR. */
+        val capabilityClass: String = resolutionClass,
     ) : SvpDecision {
         val targetFps: Double get() = targetMilli / 1000.0
     }
@@ -56,6 +58,13 @@ internal object SvpPlanner {
         }
     }
 
+    /** The learned-budget key for a size class and `video-dec-params/gamma`. */
+    fun capabilityClass(resolutionClass: String, gamma: String): String =
+        when (gamma.trim().lowercase()) {
+            "pq", "hlg" -> "$resolutionClass-hdr"
+            else -> resolutionClass
+        }
+
     /** Upper bound of the output rate by source size: motion search cost scales with the frame area. */
     fun targetCapFps(resolutionClass: String): Double? = when (resolutionClass) {
         "1080" -> 165.0
@@ -85,7 +94,7 @@ internal object SvpPlanner {
         val target = sustainable.maxOrNull()
             ?: return SvpDecision.Skip("Not sustainable on this machine (frame drops at %.2f fps)".format(candidates.min() / 1000.0))
         val blockWidth = if (resolutionClass == "1080") 16 else 32
-        return SvpDecision.Interpolate(source, target, blockWidth, resolutionClass)
+        return SvpDecision.Interpolate(source, target, blockWidth, resolutionClass, capabilityClass(resolutionClass, input.gamma))
     }
 
     /**
@@ -145,7 +154,7 @@ internal object SvpPlanner {
             appendLine("clip = video_in")
             appendLine("src_fps = container_fps if container_fps > 0.1 else $fallbackFps")
             appendLine("if clip.format.id not in (vs.YUV420P8, vs.YUV420P10):")
-            appendLine("    clip = clip.resize.Bicubic(format=vs.YUV420P8)")
+            appendLine("    clip = clip.resize.Bicubic(format=vs.YUV420P10 if clip.format.bits_per_sample > 8 else vs.YUV420P8)")
             appendLine("clip8 = clip if clip.format.id == vs.YUV420P8 else clip.resize.Point(format=vs.YUV420P8)")
             appendLine("sup = core.svp1.Super(clip8, \"$superParams\")")
             appendLine("vec = core.svp1.Analyse(sup[\"clip\"], sup[\"data\"], clip8, \"$analyseParams\")")

@@ -2289,7 +2289,7 @@
     <string name="settings_playback_animejanai_section">AnimeJaNai upscaling</string>
     <string name="settings_playback_svp_section">SVP motion interpolation</string>
     <string name="settings_playback_svp_automatic">Automatic SVP</string>
-    <string name="settings_playback_svp_automatic_desc">Interpolate live-action films and series to a smooth cadence that matches your display, using your installed SVP 4. Skipped for animation, unknown content, trailers and HDR/Dolby Vision. Takes priority over RTX Video Super Resolution and RTX Video HDR, which are turned off for streams where it runs.</string>
+    <string name="settings_playback_svp_automatic_desc">Interpolate live-action films and series to a smooth cadence that matches your display, using your installed SVP 4. Skipped for animation, unknown content and trailers. Takes priority over RTX Video Super Resolution and RTX Video HDR, which are turned off for streams where it runs.</string>
     <string name="settings_playback_svp_installation">SVP installation</string>
     <string name="settings_playback_animejanai_automatic">Automatic AnimeJaNai</string>
     <string name="settings_playback_animejanai_automatic_desc">Upscale animation below 4K with AnimeJaNai. Titles are recognised as animation from their metadata. Turning this on installs the runtime and prepares engines for common stream sizes in the background. Takes priority over RTX Video Super Resolution and RTX Video HDR, which are turned off for streams where it runs.</string>

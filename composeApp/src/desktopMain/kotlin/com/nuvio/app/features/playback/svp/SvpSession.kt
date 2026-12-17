@@ -197,8 +197,8 @@ internal class SvpSession(
             if (now - displayWaitStartMillis < DISPLAY_WAIT_MILLIS) return
         }
         val gamma = stringProperty("video-dec-params/gamma")
-        val resolutionClass = SvpPlanner.resolutionClass(width, height)
-        val key = "${width}x$height|$sourceFps|$displayFps|$gamma|$bufferedFrames|${capability.breachedTargetMilli(resolutionClass)}"
+        val capabilityClass = SvpPlanner.capabilityClass(SvpPlanner.resolutionClass(width, height), gamma)
+        val key = "${width}x$height|$sourceFps|$displayFps|$gamma|$bufferedFrames|${capability.breachedTargetMilli(capabilityClass)}"
         if (key == decidedKey && !bufferIncreaseRequested) return
         decidedKey = key
 
@@ -214,7 +214,7 @@ internal class SvpSession(
         }
 
         val decision = SvpPlanner.plan(
-            SvpInput(sourceFps, displayFps, width, height, gamma, capability.breachedTargetMilli(resolutionClass)),
+            SvpInput(sourceFps, displayFps, width, height, gamma, capability.breachedTargetMilli(capabilityClass)),
         )
         val current = inserted
         if (decision is SvpDecision.Skip) {
@@ -302,8 +302,8 @@ internal class SvpSession(
             " sync=${stringProperty("video-sync").trim()} display-fps=${stringProperty("display-fps").trim()}" +
             " vf-fps=${vfFps?.let { "%.2f".format(it) }}"
         val breach = liveMonitor.sample(outputFrame, (voDrops + decoderDrops).toLong(), steady = true) ?: return
-        log.w { "budget breach class=${active.resolutionClass} target=${active.targetMilli}: $breach ($lastTiming)" }
-        capability.recordBreach(active.resolutionClass, active.targetMilli)
+        log.w { "budget breach class=${active.capabilityClass} target=${active.targetMilli}: $breach ($lastTiming)" }
+        capability.recordBreach(active.capabilityClass, active.targetMilli)
         // The next evaluation sees the recorded breach and picks a lower divisor, or skips.
         decidedKey = null
         _status.value = status.copy(kind = EnhancementStatus.Kind.Pending, reason = "Lowering the target after frame drops ($breach)")

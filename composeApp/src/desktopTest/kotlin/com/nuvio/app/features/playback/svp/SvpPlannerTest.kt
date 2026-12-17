@@ -66,8 +66,9 @@ class SvpPlannerTest {
     @Test
     fun hdrSourcesInterpolateAndOversizedSourcesAreSkipped() {
         // HDR10 and Dolby Vision keep their colour through the filter (checked on P5, P8.1 and HDR10).
-        assertIs<SvpDecision.Interpolate>(SvpPlanner.plan(input(gamma = "pq")))
-        assertIs<SvpDecision.Interpolate>(SvpPlanner.plan(input(gamma = "hlg")))
+        assertEquals("1080-hdr", assertIs<SvpDecision.Interpolate>(SvpPlanner.plan(input(gamma = "pq"))).capabilityClass)
+        assertEquals("1080-hdr", assertIs<SvpDecision.Interpolate>(SvpPlanner.plan(input(gamma = "hlg"))).capabilityClass)
+        assertEquals("1080", assertIs<SvpDecision.Interpolate>(SvpPlanner.plan(input())).capabilityClass)
         assertIs<SvpDecision.Skip>(SvpPlanner.plan(input(width = 7680, height = 4320)))
     }
 

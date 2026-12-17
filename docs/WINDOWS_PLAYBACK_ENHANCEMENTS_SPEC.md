@@ -819,8 +819,12 @@ competes for control of the filter chain.
   alone. The generated scripts are stored in `%LOCALAPPDATA%\NuvioDV\SVP\scripts`.
 - Planning (`SvpPlanner`, unit-tested):
   - SVP is skipped when the source fps is unknown, the source is 47 fps or more,
-    the source is HDR/Dolby Vision (pq/hlg, not verified), the display refresh is
-    unknown or the source is above 4K.
+    the display refresh is unknown or the source is above 4K. HDR10 and Dolby
+    Vision (pq/hlg) are interpolated like SDR: the filter copies each source
+    frame's colour parameters and Dolby Vision metadata onto its output frames
+    (checked on P5, P8.1 and HDR10 with the pinned ajn.3 libmpv). 10-bit and
+    deeper sources stay 10-bit through the script. The learned frame budget is
+    kept apart for HDR (`<class>-hdr`), so an HDR breach never limits SDR.
   - The target is the highest refresh-rate divisor (k = 1..4) that is at least 1.5
     times the source rate. It is capped by source size: 1080p 165, 1440p 120,
     2160p 60. Targets are never hardcoded to 60.
