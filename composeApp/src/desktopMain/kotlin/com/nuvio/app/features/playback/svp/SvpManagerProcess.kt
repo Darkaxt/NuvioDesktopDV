@@ -1,45 +1,208 @@
 package com.nuvio.app.features.playback.svp
 
 import co.touchlab.kermit.Logger
+import java.io.File
 import java.nio.file.Path
+import java.util.concurrent.ScheduledThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import kotlin.io.path.isRegularFile
+
+/** One SVP Manager process the app started. */
+internal interface SvpManagerProcess {
+    val pid: Long
+    val isAlive: Boolean
+
+    /** Sends a normal close request (no force); true when Windows accepted it. */
+    fun requestClose(): Boolean
+
+    /** Runs [action] once the process has exited (at once if it already has). */
+    fun onExit(action: () -> Unit)
+}
+
+/** Finds and starts SVP Manager. */
+internal interface SvpManagerHost {
+    /** Any SVP Manager runs, the app's own or the user's. */
+    fun isRunning(): Boolean
+
+    fun start(rootDir: Path): SvpManagerProcess?
+}
+
+internal fun interface SvpDelayScheduler {
+    /** Runs [action] after [delayMillis]; the returned function cancels it. */
+    fun schedule(delayMillis: Long, action: () -> Unit): () -> Unit
+}
 
 /**
  * SVP's plugins draw a red border on the picture when SVP Manager is not running; SVP's developer
  * confirms this is deliberate (https://www.svp-team.com/forum/viewtopic.php?id=5344). While any
- * player plans SVP, the app keeps Manager running, and closes it once no player needs it, but only
- * a Manager the app started itself: one the user had open stays open.
+ * player holds SVP, the app keeps Manager running. A few seconds after the last player lets go it
+ * closes the Manager, but only one the app started itself: one the user had open stays open.
+ *
+ * The app keeps the process it started until that process has exited. A close request made in
+ * Manager's first seconds is refused by Windows, so the request is repeated until Manager exits.
  */
-internal object SvpManagerProcess {
+internal class SvpManagerLifecycle(
+    private val host: SvpManagerHost,
+    private val scheduler: SvpDelayScheduler,
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
     private val log = Logger.withTag("SVP")
-    private const val EXECUTABLE = "SVPManager.exe"
     private var users = 0
-    private var owned: ProcessHandle? = null
+    private var rootDir: Path? = null
+    private var owned: SvpManagerProcess? = null
+    private var ownedStartedAt = 0L
+    /** Windows accepted a close request for [owned]: it is exiting and no longer counts as running. */
+    private var closeAccepted = false
+    private var closeAttempts = 0
+    private var cancelPendingClose: (() -> Unit)? = null
+    private var startBlockedUntil = 0L
 
-    init {
-        // The app closing mid-video also closes the Manager it started.
-        Runtime.getRuntime().addShutdownHook(Thread({ closeOwned() }, "nuvio-svp-manager-close"))
-    }
-
-    /** A player plans SVP: count it and make sure Manager runs. */
+    /** A player holds SVP: count it and make sure Manager runs. */
     @Synchronized
     fun acquire(rootDir: Path) {
         users++
+        cancelClose()
         ensureRunning(rootDir)
     }
 
-    /** While SVP runs: start Manager again if it was closed. */
+    /** While SVP is held: start Manager if none runs. */
     @Synchronized
     fun ensureRunning(rootDir: Path) {
-        if (users == 0 || owned?.isAlive == true || isRunning()) return
+        this.rootDir = rootDir
+        if (users == 0) return
+        val current = owned
+        if (current != null) {
+            // A Manager being closed is replaced once it has exited (see exited()).
+            if (current.isAlive) return
+            exited(current)
+            return
+        }
+        if (host.isRunning()) return
+        val now = clock()
+        if (now < startBlockedUntil) return
+        val started = host.start(rootDir)
+        if (started == null) {
+            startBlockedUntil = now + START_BACKOFF_MILLIS
+            return
+        }
+        owned = started
+        ownedStartedAt = now
+        closeAccepted = false
+        closeAttempts = 0
+        log.i { "started SVP Manager pid=${started.pid}" }
+        started.onExit { exited(started) }
+    }
+
+    /** A player no longer holds SVP: close the Manager the app started once no player holds it. */
+    @Synchronized
+    fun release() {
+        if (users == 0) return
+        users--
+        if (users > 0 || owned == null) return
+        cancelClose()
+        cancelPendingClose = scheduler.schedule(CLOSE_DELAY_MILLIS) { closeStep() }
+    }
+
+    /** At app exit: ask the Manager the app started to close, briefly retrying a refused request. */
+    fun closeAtExit() {
+        val process = synchronized(this) { owned } ?: return
+        repeat(EXIT_CLOSE_ATTEMPTS) { attempt ->
+            if (!process.isAlive || process.requestClose()) return
+            if (attempt < EXIT_CLOSE_ATTEMPTS - 1) Thread.sleep(EXIT_RETRY_MILLIS)
+        }
+        log.w { "SVP Manager pid=${process.pid} did not accept a close request at exit" }
+    }
+
+    @Synchronized
+    private fun closeStep() {
+        cancelPendingClose = null
+        val process = owned ?: return
+        if (users > 0) return
+        if (!process.isAlive) {
+            exited(process)
+            return
+        }
+        if (closeAttempts >= MAX_CLOSE_ATTEMPTS) {
+            log.w { "SVP Manager pid=${process.pid} still running after $closeAttempts close requests" }
+            return
+        }
+        closeAttempts++
+        val accepted = process.requestClose()
+        if (accepted) closeAccepted = true
+        log.i { "close request $closeAttempts for SVP Manager pid=${process.pid}: ${if (accepted) "accepted" else "refused"}" }
+        // Asked again until it has exited: Windows refuses the request while Manager starts up.
+        cancelPendingClose = scheduler.schedule(CLOSE_RETRY_MILLIS) { closeStep() }
+    }
+
+    @Synchronized
+    private fun exited(process: SvpManagerProcess) {
+        if (owned !== process) return
+        val quickExit = !closeAccepted && clock() - ownedStartedAt < QUICK_EXIT_MILLIS
+        owned = null
+        closeAccepted = false
+        closeAttempts = 0
+        cancelClose()
+        if (quickExit) {
+            // Typically a second instance leaving because a Manager this app cannot see already runs.
+            startBlockedUntil = clock() + START_BACKOFF_MILLIS
+            log.w { "SVP Manager pid=${process.pid} exited right after start; not restarting it for a minute" }
+        } else {
+            log.i { "SVP Manager pid=${process.pid} exited" }
+        }
+        val root = rootDir
+        if (users > 0 && root != null) ensureRunning(root)
+    }
+
+    private fun cancelClose() {
+        cancelPendingClose?.invoke()
+        cancelPendingClose = null
+    }
+
+    companion object {
+        const val CLOSE_DELAY_MILLIS = 5_000L
+        const val CLOSE_RETRY_MILLIS = 2_000L
+        const val MAX_CLOSE_ATTEMPTS = 15
+        const val QUICK_EXIT_MILLIS = 5_000L
+        const val START_BACKOFF_MILLIS = 60_000L
+        private const val EXIT_CLOSE_ATTEMPTS = 3
+        private const val EXIT_RETRY_MILLIS = 1_000L
+
+        val shared: SvpManagerLifecycle by lazy {
+            val executor = ScheduledThreadPoolExecutor(1) { runnable ->
+                Thread(runnable, "nuvio-svp-manager").apply { isDaemon = true }
+            }.apply { removeOnCancelPolicy = true }
+            val scheduler = SvpDelayScheduler { delayMillis, action ->
+                val future = executor.schedule(Runnable { action() }, delayMillis, TimeUnit.MILLISECONDS)
+                ({ future.cancel(false) })
+            }
+            SvpManagerLifecycle(WindowsSvpManagerHost, scheduler).also { lifecycle ->
+                // The app closing mid-video also closes the Manager it started.
+                Runtime.getRuntime().addShutdownHook(Thread({ lifecycle.closeAtExit() }, "nuvio-svp-manager-close"))
+            }
+        }
+    }
+}
+
+internal object WindowsSvpManagerHost : SvpManagerHost {
+    private val log = Logger.withTag("SVP")
+    private const val EXECUTABLE = "SVPManager.exe"
+    private const val TASKKILL_WAIT_SECONDS = 5L
+    private val nul = File("NUL")
+
+    override fun isRunning(): Boolean = ProcessHandle.allProcesses().anyMatch { process ->
+        process.info().command().map { it.endsWith(EXECUTABLE, ignoreCase = true) }.orElse(false)
+    }
+
+    override fun start(rootDir: Path): SvpManagerProcess? {
         val executable = rootDir.resolve(EXECUTABLE)
         if (!executable.isRegularFile()) {
             log.w { "SVP Manager not found at $executable; SVP may mark the picture" }
-            return
+            return null
         }
-        owned = runCatching {
+        return runCatching {
             ProcessBuilder(executable.toString())
                 .directory(rootDir.toFile())
+                .redirectInput(ProcessBuilder.Redirect.from(nul))
                 .redirectOutput(ProcessBuilder.Redirect.DISCARD)
                 .redirectError(ProcessBuilder.Redirect.DISCARD)
                 .start()
@@ -47,34 +210,34 @@ internal object SvpManagerProcess {
         }
             .onFailure { error -> log.w(error) { "SVP Manager start failed" } }
             .getOrNull()
-        owned?.let { log.i { "started SVP Manager pid=${it.pid()}" } }
+            ?.let(::HandleProcess)
     }
 
-    /** A player no longer needs SVP: close the Manager the app started once no player needs it. */
-    @Synchronized
-    fun release() {
-        if (users == 0) return
-        users--
-        if (users > 0) return
-        closeOwned()
-    }
+    private class HandleProcess(private val handle: ProcessHandle) : SvpManagerProcess {
+        override val pid: Long get() = handle.pid()
+        override val isAlive: Boolean get() = handle.isAlive
 
-    @Synchronized
-    private fun closeOwned() {
-        val handle = owned ?: return
-        owned = null
-        if (!handle.isAlive) return
-        // A normal close request (no /F): Manager exits on its own and keeps its settings.
-        runCatching {
-            ProcessBuilder("taskkill", "/PID", handle.pid().toString())
-                .redirectErrorStream(true)
-                .redirectOutput(ProcessBuilder.Redirect.DISCARD)
-                .start()
-        }.onFailure { error -> log.w(error) { "SVP Manager close failed" } }
-        log.i { "closing SVP Manager pid=${handle.pid()}" }
-    }
+        override fun requestClose(): Boolean {
+            if (!handle.isAlive) return true
+            return runCatching {
+                val taskkill = ProcessBuilder("taskkill", "/PID", handle.pid().toString())
+                    .redirectInput(ProcessBuilder.Redirect.from(nul))
+                    .redirectErrorStream(true)
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                    .start()
+                if (taskkill.waitFor(TASKKILL_WAIT_SECONDS, TimeUnit.SECONDS)) {
+                    taskkill.exitValue() == 0
+                } else {
+                    taskkill.destroy()
+                    false
+                }
+            }
+                .onFailure { error -> log.w(error) { "SVP Manager close request failed" } }
+                .getOrDefault(false)
+        }
 
-    private fun isRunning(): Boolean = ProcessHandle.allProcesses().anyMatch { process ->
-        process.info().command().map { it.endsWith(EXECUTABLE, ignoreCase = true) }.orElse(false)
+        override fun onExit(action: () -> Unit) {
+            handle.onExit().thenRun { action() }
+        }
     }
 }

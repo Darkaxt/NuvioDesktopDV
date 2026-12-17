@@ -932,6 +932,8 @@ internal class NativePlayerController(
         synchronized(lifecycleLock) {
             releaseRequested = true
         }
+        // Ends SVP's hold on Manager whether or not a native player was ever created.
+        svp.endSession()
         host.resetCursorVisibility()
         invalidateForRelease()
         val callback = ReleaseCallback(onReleased, onReleaseFailed)
@@ -1039,6 +1041,8 @@ internal class NativePlayerController(
     }
 
     fun dispose() {
+        // The stream ends (source change or leaving), whether or not a native player was created.
+        svp.endSession()
         host.resetCursorVisibility()
         val accepted = synchronized(lifecycleLock) {
             if (releaseRequested) {

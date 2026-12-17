@@ -10,7 +10,7 @@ import kotlin.io.path.isRegularFile
  * The user's licensed SVP 4 installation (spec P5). NuvioDV uses only its VapourSynth runtime
  * (`mpv64`: portable VapourSynth + Python) and the SVPflow VapourSynth plugins (`plugins64`), loaded
  * into the owned libmpv through `vf_vapoursynth`. SVP's own libmpv is never substituted, and SVP
- * Manager never controls the filter chain; it is only kept running ([SvpManagerProcess]).
+ * Manager never controls the filter chain; it is only kept running ([SvpManagerLifecycle]).
  */
 internal class SvpRuntime(val rootDir: Path = defaultRootDir()) {
     /** Portable VapourSynth runtime directory; `VSScript.dll` is resolved from here. */

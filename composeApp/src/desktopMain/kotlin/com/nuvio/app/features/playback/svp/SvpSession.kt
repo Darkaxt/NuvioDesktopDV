@@ -33,12 +33,13 @@ internal data class SvpStartPlan(
  * the whole filter: it generates the VapourSynth script, inserts it under its own label after the
  * decoded video and display refresh are known, and only ever removes that label (other filters are
  * untouched). SVP Manager never controls the filter; it is only kept running while SVP is planned
- * ([SvpManagerProcess]), because SVP marks the picture without it. The stream is never reloaded.
+ * ([SvpManagerLifecycle]), because SVP marks the picture without it. The stream is never reloaded.
  */
 internal class SvpSession(
     private val runtime: SvpRuntime = sharedRuntime,
     private val capability: SvpCapability = sharedCapability,
     private val scriptDir: Path = defaultScriptDir(),
+    private val manager: SvpManagerLifecycle = SvpManagerLifecycle.shared,
 ) {
     private val log = Logger.withTag("SVP")
     private val worker = ThreadPoolExecutor(0, 1, 30L, TimeUnit.SECONDS, LinkedBlockingQueue()) { runnable ->
@@ -69,7 +70,7 @@ internal class SvpSession(
     @Volatile private var liveMonitor = LiveBudgetMonitor()
     /** Source frame number at the previous budget check; -1 after a reset. */
     @Volatile private var lastSourceFrame = -1L
-    /** This player counts as a user of SVP Manager (worker thread only). */
+    /** This player has a stream with SVP planned and counts as a user of SVP Manager (worker thread only). */
     private var holdsManager = false
     private var managerCheckTicks = 0
 
@@ -100,12 +101,7 @@ internal class SvpSession(
         }
         svpEligible = true
         // Started before playback so Manager is up by the time the filter is inserted.
-        worker.execute {
-            if (!holdsManager) {
-                holdsManager = true
-                SvpManagerProcess.acquire(runtime.rootDir)
-            }
-        }
+        worker.execute { holdManager() }
         return SvpStartPlan(runtime.playerStartOptions(settings.decoderPriority), toggleState)
     }
 
@@ -120,7 +116,9 @@ internal class SvpSession(
             disabledForStream = false
             liveMonitor.reset()
             lastTiming = null
-            if (startPlan == null) releaseManager()
+            // Held for as long as the player has a stream with SVP planned, across native handles
+            // (retry, User-Agent retry, play without audio), and released when a stream without it starts.
+            if (startPlan == null) releaseManager() else holdManager()
             if (startPlan != null) {
                 _status.value = EnhancementStatus(EnhancementStatus.Kind.Pending, "Waiting for video")
             }
@@ -140,14 +138,32 @@ internal class SvpSession(
                 restoreVideoSync = null
             }
         }
-        // Leaving the video: close the Manager the app started once no player needs it.
+    }
+
+    /**
+     * The player's stream ends (source change or leaving the video), with or without a native handle:
+     * the Manager the app started is closed once no player holds it.
+     */
+    fun endSession() {
         worker.execute { releaseManager() }
+    }
+
+    /** Waits until the work queued so far has run (tests). */
+    internal fun awaitIdle() {
+        worker.submit {}.get(5, TimeUnit.SECONDS)
+    }
+
+    private fun holdManager() {
+        if (holdsManager) return
+        holdsManager = true
+        managerCheckTicks = 0
+        manager.acquire(runtime.rootDir)
     }
 
     private fun releaseManager() {
         if (!holdsManager) return
         holdsManager = false
-        SvpManagerProcess.release()
+        manager.release()
     }
 
     fun onTick() {
@@ -155,6 +171,11 @@ internal class SvpSession(
         if (!evaluating.compareAndSet(false, true)) return
         worker.execute {
             try {
+                // About every 5 s: start Manager again if it was closed while SVP is planned.
+                if (holdsManager && ++managerCheckTicks >= MANAGER_CHECK_TICKS) {
+                    managerCheckTicks = 0
+                    manager.ensureRunning(runtime.rootDir)
+                }
                 evaluate()
                 monitor()
             } catch (error: Throwable) {
@@ -283,11 +304,6 @@ internal class SvpSession(
     /** Activation check and live budget watch of the inserted filter. */
     private fun monitor() {
         val active = inserted ?: return
-        // About every 5 s: start Manager again if it was closed while SVP runs.
-        if (++managerCheckTicks >= MANAGER_CHECK_TICKS) {
-            managerCheckTicks = 0
-            SvpManagerProcess.ensureRunning(runtime.rootDir)
-        }
         if (bufferIncreaseRequested) return // the next evaluation re-inserts with more buffering
         if (!steady()) {
             // Pause, seek and buffering are not judged.

@@ -810,10 +810,18 @@ frame-drop breach (unit-tested, not yet provoked in-app).
 Approach (2026-11-13). The app loads the user's licensed SVP 4 VapourSynth runtime
 into the owned libmpv. SVP's own libmpv is not used and SVP Manager never controls the
 filter chain. Manager must still be running: without it, SVP's plugins draw a red border
-on the picture (deliberate, per SVP's developer, forum topic 5344). `SvpManagerProcess`
-starts `SVPManager.exe` when a player plans SVP, starts it again if it is closed while
-SVP runs (checked about every 5 s), and closes it with a normal close request once no
-player needs it, only when the app started it; a Manager the user had open stays open.
+on the picture (deliberate, per SVP's developer, forum topic 5344). `SvpManagerLifecycle`
+counts each player with a stream that has SVP planned (from planning to the next stream
+without SVP, a source change or leaving the video, across native re-creations such as
+retries), starts `SVPManager.exe` when none runs, and starts it again if it is closed
+while SVP is planned (checked about every 5 s). Five seconds after the last player lets
+go it closes the Manager with a normal close request (no force), only when the app
+started it; a Manager the user had open stays open. Windows refuses that request in
+Manager's first seconds, so it is repeated every 2 s (at most 15 times) until Manager
+exits; the app keeps the process until then, and a new hold in the meantime cancels the
+close or, once Manager is already exiting, starts a fresh one after it has gone. A
+Manager that exits right after starting (another one the app cannot see already runs)
+is not started again for a minute. App exit sends the close request too.
 - `vf_vapoursynth` loads `VSScript.dll` dynamically. Starting the player with
   `nuvio-dll-dir=<SVP 4>\mpv64` therefore resolves SVP's portable VapourSynth and
   Python with no libmpv rebuild. The SVPflow plugins are loaded from `plugins64` by
