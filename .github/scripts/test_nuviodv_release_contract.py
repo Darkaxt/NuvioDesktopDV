@@ -37,7 +37,7 @@ class NuvioDvReleaseContractTest(unittest.TestCase):
 
     def test_version_preserves_upstream_base_and_fork_revision(self):
         properties = VERSION.read_text(encoding="utf-8")
-        self.assertRegex(properties, r"(?m)^VERSION_NAME=0.1.42-nuviodv\.\d+$")
+        self.assertRegex(properties, r"(?m)^VERSION_NAME=0\.1\.\d+-nuviodv\.\d+$")
         self.assertRegex(properties, r"(?m)^VERSION_CODE=\d+$")
 
     def test_updater_targets_renamed_fork_and_normal_releases(self):
@@ -45,6 +45,12 @@ class NuvioDvReleaseContractTest(unittest.TestCase):
         self.assertIn('owner = "Darkaxt"', updater)
         self.assertIn('repo = "NuvioDesktopDV"', updater)
         self.assertIn("includePrereleases = false", updater)
+
+    def test_windows_msi_check_requires_the_pinned_usenet_engine(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn('"native/windows/nuvio-usenet.exe"', workflow)
+        self.assertIn("does not match its pin", workflow)
+        self.assertRegex(BUILD.read_text(encoding="utf-8"), r'"windows-x64" to "[0-9a-f]{64}"')
 
     def test_windows_package_keeps_distinct_fork_identity(self):
         build = BUILD.read_text(encoding="utf-8")

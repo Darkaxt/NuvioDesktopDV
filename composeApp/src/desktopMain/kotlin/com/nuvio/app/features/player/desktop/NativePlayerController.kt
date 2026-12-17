@@ -173,7 +173,7 @@ internal class NativePlayerController(
                 SwingUtilities.invokeLater {
                     if (errorMessage != null) {
                         if (value.toInt() == MPV_ERROR_VO_INIT_FAILED &&
-                            restartWithoutFruc(source, "video output ${mpvErrorText(MPV_ERROR_VO_INIT_FAILED)}")
+                            restartWithoutFruc(source, mpvErrorText(MPV_ERROR_VO_INIT_FAILED))
                         ) return@invokeLater
                         if (!releaseRequested && pendingSource === source &&
                             !retryWithOtherUserAgent(source, mpvHttpStatusCode(logLine))

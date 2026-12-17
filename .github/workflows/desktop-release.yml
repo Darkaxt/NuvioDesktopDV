@@ -555,12 +555,40 @@ jobs:
             "native/windows/vcruntime140.dll",
             "native/windows/msvcp140.dll",
             "native/windows/runtime-files.txt",
-            "native/windows/nuvio_engine.dll"
+            "native/windows/nuvio_engine.dll",
+            "native/windows/nuvio-usenet.exe"
           )
           foreach ($entry in $requiredEntries) {
             if ($jarEntries -notcontains $entry) {
               throw "The extracted MSI application is missing $entry"
             }
+          }
+
+          # The built-in Usenet engine is checked against the Windows pin the build downloaded it with: the
+          # real-engine test runs the downloaded file directly, so only this catches a packaging slip.
+          $usenetPin = [regex]::Match(
+            (Get-Content "composeApp/build.gradle.kts" -Raw),
+            '"windows-x64" to "([0-9a-f]{64})"'
+          ).Groups[1].Value
+          if (-not $usenetPin) {
+            throw "Could not read the Windows nuvio-usenet pin from composeApp/build.gradle.kts."
+          }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $appZip = [IO.Compression.ZipFile]::OpenRead($appJar.FullName)
+          try {
+            $usenetStream = $appZip.GetEntry("native/windows/nuvio-usenet.exe").Open()
+            try {
+              $usenetSha = [BitConverter]::ToString(
+                [Security.Cryptography.SHA256]::Create().ComputeHash($usenetStream)
+              ).Replace("-", "").ToLowerInvariant()
+            } finally {
+              $usenetStream.Dispose()
+            }
+          } finally {
+            $appZip.Dispose()
+          }
+          if ($usenetSha -ne $usenetPin) {
+            throw "The packaged nuvio-usenet.exe ($usenetSha) does not match its pin $usenetPin."
           }
 
           $javaRuntimeJvm = Get-ChildItem $extractDir `
