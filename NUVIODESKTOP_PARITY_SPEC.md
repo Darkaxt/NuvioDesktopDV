@@ -1,6 +1,15 @@
 # NuvioDesktop Personal Fork Parity Specification
 
 
+## 2026-12-17 fruc_vulkan as a second interpolation backend -> 0.1.44-nuviodv.35
+- Issue #14 (owner-requested): 6fc2415a8 adds an Interpolation backend setting (SVP 4 or NVIDIA optical flow, machine-local). fruc_vulkan streams start with gpu-api=vulkan and hwdec=vulkan, reuse the SVP planner, live budget monitor, Animation rules and status, cap at 1080p 165 / 1440p 144 / 2160p 120, learn limits under fruc-<class>, insert `@nuviosvp:fruc_vulkan=fps=<target>:perf=fast:grid=4`, and never start SVP Manager. Software decoding skips it with a reason; a GPU or driver without VK_NV_optical_flow fails visibly and playback goes on. Panel headlines read "Interpolation".
+- Check: mpv.exe of the pinned ajn.3 runtime with the app's runtime steps (vf add, display-resample, seek, vf remove) on generated 23.976 fps clips: 1080p SDR -> 165, 2160p HDR10 -> 82.5 and -> 120 fps, target reached, 0 drops, nv12/p010 Vulkan frames and PQ/BT.2020 kept, seek kept the target, removal restored the source rate.
+- Not verified: in-app on the owner's machine, picture quality at grid=4, real film/DV/HLG files, a GPU without the extension.
+- Audit deferred to 20261220T080500Z: quota (both seats below the weekly floor).
+- Tests: gated desktopTest full suite 2666, 16 skipped, 0 failures at 6fc2415a8 sources. TMDB key count 0 in the staged diff.
+- Bump 821cb3ecc (0.1.44-nuviodv.35, VERSION_CODE 84). Publish run 50026492486 (Windows only) success; normal release targeting 821cb3ecc; MSI sha256 2dcd8bde60c2481fd91281b0575e8b63c08b7da9d6680eebd35bc450c8daa9bf matches the asset digest and SHA256SUMS. Packaged AppVersionConfig 0.1.44-nuviodv.35; SvpPlanner contains fruc_vulkan; Supabase, MDBList, SIMKL, TMDB and Trakt configs populated (values not printed); updater targets Darkaxt/NuvioDesktopDV.
+- Not installed locally.
+
 ## 2026-12-17 SVP Manager kept running while SVP plays -> 0.1.44-nuviodv.34
 - Owner report: a thin red border around the video while SVP ran. SVP's developer states (SVP forum topic 5344) that SVPflow draws it deliberately when SVP Manager is not running; the app loads SVP's plugins itself and never started Manager. Owner asked that the app launch what is needed when needed and close it after leaving the video.
 - 4b1f3337f adds the Manager lifecycle; 162af83bd (Fixes #16, #17, #18) holds Manager per planned stream across native re-creations (retry, User-Agent retry, play without audio), ends the hold on a stream without SVP, a source change or leaving (with or without a native player), closes 5 s after the last release with a normal close request repeated every 2 s until the process exits (Windows refuses it in Manager's first seconds), never closes a Manager the user started, backs off a minute after a start that exits at once; lifecycle behind a host interface with unit tests. 799dce93e (Fixes #19) repeats the close at app exit for up to 6 s until Manager has exited.
