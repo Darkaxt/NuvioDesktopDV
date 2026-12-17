@@ -808,8 +808,12 @@ frame-drop breach (unit-tested, not yet provoked in-app).
 ### P5 progress: SVP setup and adaptive operation
 
 Approach (2026-11-13). The app loads the user's licensed SVP 4 VapourSynth runtime
-into the owned libmpv. SVP's own libmpv and SVP Manager are not used, so no Manager
-competes for control of the filter chain.
+into the owned libmpv. SVP's own libmpv is not used and SVP Manager never controls the
+filter chain. Manager must still be running: without it, SVP's plugins draw a red border
+on the picture (deliberate, per SVP's developer, forum topic 5344). `SvpManagerProcess`
+starts `SVPManager.exe` when a player plans SVP, starts it again if it is closed while
+SVP runs (checked about every 5 s), and closes it with a normal close request once no
+player needs it, only when the app started it; a Manager the user had open stays open.
 - `vf_vapoursynth` loads `VSScript.dll` dynamically. Starting the player with
   `nuvio-dll-dir=<SVP 4>\mpv64` therefore resolves SVP's portable VapourSynth and
   Python with no libmpv rebuild. The SVPflow plugins are loaded from `plugins64` by
