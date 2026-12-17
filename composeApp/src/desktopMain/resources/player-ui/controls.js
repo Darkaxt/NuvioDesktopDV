@@ -2100,21 +2100,34 @@ const renderSourceVirtualRows = () => {
     rendered.push({ index, wrapper });
   }
   sourceVirtualSpacer.appendChild(fragment);
+  sourceVirtualRendered = rendered;
+  window.requestAnimationFrame(() => measureSourceVirtualRows(rendered));
+};
 
-  window.requestAnimationFrame(() => {
-    let changed = false;
-    rendered.forEach(({ index, wrapper }) => {
-      const measured = Math.ceil(wrapper.getBoundingClientRect().height);
-      if (measured > 0 && Math.abs((sourceVirtualHeights[index] || SourceRowEstimatedHeight) - measured) > 1) {
-        sourceVirtualHeights[index] = measured;
-        changed = true;
-      }
-    });
-    if (changed) {
-      rebuildSourceVirtualLayout();
-      requestSourceVirtualRender();
+// Rows rendered now are measured again when a late badge font changes them; offsets move only on a real change.
+let sourceVirtualRendered = [];
+let sourceRemeasureRaf = 0;
+window.addEventListener("badgetemplateplaced", () => {
+  if (sourceRemeasureRaf) return;
+  sourceRemeasureRaf = window.requestAnimationFrame(() => {
+    sourceRemeasureRaf = 0;
+    measureSourceVirtualRows(sourceVirtualRendered.filter(({ wrapper }) => wrapper.isConnected));
+  });
+});
+
+const measureSourceVirtualRows = rendered => {
+  let changed = false;
+  rendered.forEach(({ index, wrapper }) => {
+    const measured = Math.ceil(wrapper.getBoundingClientRect().height);
+    if (measured > 0 && Math.abs((sourceVirtualHeights[index] || SourceRowEstimatedHeight) - measured) > 1) {
+      sourceVirtualHeights[index] = measured;
+      changed = true;
     }
   });
+  if (changed) {
+    rebuildSourceVirtualLayout();
+    requestSourceVirtualRender();
+  }
 };
 
 const requestSourceVirtualRender = () => {

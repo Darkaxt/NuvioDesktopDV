@@ -187,3 +187,24 @@ test("source rows draw labels in the pack's template look and keep theme text on
   assert.equal(chips[2].text, "HDR");
   assert.notEqual(chips[2].color, "rgb(0, 0, 0)", theme);
 });
+
+test("a source row that grows after a late badge font pushes the rows below it down", async t => {
+  const page = await player(t);
+  await page.evaluate(() => {
+    window.playerControls({ sourceItems: [{ index: 0, label: "One" }, { index: 1, label: "Two" }] });
+    openPlayerModal("sources");
+  });
+  await page.clock.runFor(200);
+  const layout = () => page.$$eval(".source-virtual-row", rows => rows.map(row => ({
+    top: new DOMMatrix(getComputedStyle(row).transform).m42, height: row.getBoundingClientRect().height,
+  })));
+  await page.evaluate(() => {
+    const grow = document.createElement("div");
+    grow.style.height = "40px";
+    document.querySelector(".source-virtual-row").firstElementChild.appendChild(grow);
+    window.dispatchEvent(new Event("badgetemplateplaced"));
+  });
+  await page.clock.runFor(200);
+  const [first, second] = await layout();
+  assert.ok(second.top >= first.top + first.height - 1, JSON.stringify([first, second]));
+});

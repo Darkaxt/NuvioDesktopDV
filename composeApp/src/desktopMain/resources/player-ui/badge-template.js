@@ -70,7 +70,11 @@
     // Placed once the row is on the page, and again once the pack's font has loaded.
     requestAnimationFrame(() => place(look, text, mid));
     if (document.fonts && look.font) {
-      document.fonts.load(fontSpec(look)).then(() => place(look, text, mid)).catch(() => {});
+      // The late font can change the label's width, so rows laid out before it are measured again.
+      document.fonts.load(fontSpec(look)).then(() => {
+        place(look, text, mid);
+        if (text.isConnected) window.dispatchEvent(new Event("badgetemplateplaced"));
+      }).catch(() => {});
     }
     return chip;
   };
