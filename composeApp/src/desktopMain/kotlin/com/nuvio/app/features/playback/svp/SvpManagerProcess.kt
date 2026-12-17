@@ -45,6 +45,7 @@ internal class SvpManagerLifecycle(
     private val host: SvpManagerHost,
     private val scheduler: SvpDelayScheduler,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val sleep: (Long) -> Unit = Thread::sleep,
 ) {
     private val log = Logger.withTag("SVP")
     private var users = 0
@@ -55,6 +56,8 @@ internal class SvpManagerLifecycle(
     private var closeAccepted = false
     private var closeAttempts = 0
     private var cancelPendingClose: (() -> Unit)? = null
+    /** Bumped by every cancel, so a close step already waiting for the lock does not run on. */
+    private var closeGeneration = 0
     private var startBlockedUntil = 0L
 
     /** A player holds SVP: count it and make sure Manager runs. */
@@ -100,21 +103,32 @@ internal class SvpManagerLifecycle(
         users--
         if (users > 0 || owned == null) return
         cancelClose()
-        cancelPendingClose = scheduler.schedule(CLOSE_DELAY_MILLIS) { closeStep() }
+        scheduleCloseStep(CLOSE_DELAY_MILLIS)
     }
 
-    /** At app exit: ask the Manager the app started to close, briefly retrying a refused request. */
+    /**
+     * At app exit: ask the Manager the app started to close until it has exited, for a few seconds.
+     * A young Manager refuses the request or accepts it and stays, so only its exit counts.
+     */
     fun closeAtExit() {
         val process = synchronized(this) { owned } ?: return
-        repeat(EXIT_CLOSE_ATTEMPTS) { attempt ->
-            if (!process.isAlive || process.requestClose()) return
-            if (attempt < EXIT_CLOSE_ATTEMPTS - 1) Thread.sleep(EXIT_RETRY_MILLIS)
+        val deadline = clock() + EXIT_CLOSE_MILLIS
+        while (process.isAlive && clock() < deadline) {
+            process.requestClose()
+            val requestDeadline = minOf(deadline, clock() + EXIT_RETRY_MILLIS)
+            while (process.isAlive && clock() < requestDeadline) sleep(EXIT_POLL_MILLIS)
         }
-        log.w { "SVP Manager pid=${process.pid} did not accept a close request at exit" }
+        if (process.isAlive) log.w { "SVP Manager pid=${process.pid} still running at exit" }
+    }
+
+    private fun scheduleCloseStep(delayMillis: Long) {
+        val generation = closeGeneration
+        cancelPendingClose = scheduler.schedule(delayMillis) { closeStep(generation) }
     }
 
     @Synchronized
-    private fun closeStep() {
+    private fun closeStep(generation: Int) {
+        if (generation != closeGeneration) return
         cancelPendingClose = null
         val process = owned ?: return
         if (users > 0) return
@@ -131,7 +145,7 @@ internal class SvpManagerLifecycle(
         if (accepted) closeAccepted = true
         log.i { "close request $closeAttempts for SVP Manager pid=${process.pid}: ${if (accepted) "accepted" else "refused"}" }
         // Asked again until it has exited: Windows refuses the request while Manager starts up.
-        cancelPendingClose = scheduler.schedule(CLOSE_RETRY_MILLIS) { closeStep() }
+        scheduleCloseStep(CLOSE_RETRY_MILLIS)
     }
 
     @Synchronized
@@ -154,6 +168,7 @@ internal class SvpManagerLifecycle(
     }
 
     private fun cancelClose() {
+        closeGeneration++
         cancelPendingClose?.invoke()
         cancelPendingClose = null
     }
@@ -164,8 +179,9 @@ internal class SvpManagerLifecycle(
         const val MAX_CLOSE_ATTEMPTS = 15
         const val QUICK_EXIT_MILLIS = 5_000L
         const val START_BACKOFF_MILLIS = 60_000L
-        private const val EXIT_CLOSE_ATTEMPTS = 3
+        private const val EXIT_CLOSE_MILLIS = 6_000L
         private const val EXIT_RETRY_MILLIS = 1_000L
+        private const val EXIT_POLL_MILLIS = 100L
 
         val shared: SvpManagerLifecycle by lazy {
             val executor = ScheduledThreadPoolExecutor(1) { runnable ->

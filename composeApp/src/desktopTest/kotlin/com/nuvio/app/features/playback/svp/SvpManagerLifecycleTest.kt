@@ -13,7 +13,7 @@ class SvpManagerLifecycleTest {
     private val host = FakeHost()
     private val scheduler = FakeScheduler()
     private var now = 1_000_000L
-    private val lifecycle = SvpManagerLifecycle(host, scheduler) { now }
+    private val lifecycle = SvpManagerLifecycle(host, scheduler, clock = { now }, sleep = { now += it })
 
     @Test
     fun startsOnceForTwoPlayersAndClosesAfterTheLastRelease() {
@@ -100,6 +100,18 @@ class SvpManagerLifecycleTest {
     }
 
     @Test
+    fun appExitRepeatsTheCloseRequestUntilManagerHasExited() {
+        lifecycle.acquire(root)
+        val manager = host.started[0]
+        // Young Manager: refuses once, then accepts and stays, exits on the third request.
+        manager.refuseCloses = 1
+        manager.exitOnRequest = 3
+        lifecycle.closeAtExit()
+        assertEquals(3, manager.closeRequests)
+        assertTrue(!manager.isAlive)
+    }
+
+    @Test
     fun sessionHoldsManagerAcrossNativeHandlesUntilTheStreamEnds() {
         val session = SvpSession(runtime = SvpRuntime(root), manager = lifecycle)
         val plan = SvpStartPlan(emptyList(), MutableStateFlow(AnimationToggleState()))
@@ -127,10 +139,13 @@ class SvpManagerLifecycleTest {
         override var isAlive = true
         var refuseCloses = 0
         var closeRequests = 0
+        /** Request number on which the process exits (0: never on its own). */
+        var exitOnRequest = 0
         private val exitActions = mutableListOf<() -> Unit>()
 
         override fun requestClose(): Boolean {
             closeRequests++
+            if (closeRequests == exitOnRequest) exit()
             if (refuseCloses > 0) {
                 refuseCloses--
                 return false
