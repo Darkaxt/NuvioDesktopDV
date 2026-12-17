@@ -1,6 +1,7 @@
 package com.nuvio.app.features.playback.svp
 
 import com.nuvio.app.features.playback.animejanai.LiveBudgetMonitor
+import com.nuvio.app.features.player.InterpolationBackend
 import java.nio.file.Path
 import kotlin.math.roundToInt
 
@@ -14,6 +15,7 @@ internal data class SvpInput(
     val gamma: String,
     /** Lowest target (milli-fps) that breached the frame budget for this environment and size class. */
     val breachedTargetMilli: Int? = null,
+    val backend: InterpolationBackend = InterpolationBackend.Svp,
 )
 
 internal sealed interface SvpDecision {
@@ -58,20 +60,42 @@ internal object SvpPlanner {
         }
     }
 
-    /** The learned-budget key for a size class and `video-dec-params/gamma`. */
-    fun capabilityClass(resolutionClass: String, gamma: String): String =
-        when (gamma.trim().lowercase()) {
+    /**
+     * The learned-budget key for a size class and `video-dec-params/gamma`. HDR learns apart from
+     * SDR, and fruc_vulkan apart from SVP, so one backend's breach never limits the other.
+     */
+    fun capabilityClass(
+        resolutionClass: String,
+        gamma: String,
+        backend: InterpolationBackend = InterpolationBackend.Svp,
+    ): String {
+        val sized = when (gamma.trim().lowercase()) {
             "pq", "hlg" -> "$resolutionClass-hdr"
             else -> resolutionClass
         }
-
-    /** Upper bound of the output rate by source size: motion search cost scales with the frame area. */
-    fun targetCapFps(resolutionClass: String): Double? = when (resolutionClass) {
-        "1080" -> 165.0
-        "1440" -> 120.0
-        "2160" -> 60.0
-        else -> null
+        return if (backend == InterpolationBackend.FrucVulkan) "fruc-$sized" else sized
     }
+
+    /**
+     * Upper bound of the output rate by source size: motion search cost scales with the frame area.
+     * fruc_vulkan runs on the optical-flow engine and stays on the GPU; at its fast setting it held
+     * 1080p and 4K 60 -> 120 in real time (issue #14), so its caps are higher than SVP's.
+     */
+    fun targetCapFps(resolutionClass: String, backend: InterpolationBackend = InterpolationBackend.Svp): Double? =
+        when (backend) {
+            InterpolationBackend.Svp -> when (resolutionClass) {
+                "1080" -> 165.0
+                "1440" -> 120.0
+                "2160" -> 60.0
+                else -> null
+            }
+            InterpolationBackend.FrucVulkan -> when (resolutionClass) {
+                "1080" -> 165.0
+                "1440" -> 144.0
+                "2160" -> 120.0
+                else -> null
+            }
+        }
 
     fun plan(input: SvpInput): SvpDecision {
         val source = input.sourceFps?.takeIf { it > 1.0 } ?: return SvpDecision.Skip("Source frame rate is unknown")
@@ -82,7 +106,7 @@ internal object SvpPlanner {
             return SvpDecision.Skip("Display refresh (%.2f Hz) is not above the source cadence".format(display))
         }
         val resolutionClass = resolutionClass(input.width, input.height)
-        val cap = targetCapFps(resolutionClass) ?: return SvpDecision.Skip("Source is larger than 4K")
+        val cap = targetCapFps(resolutionClass, input.backend) ?: return SvpDecision.Skip("Source is larger than 4K")
         val candidates = (1..4)
             .map { divisor -> ((display / divisor) * 1000).roundToInt() }
             // Nominal refresh rates are reported slightly high (165 Hz as 165.06), hence the tolerance.
@@ -94,7 +118,9 @@ internal object SvpPlanner {
         val target = sustainable.maxOrNull()
             ?: return SvpDecision.Skip("Not sustainable on this machine (frame drops at %.2f fps)".format(candidates.min() / 1000.0))
         val blockWidth = if (resolutionClass == "1080") 16 else 32
-        return SvpDecision.Interpolate(source, target, blockWidth, resolutionClass, capabilityClass(resolutionClass, input.gamma))
+        return SvpDecision.Interpolate(
+            source, target, blockWidth, resolutionClass, capabilityClass(resolutionClass, input.gamma, input.backend),
+        )
     }
 
     /**
@@ -166,6 +192,16 @@ internal object SvpPlanner {
             appendLine("smooth.set_output()")
         }
     }
+
+    /**
+     * fruc_vulkan settings: the fast optical-flow level on a 4x4 grid. The default (slow, finest grid)
+     * ran at about 0.7x real time at 1080p 60 -> 120; this one held real time at 1080p and 4K (#14).
+     */
+    const val FRUC_OPTIONS = "perf=fast:grid=4"
+
+    /** `vf add` argument for fruc_vulkan at the planned output rate (its `fps` is an expression). */
+    fun frucFilter(decision: SvpDecision.Interpolate): String =
+        "@${SvpRuntime.FILTER_LABEL}:fruc_vulkan=fps=${decision.targetMilli}/1000:$FRUC_OPTIONS"
 
     /** `vf add` argument for the labelled filter; the path uses mpv's length-prefixed quoting. */
     fun filter(scriptPath: Path, bufferedFrames: Int, concurrentFrames: Int): String {

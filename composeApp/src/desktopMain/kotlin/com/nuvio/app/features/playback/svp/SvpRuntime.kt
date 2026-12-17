@@ -62,6 +62,12 @@ internal class SvpRuntime(val rootDir: Path = defaultRootDir()) {
     }
 
     companion object {
+        /**
+         * Start options for an mpv instance that may host fruc_vulkan: the filter takes Vulkan frames
+         * only, so the stream renders through Vulkan and decodes with Vulkan video.
+         */
+        fun frucStartOptions(): List<String> = listOf("gpu-api=vulkan", "hwdec=vulkan")
+
         const val FILTER_LABEL = "nuviosvp"
         const val SOFTWARE_DECODING = 2
 

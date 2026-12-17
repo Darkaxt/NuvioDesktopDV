@@ -134,6 +134,7 @@ data class PlayerSettingsUiState(
     val animeJaNaiMode: AnimeJaNaiMode = AnimeJaNaiMode.Off,
     val animeJaNaiProfile: AnimeJaNaiProfile = AnimeJaNaiProfile.Default,
     val svpMode: SvpMode = SvpMode.Off,
+    val interpolationBackend: InterpolationBackend = InterpolationBackend.Default,
     val nvidiaRtxHdrEnabled: Boolean = false,
 ) {
     internal fun canOpenExternally(headers: Map<String, String>?): Boolean =
@@ -263,6 +264,7 @@ object PlayerSettingsRepository {
     private var animeJaNaiMode = AnimeJaNaiMode.Off
     private var animeJaNaiProfile = AnimeJaNaiProfile.Default
     private var svpMode = SvpMode.Off
+    private var interpolationBackend = InterpolationBackend.Default
     private var nvidiaRtxHdrEnabled = false
 
     fun ensureLoaded() {
@@ -377,6 +379,7 @@ object PlayerSettingsRepository {
         animeJaNaiMode = AnimeJaNaiMode.Off
         animeJaNaiProfile = AnimeJaNaiProfile.Default
         svpMode = SvpMode.Off
+        interpolationBackend = InterpolationBackend.Default
         nvidiaRtxHdrEnabled = false
         publish()
     }
@@ -590,6 +593,7 @@ object PlayerSettingsRepository {
         animeJaNaiMode = AnimeJaNaiMode.fromStorage(PlayerSettingsStorage.loadAnimeJaNaiMode())
         animeJaNaiProfile = AnimeJaNaiProfile.fromStorage(PlayerSettingsStorage.loadAnimeJaNaiProfile())
         svpMode = SvpMode.fromStorage(PlayerSettingsStorage.loadSvpMode())
+        interpolationBackend = InterpolationBackend.fromStorage(PlayerSettingsStorage.loadInterpolationBackend())
         nvidiaRtxHdrEnabled = PlayerSettingsStorage.loadNvidiaRtxHdrEnabled() ?: false
         publish()
     }
@@ -1345,6 +1349,14 @@ object PlayerSettingsRepository {
         PlayerSettingsStorage.saveSvpMode(mode.storageValue)
     }
 
+    fun setInterpolationBackend(backend: InterpolationBackend) {
+        ensureLoaded()
+        if (interpolationBackend == backend) return
+        interpolationBackend = backend
+        publish()
+        PlayerSettingsStorage.saveInterpolationBackend(backend.storageValue)
+    }
+
     fun setAnimeJaNaiProfile(profile: AnimeJaNaiProfile) {
         ensureLoaded()
         if (animeJaNaiProfile == profile) return
@@ -1657,6 +1669,7 @@ object PlayerSettingsRepository {
             animeJaNaiMode = animeJaNaiMode,
             animeJaNaiProfile = animeJaNaiProfile,
             svpMode = svpMode,
+            interpolationBackend = interpolationBackend,
             nvidiaRtxHdrEnabled = nvidiaRtxHdrEnabled,
         )
     }

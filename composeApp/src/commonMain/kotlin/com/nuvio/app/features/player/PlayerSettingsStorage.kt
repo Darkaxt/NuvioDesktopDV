@@ -234,6 +234,9 @@ internal expect object PlayerSettingsStorage {
     /** Machine-local SVP switch (not profile-scoped, not cloud-synced); only Windows desktop persists it. */
     fun loadSvpMode(): String?
     fun saveSvpMode(value: String)
+    /** Machine-local interpolation backend, stored like the SVP switch. */
+    fun loadInterpolationBackend(): String?
+    fun saveInterpolationBackend(value: String)
     fun loadNvidiaRtxHdrEnabled(): Boolean?
     fun saveNvidiaRtxHdrEnabled(enabled: Boolean)
     fun exportToSyncPayload(): JsonObject

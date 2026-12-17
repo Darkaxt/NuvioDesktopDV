@@ -1,6 +1,7 @@
 package com.nuvio.app.features.playback.svp
 
 import com.nuvio.app.features.playback.classification.AnimationToggleState
+import com.nuvio.app.features.player.InterpolationBackend
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.nio.file.Path
 import java.nio.file.Paths
@@ -131,6 +132,19 @@ class SvpManagerLifecycleTest {
         assertEquals(1, scheduler.tasks.size)
         // A following stream without SVP does not hold it again.
         session.beginStream(null)
+        session.awaitIdle()
+        assertEquals(1, scheduler.tasks.size)
+    }
+
+    @Test
+    fun frucVulkanStreamDoesNotHoldManager() {
+        val session = SvpSession(runtime = SvpRuntime(root), manager = lifecycle)
+        val svpPlan = SvpStartPlan(emptyList(), MutableStateFlow(AnimationToggleState()))
+        session.beginStream(svpPlan)
+        session.awaitIdle()
+        assertEquals(1, host.started.size)
+        // Switching the next stream to fruc_vulkan lets Manager go.
+        session.beginStream(svpPlan.copy(backend = InterpolationBackend.FrucVulkan))
         session.awaitIdle()
         assertEquals(1, scheduler.tasks.size)
     }

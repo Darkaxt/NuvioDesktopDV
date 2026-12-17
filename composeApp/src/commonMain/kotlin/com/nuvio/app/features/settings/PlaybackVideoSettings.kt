@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.features.player.AndroidLibmpvVideoOutput
 import com.nuvio.app.features.player.AnimeJaNaiMode
+import com.nuvio.app.features.player.InterpolationBackend
 import com.nuvio.app.features.player.SvpMode
 import com.nuvio.app.features.player.platformSvpInstallationSummary
 import com.nuvio.app.features.player.AnimeJaNaiProfile
@@ -182,6 +183,18 @@ internal fun PlaybackVideoSettings(
                             isTablet = isTablet,
                             onCheckedChange = { enabled ->
                                 PlayerSettingsRepository.setSvpMode(if (enabled) SvpMode.Automatic else SvpMode.Off)
+                            },
+                        )
+                        SettingsGroupDivider(isTablet = isTablet)
+                        SettingsNavigationRow(
+                            title = stringResource(Res.string.settings_playback_interpolation_backend),
+                            description = settings.interpolationBackend.label,
+                            enabled = settings.svpMode == SvpMode.Automatic,
+                            isTablet = isTablet,
+                            onClick = {
+                                val backends = InterpolationBackend.entries
+                                val next = backends[(backends.indexOf(settings.interpolationBackend) + 1) % backends.size]
+                                PlayerSettingsRepository.setInterpolationBackend(next)
                             },
                         )
                         if (svpSummary != null) {

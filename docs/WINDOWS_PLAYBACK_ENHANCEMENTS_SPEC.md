@@ -872,6 +872,25 @@ is not started again for a minute. App exit sends the close request too.
     fork defect to report to the libmpv maintenance (P7).
   - Refresh rates are reported slightly above nominal (165.059 Hz), so a refresh
     within 1% of a resolution cap counts as that cap.
+- Second backend, fruc_vulkan (issue #14). Settings -> Playback -> Motion interpolation
+  has an "Interpolation backend" row (SVP 4 or NVIDIA optical flow), machine-local
+  like the switch (`interpolation_backend`). With fruc_vulkan:
+  - The stream starts with `gpu-api=vulkan` and `hwdec=vulkan`; the filter accepts
+    Vulkan frames only, so frames stay on the GPU and 10-bit is kept. An explicit
+    software-decoding choice skips it with a visible reason.
+  - The same planner, live budget monitor, Animation rules and status apply. Caps:
+    1080p 165, 1440p 144, 2160p 120. Learned limits are keyed `fruc-<class>`, so a
+    fruc breach never limits SVP and the reverse.
+  - The filter is `@nuviosvp:fruc_vulkan=fps=<target>:perf=fast:grid=4`. The default
+    (slow, finest grid) ran at about 0.7x real time at 1080p 60 -> 120 on an RTX 40
+    laptop; `perf=fast:grid=4` held 1080p and 4K 60 -> 120 (measured in mpv.exe with
+    the pinned runtime, Dolby Vision P5/P8.1 colour and p010 kept).
+  - SVP Manager is neither needed nor started.
+  - A GPU or driver without `VK_NV_optical_flow` (RTX 30 or newer), a refused grid
+    size or a stream Vulkan video cannot decode makes mpv bypass the filter; the
+    activation check then reports Failed with that reason and playback goes on.
+  - Not verified yet: anything in the app itself, picture quality at `grid=4` on
+    film content, 24 fps sources, real 4K/HDR10/HLG files, seeking and long playback.
 - Eligibility comes from P1/P2. AnimeJaNai and SVP are mutually exclusive. Unknown
   titles and trailers get neither.
   - An explicit Animation On removes SVP while the episode is playing; Off allows

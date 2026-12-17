@@ -1,6 +1,7 @@
 package com.nuvio.app.features.playback.svp
 
 import com.nuvio.app.core.storage.DesktopStorage
+import com.nuvio.app.features.player.InterpolationBackend
 import com.nuvio.app.features.player.formatFps
 import java.nio.file.Files
 import java.nio.file.Paths
@@ -19,6 +20,25 @@ class SvpPlannerTest {
         gamma: String = "bt.1886",
         breached: Int? = null,
     ) = SvpInput(source, display, width, height, gamma, breached)
+
+    @Test
+    fun frucVulkanRuns4kAt120AndLearnsApartFromSvp() {
+        val uhd = SvpInput(23.976, 120.0, 3840, 2160, "pq", null, InterpolationBackend.FrucVulkan)
+        val fruc = assertIs<SvpDecision.Interpolate>(SvpPlanner.plan(uhd))
+        // SVP is capped at 60 for 4K; fruc_vulkan held 4K 60 -> 120 in real time.
+        assertEquals(120_000, fruc.targetMilli)
+        assertEquals("fruc-2160-hdr", fruc.capabilityClass)
+        val svp = assertIs<SvpDecision.Interpolate>(SvpPlanner.plan(uhd.copy(backend = InterpolationBackend.Svp)))
+        assertEquals(60_000, svp.targetMilli)
+        assertEquals("2160-hdr", svp.capabilityClass)
+        // A fruc breach at 120 lowers only fruc's target.
+        val lowered = assertIs<SvpDecision.Interpolate>(SvpPlanner.plan(uhd.copy(breachedTargetMilli = 120_000)))
+        assertEquals(60_000, lowered.targetMilli)
+        assertEquals(
+            "@nuviosvp:fruc_vulkan=fps=120000/1000:perf=fast:grid=4",
+            SvpPlanner.frucFilter(fruc),
+        )
+    }
 
     @Test
     fun filmOnSixtyHertzTargetsTheRefreshRate() {

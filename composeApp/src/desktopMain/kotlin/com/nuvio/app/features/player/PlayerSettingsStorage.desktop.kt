@@ -132,6 +132,7 @@ internal actual object PlayerSettingsStorage {
     private const val nvidiaRtxSuperResolutionEnabledKey = "nvidia_rtx_super_resolution_enabled"
     private const val animeJaNaiModeKey = "animejanai_mode"
     private const val svpModeKey = "svp_mode"
+    private const val interpolationBackendKey = "interpolation_backend"
     private const val animeJaNaiProfileKey = "animejanai_profile"
     private const val nvidiaRtxHdrEnabledKey = "nvidia_rtx_hdr_enabled"
     private val syncKeys = listOf(
@@ -482,6 +483,11 @@ internal actual object PlayerSettingsStorage {
     actual fun loadSvpMode(): String? = store.getString(svpModeKey)
     actual fun saveSvpMode(value: String) {
         store.putString(svpModeKey, value)
+    }
+
+    actual fun loadInterpolationBackend(): String? = store.getString(interpolationBackendKey)
+    actual fun saveInterpolationBackend(value: String) {
+        store.putString(interpolationBackendKey, value)
     }
 
     actual fun loadAnimeJaNaiMode(): String? = store.getString(animeJaNaiModeKey)

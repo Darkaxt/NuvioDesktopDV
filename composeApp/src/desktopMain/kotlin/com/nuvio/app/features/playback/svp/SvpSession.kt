@@ -6,6 +6,7 @@ import com.nuvio.app.features.playback.animejanai.LiveBudgetMonitor
 import com.nuvio.app.features.playback.classification.AnimationToggleState
 import com.nuvio.app.features.playback.classification.playbackToggleState
 import com.nuvio.app.features.player.ActivePlaybackTitle
+import com.nuvio.app.features.player.InterpolationBackend
 import com.nuvio.app.features.player.PlayerSettingsUiState
 import com.nuvio.app.features.player.SvpMode
 import com.nuvio.app.features.player.desktop.NativePlayerBridge
@@ -26,6 +27,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal data class SvpStartPlan(
     val startOptions: List<String>,
     val toggleState: StateFlow<AnimationToggleState>,
+    val backend: InterpolationBackend = InterpolationBackend.Svp,
 )
 
 /**
@@ -88,9 +90,20 @@ internal class SvpSession(
             _status.value = EnhancementStatus(EnhancementStatus.Kind.Skipped, reason)
             return null
         }
-        // SVP takes priority over RTX VSR/HDR: the player turns them off for streams it runs on.
-        val availability = runtime.availability()
-        if (availability is SvpRuntime.Availability.Unavailable) return skip(availability.reason)
+        // Interpolation takes priority over RTX VSR/HDR: the player turns them off for streams it runs on.
+        val backend = settings.interpolationBackend
+        when (backend) {
+            InterpolationBackend.Svp -> {
+                val availability = runtime.availability()
+                if (availability is SvpRuntime.Availability.Unavailable) return skip(availability.reason)
+            }
+            InterpolationBackend.FrucVulkan -> {
+                // The filter takes Vulkan frames only; software decoding is the user's explicit choice.
+                if (settings.decoderPriority == SvpRuntime.SOFTWARE_DECODING) {
+                    return skip("fruc_vulkan needs hardware decoding; the decoder is set to software")
+                }
+            }
+        }
         val title = ActivePlaybackTitle.current ?: return skip("Title is unknown")
         val profileId = ProfileRepository.activeProfileId.toString()
         val toggleState = runCatching { playbackToggleState(profileId, title) }.getOrElse { error -> return skip("Animation toggle unavailable: ${error.message}") }
@@ -100,9 +113,12 @@ internal class SvpSession(
             return skip(ineligibleReason(state))
         }
         svpEligible = true
+        if (backend == InterpolationBackend.FrucVulkan) {
+            return SvpStartPlan(SvpRuntime.frucStartOptions(), toggleState, backend)
+        }
         // Started before playback so Manager is up by the time the filter is inserted.
         worker.execute { holdManager() }
-        return SvpStartPlan(runtime.playerStartOptions(settings.decoderPriority), toggleState)
+        return SvpStartPlan(runtime.playerStartOptions(settings.decoderPriority), toggleState, backend)
     }
 
     fun beginStream(startPlan: SvpStartPlan?) {
@@ -118,7 +134,8 @@ internal class SvpSession(
             lastTiming = null
             // Held for as long as the player has a stream with SVP planned, across native handles
             // (retry, User-Agent retry, play without audio), and released when a stream without it starts.
-            if (startPlan == null) releaseManager() else holdManager()
+            // Only SVP needs Manager.
+            if (startPlan?.backend == InterpolationBackend.Svp) holdManager() else releaseManager()
             if (startPlan != null) {
                 _status.value = EnhancementStatus(EnhancementStatus.Kind.Pending, "Waiting for video")
             }
@@ -222,7 +239,7 @@ internal class SvpSession(
     }
 
     private fun evaluate() {
-        plan ?: return
+        val backend = (plan ?: return).backend
         if (!svpEligible || disabledForStream) return
         val width = intProperty("video-dec-params/w") ?: return
         val height = intProperty("video-dec-params/h") ?: return
@@ -238,7 +255,7 @@ internal class SvpSession(
             if (now - displayWaitStartMillis < DISPLAY_WAIT_MILLIS) return
         }
         val gamma = stringProperty("video-dec-params/gamma")
-        val capabilityClass = SvpPlanner.capabilityClass(SvpPlanner.resolutionClass(width, height), gamma)
+        val capabilityClass = SvpPlanner.capabilityClass(SvpPlanner.resolutionClass(width, height), gamma, backend)
         val key = "${width}x$height|$sourceFps|$displayFps|$gamma|$bufferedFrames|${capability.breachedTargetMilli(capabilityClass)}"
         if (key == decidedKey && !bufferIncreaseRequested) return
         decidedKey = key
@@ -255,7 +272,7 @@ internal class SvpSession(
         }
 
         val decision = SvpPlanner.plan(
-            SvpInput(sourceFps, displayFps, width, height, gamma, capability.breachedTargetMilli(capabilityClass)),
+            SvpInput(sourceFps, displayFps, width, height, gamma, capability.breachedTargetMilli(capabilityClass), backend),
         )
         val current = inserted
         if (decision is SvpDecision.Skip) {
@@ -269,12 +286,17 @@ internal class SvpSession(
         decision as SvpDecision.Interpolate
         if (current == decision && insertedBufferedFrames == bufferedFrames && filterPresent()) return
         removeFilter()
-        val script = runCatching { writeScript(decision) }.getOrElse { error ->
-            disabledForStream = true
-            _status.value = EnhancementStatus(EnhancementStatus.Kind.Failed, "Script write failed: ${error.message}")
-            return
+        val filter = when (backend) {
+            InterpolationBackend.Svp -> {
+                val script = runCatching { writeScript(decision) }.getOrElse { error ->
+                    disabledForStream = true
+                    _status.value = EnhancementStatus(EnhancementStatus.Kind.Failed, "Script write failed: ${error.message}")
+                    return
+                }
+                SvpPlanner.filter(script, bufferedFrames, SvpPlanner.concurrentFrames())
+            }
+            InterpolationBackend.FrucVulkan -> SvpPlanner.frucFilter(decision)
         }
-        val filter = SvpPlanner.filter(script, bufferedFrames, SvpPlanner.concurrentFrames())
         val result = command("vf", "add", filter)
         if (result < 0) {
             disabledForStream = true
@@ -291,6 +313,7 @@ internal class SvpSession(
             val result = command("set", "video-sync", SvpPlanner.VIDEO_SYNC)
             log.i { "video-sync $restoreVideoSync -> ${SvpPlanner.VIDEO_SYNC} ($result)" }
         }
+        log.i { "inserted ${backend.storageValue} ${decision.sourceFps} -> ${decision.targetFps} fps class=${decision.capabilityClass}" }
         lowFpsTicks = 0
         liveMonitor = SvpPlanner.budgetMonitor(decision.targetFps)
         lastSourceFrame = -1L
@@ -318,10 +341,10 @@ internal class SvpSession(
         val status = _status.value
         if (status.kind != EnhancementStatus.Kind.Active) {
             if (reached) {
-                _status.value = status.copy(kind = EnhancementStatus.Kind.Active, reason = "Interpolating")
+                _status.value = status.copy(kind = EnhancementStatus.Kind.Active, reason = "Interpolating with ${backendName()}")
             } else if (lowFpsTicks >= ACTIVATION_TICKS) {
-                // vf_vapoursynth failed (mpv bypasses a failed filter) or never produced frames.
-                failForStream("Interpolation did not start (output %.2f fps)".format(vfFps ?: 0.0))
+                // The filter failed (mpv bypasses a failed filter) or never produced frames.
+                failForStream(notStartedReason(vfFps ?: 0.0))
             }
             return
         }
@@ -348,6 +371,14 @@ internal class SvpSession(
         // The next evaluation sees the recorded breach and picks a lower divisor, or skips.
         decidedKey = null
         _status.value = status.copy(kind = EnhancementStatus.Kind.Pending, reason = "Lowering the target after frame drops ($breach)")
+    }
+
+    private fun backendName(): String = plan?.backend?.label ?: InterpolationBackend.Svp.label
+
+    private fun notStartedReason(outputFps: Double): String = when (plan?.backend) {
+        InterpolationBackend.FrucVulkan ->
+            "fruc_vulkan did not start (output %.2f fps): it needs an RTX 30 or newer GPU whose driver exposes VK_NV_optical_flow, and Vulkan video decoding of this stream".format(outputFps)
+        else -> "Interpolation did not start (output %.2f fps)".format(outputFps)
     }
 
     private fun failForStream(reason: String) {

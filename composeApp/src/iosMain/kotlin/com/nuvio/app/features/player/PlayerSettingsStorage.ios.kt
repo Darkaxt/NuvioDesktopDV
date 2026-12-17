@@ -1357,6 +1357,8 @@ actual object PlayerSettingsStorage {
     actual fun saveAnimeJaNaiMode(value: String) = Unit
     actual fun loadSvpMode(): String? = null
     actual fun saveSvpMode(value: String) = Unit
+    actual fun loadInterpolationBackend(): String? = null
+    actual fun saveInterpolationBackend(value: String) = Unit
     actual fun loadAnimeJaNaiProfile(): String? = null
     actual fun saveAnimeJaNaiProfile(value: String) = Unit
     actual fun loadNvidiaRtxHdrEnabled(): Boolean? {
