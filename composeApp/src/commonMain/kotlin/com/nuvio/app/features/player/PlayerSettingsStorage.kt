@@ -237,6 +237,9 @@ internal expect object PlayerSettingsStorage {
     /** Machine-local interpolation backend, stored like the SVP switch. */
     fun loadInterpolationBackend(): String?
     fun saveInterpolationBackend(value: String)
+    /** Machine-local interpolation metrics switch (#15), stored like the SVP switch. */
+    fun loadInterpolationMetricsEnabled(): Boolean?
+    fun saveInterpolationMetricsEnabled(enabled: Boolean)
     fun loadNvidiaRtxHdrEnabled(): Boolean?
     fun saveNvidiaRtxHdrEnabled(enabled: Boolean)
     fun exportToSyncPayload(): JsonObject

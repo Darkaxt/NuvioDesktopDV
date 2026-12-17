@@ -135,6 +135,7 @@ data class PlayerSettingsUiState(
     val animeJaNaiProfile: AnimeJaNaiProfile = AnimeJaNaiProfile.Default,
     val svpMode: SvpMode = SvpMode.Off,
     val interpolationBackend: InterpolationBackend = InterpolationBackend.Default,
+    val interpolationMetricsEnabled: Boolean = true,
     val nvidiaRtxHdrEnabled: Boolean = false,
 ) {
     internal fun canOpenExternally(headers: Map<String, String>?): Boolean =
@@ -265,6 +266,7 @@ object PlayerSettingsRepository {
     private var animeJaNaiProfile = AnimeJaNaiProfile.Default
     private var svpMode = SvpMode.Off
     private var interpolationBackend = InterpolationBackend.Default
+    private var interpolationMetricsEnabled = true
     private var nvidiaRtxHdrEnabled = false
 
     fun ensureLoaded() {
@@ -380,6 +382,7 @@ object PlayerSettingsRepository {
         animeJaNaiProfile = AnimeJaNaiProfile.Default
         svpMode = SvpMode.Off
         interpolationBackend = InterpolationBackend.Default
+        interpolationMetricsEnabled = true
         nvidiaRtxHdrEnabled = false
         publish()
     }
@@ -594,6 +597,7 @@ object PlayerSettingsRepository {
         animeJaNaiProfile = AnimeJaNaiProfile.fromStorage(PlayerSettingsStorage.loadAnimeJaNaiProfile())
         svpMode = SvpMode.fromStorage(PlayerSettingsStorage.loadSvpMode())
         interpolationBackend = InterpolationBackend.fromStorage(PlayerSettingsStorage.loadInterpolationBackend())
+        interpolationMetricsEnabled = PlayerSettingsStorage.loadInterpolationMetricsEnabled() ?: true
         nvidiaRtxHdrEnabled = PlayerSettingsStorage.loadNvidiaRtxHdrEnabled() ?: false
         publish()
     }
@@ -1357,6 +1361,14 @@ object PlayerSettingsRepository {
         PlayerSettingsStorage.saveInterpolationBackend(backend.storageValue)
     }
 
+    fun setInterpolationMetricsEnabled(enabled: Boolean) {
+        ensureLoaded()
+        if (interpolationMetricsEnabled == enabled) return
+        interpolationMetricsEnabled = enabled
+        publish()
+        PlayerSettingsStorage.saveInterpolationMetricsEnabled(enabled)
+    }
+
     fun setAnimeJaNaiProfile(profile: AnimeJaNaiProfile) {
         ensureLoaded()
         if (animeJaNaiProfile == profile) return
@@ -1670,6 +1682,7 @@ object PlayerSettingsRepository {
             animeJaNaiProfile = animeJaNaiProfile,
             svpMode = svpMode,
             interpolationBackend = interpolationBackend,
+            interpolationMetricsEnabled = interpolationMetricsEnabled,
             nvidiaRtxHdrEnabled = nvidiaRtxHdrEnabled,
         )
     }

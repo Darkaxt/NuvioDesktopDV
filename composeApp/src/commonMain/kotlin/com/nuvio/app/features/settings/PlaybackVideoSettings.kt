@@ -197,6 +197,15 @@ internal fun PlaybackVideoSettings(
                                 PlayerSettingsRepository.setInterpolationBackend(next)
                             },
                         )
+                        SettingsGroupDivider(isTablet = isTablet)
+                        SettingsSwitchRow(
+                            title = stringResource(Res.string.settings_playback_interpolation_metrics),
+                            description = stringResource(Res.string.settings_playback_interpolation_metrics_desc),
+                            checked = settings.interpolationMetricsEnabled,
+                            enabled = settings.svpMode == SvpMode.Automatic,
+                            isTablet = isTablet,
+                            onCheckedChange = PlayerSettingsRepository::setInterpolationMetricsEnabled,
+                        )
                         if (svpSummary != null) {
                             SettingsGroupDivider(isTablet = isTablet)
                             SettingsNavigationRow(

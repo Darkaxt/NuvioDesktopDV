@@ -251,8 +251,8 @@ internal class NativePlayerController(
         if (releaseRequested || pendingSource !== source) return false
         if (source.svpPlan?.backend != InterpolationBackend.FrucVulkan) return false
         log.w { "fruc_vulkan refused ($detail); starting source=${source.sourceUrl.toPlaybackLogKey()} without it" }
-        attachSource(source.copy(svpPlan = null))
         svp.reportStartRefused("fruc_vulkan could not start the Vulkan player ($detail); playing without interpolation")
+        attachSource(source.copy(svpPlan = null))
         return true
     }
 

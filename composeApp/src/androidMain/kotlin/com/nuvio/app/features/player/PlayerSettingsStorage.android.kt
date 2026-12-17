@@ -1715,6 +1715,8 @@ actual object PlayerSettingsStorage {
     actual fun saveSvpMode(value: String) = Unit
     actual fun loadInterpolationBackend(): String? = null
     actual fun saveInterpolationBackend(value: String) = Unit
+    actual fun loadInterpolationMetricsEnabled(): Boolean? = null
+    actual fun saveInterpolationMetricsEnabled(enabled: Boolean) = Unit
     actual fun loadAnimeJaNaiProfile(): String? = null
     actual fun saveAnimeJaNaiProfile(value: String) = Unit
 

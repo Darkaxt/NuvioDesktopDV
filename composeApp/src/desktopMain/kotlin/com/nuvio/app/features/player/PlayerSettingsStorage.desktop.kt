@@ -133,6 +133,7 @@ internal actual object PlayerSettingsStorage {
     private const val animeJaNaiModeKey = "animejanai_mode"
     private const val svpModeKey = "svp_mode"
     private const val interpolationBackendKey = "interpolation_backend"
+    private const val interpolationMetricsEnabledKey = "interpolation_metrics_enabled"
     private const val animeJaNaiProfileKey = "animejanai_profile"
     private const val nvidiaRtxHdrEnabledKey = "nvidia_rtx_hdr_enabled"
     private val syncKeys = listOf(
@@ -489,6 +490,9 @@ internal actual object PlayerSettingsStorage {
     actual fun saveInterpolationBackend(value: String) {
         store.putString(interpolationBackendKey, value)
     }
+
+    actual fun loadInterpolationMetricsEnabled(): Boolean? = store.getBoolean(interpolationMetricsEnabledKey)
+    actual fun saveInterpolationMetricsEnabled(enabled: Boolean) = store.putBoolean(interpolationMetricsEnabledKey, enabled)
 
     actual fun loadAnimeJaNaiMode(): String? = store.getString(animeJaNaiModeKey)
     actual fun saveAnimeJaNaiMode(value: String) {

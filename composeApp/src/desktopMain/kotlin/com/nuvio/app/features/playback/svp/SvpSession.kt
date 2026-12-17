@@ -1,12 +1,14 @@
 package com.nuvio.app.features.playback.svp
 
 import co.touchlab.kermit.Logger
+import com.nuvio.app.features.playback.animejanai.AnimeJaNaiBudgets
 import com.nuvio.app.features.playback.animejanai.EnhancementStatus
 import com.nuvio.app.features.playback.animejanai.LiveBudgetMonitor
 import com.nuvio.app.features.playback.classification.AnimationToggleState
 import com.nuvio.app.features.playback.classification.playbackToggleState
 import com.nuvio.app.features.player.ActivePlaybackTitle
 import com.nuvio.app.features.player.InterpolationBackend
+import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.features.player.PlayerSettingsUiState
 import com.nuvio.app.features.player.SvpMode
 import com.nuvio.app.features.player.desktop.NativePlayerBridge
@@ -28,6 +30,8 @@ internal data class SvpStartPlan(
     val startOptions: List<String>,
     val toggleState: StateFlow<AnimationToggleState>,
     val backend: InterpolationBackend = InterpolationBackend.Svp,
+    /** Keep a metrics record for this stream (Settings > Playback > Interpolation metrics, #15). */
+    val collectMetrics: Boolean = false,
 )
 
 /**
@@ -42,6 +46,7 @@ internal class SvpSession(
     private val capability: SvpCapability = sharedCapability,
     private val scriptDir: Path = defaultScriptDir(),
     private val manager: SvpManagerLifecycle = SvpManagerLifecycle.shared,
+    private val metricsLog: InterpolationMetricsLog = InterpolationMetricsLog.shared,
 ) {
     private val log = Logger.withTag("SVP")
     private val worker = ThreadPoolExecutor(0, 1, 30L, TimeUnit.SECONDS, LinkedBlockingQueue()) { runnable ->
@@ -75,6 +80,8 @@ internal class SvpSession(
     /** This player has a stream with SVP planned and counts as a user of SVP Manager (worker thread only). */
     private var holdsManager = false
     private var managerCheckTicks = 0
+    /** The current stream's metrics record, when collection is on (worker thread only). */
+    private var metrics: InterpolationStreamMetrics? = null
 
     /** Toggle state of a stream that started without SVP only because of its classification. */
     @Volatile var deferredToggleState: StateFlow<AnimationToggleState>? = null
@@ -116,16 +123,21 @@ internal class SvpSession(
             return skip(ineligibleReason(state))
         }
         svpEligible = true
+        val collectMetrics = settings.interpolationMetricsEnabled
         if (backend == InterpolationBackend.FrucVulkan) {
-            return SvpStartPlan(SvpRuntime.frucStartOptions(), toggleState, backend)
+            return SvpStartPlan(SvpRuntime.frucStartOptions(), toggleState, backend, collectMetrics)
         }
         // Started before playback so Manager is up by the time the filter is inserted.
         worker.execute { holdManager() }
-        return SvpStartPlan(runtime.playerStartOptions(settings.decoderPriority), toggleState, backend)
+        return SvpStartPlan(runtime.playerStartOptions(settings.decoderPriority), toggleState, backend, collectMetrics)
     }
 
     fun beginStream(startPlan: SvpStartPlan?) {
         worker.execute {
+            finishMetrics()
+            metrics = startPlan?.takeIf { it.collectMetrics }?.let { started ->
+                InterpolationStreamMetrics(started.backend.storageValue, environment = { metricsEnvironment(started.backend) })
+            }
             plan = startPlan
             decidedKey = null
             inserted = null
@@ -151,6 +163,7 @@ internal class SvpSession(
      */
     fun reportStartRefused(reason: String) {
         worker.execute {
+            metrics?.onFallback(reason)
             disabledForStream = true
             _status.value = EnhancementStatus(EnhancementStatus.Kind.Failed, reason)
         }
@@ -176,7 +189,27 @@ internal class SvpSession(
      * the Manager the app started is closed once no player holds it.
      */
     fun endSession() {
-        worker.execute { releaseManager() }
+        worker.execute {
+            finishMetrics()
+            releaseManager()
+        }
+    }
+
+    /** Writes the current stream's metrics record, if one is kept (worker thread). */
+    private fun finishMetrics() {
+        val current = metrics ?: return
+        metrics = null
+        val settings = PlayerSettingsRepository.uiState.value
+        metricsLog.append(current.finish(settings.interpolationBackend.storageValue, settings.svpMode == SvpMode.Automatic))
+    }
+
+    private fun metricsEnvironment(backend: InterpolationBackend): Triple<String, String, String?> {
+        val components = if (backend == InterpolationBackend.Svp) {
+            runCatching { runtime.componentVersions().toSortedMap().entries.joinToString(";") { "${it.key}=${it.value}" } }.getOrNull()
+        } else {
+            null
+        }
+        return Triple(AnimeJaNaiBudgets.gpuIdentity, NativePlayerBridge.libmpvIdentity(), components)
     }
 
     /** Waits until the work queued so far has run (tests). */
@@ -234,6 +267,7 @@ internal class SvpSession(
                 return@execute
             }
             svpEligible = eligible
+            metrics?.onAnimationToggle()
             if (!eligible) {
                 removeFilter()
                 _status.value = _status.value.copy(kind = EnhancementStatus.Kind.Skipped, reason = "Animation is On", outputFps = null)
@@ -285,11 +319,12 @@ internal class SvpSession(
             bufferedFrames = increased
         }
 
-        val decision = SvpPlanner.plan(
-            SvpInput(sourceFps, displayFps, width, height, gamma, capability.breachedTargetMilli(capabilityClass), backend),
-        )
+        val learnedLimit = capability.breachedTargetMilli(capabilityClass)
+        val decision = SvpPlanner.plan(SvpInput(sourceFps, displayFps, width, height, gamma, learnedLimit, backend))
+        metrics?.let { recordSource(it, width, height, sourceFps, gamma) }
         val current = inserted
         if (decision is SvpDecision.Skip) {
+            metrics?.onSkip(decision.reason, displayFps)
             removeFilter()
             _status.value = EnhancementStatus(
                 EnhancementStatus.Kind.Skipped, decision.reason,
@@ -298,21 +333,35 @@ internal class SvpSession(
             return
         }
         decision as SvpDecision.Interpolate
+        metrics?.let { record ->
+            val unlimited = if (learnedLimit == null) decision else SvpPlanner.plan(SvpInput(sourceFps, displayFps, width, height, gamma, null, backend))
+            val limited = unlimited is SvpDecision.Interpolate && unlimited.targetMilli > decision.targetMilli
+            record.onPlan(displayFps, decision.targetFps, decision.targetMilli, decision.capabilityClass, limited)
+        }
         if (current == decision && insertedBufferedFrames == bufferedFrames && filterPresent()) return
         removeFilter()
         val filter = when (backend) {
             InterpolationBackend.Svp -> {
                 val script = runCatching { writeScript(decision) }.getOrElse { error ->
                     disabledForStream = true
+                    metrics?.onFailure("Script write failed: ${error.message}")
                     _status.value = EnhancementStatus(EnhancementStatus.Kind.Failed, "Script write failed: ${error.message}")
                     return
                 }
+                metrics?.onBackendSettings(
+                    "super={pel:2,gpu:1} block=${decision.blockWidth} algo=13 buffered-frames=$bufferedFrames " +
+                        "concurrent-frames=${SvpPlanner.concurrentFrames()}",
+                )
                 SvpPlanner.filter(script, bufferedFrames, SvpPlanner.concurrentFrames())
             }
-            InterpolationBackend.FrucVulkan -> SvpPlanner.frucFilter(decision)
+            InterpolationBackend.FrucVulkan -> {
+                metrics?.onBackendSettings(SvpPlanner.FRUC_OPTIONS)
+                SvpPlanner.frucFilter(decision)
+            }
         }
         val result = command("vf", "add", filter)
         if (result < 0) {
+            metrics?.onFailure("Filter insertion failed ($result)")
             disabledForStream = true
             _status.value = EnhancementStatus(
                 EnhancementStatus.Kind.Failed, "Filter insertion failed ($result)",
@@ -322,6 +371,7 @@ internal class SvpSession(
         }
         inserted = decision
         insertedBufferedFrames = bufferedFrames
+        metrics?.onInserted()
         if (restoreVideoSync == null) {
             restoreVideoSync = stringProperty("video-sync").trim().ifEmpty { "audio" }
             val result = command("set", "video-sync", SvpPlanner.VIDEO_SYNC)
@@ -343,6 +393,10 @@ internal class SvpSession(
         val active = inserted ?: return
         if (bufferIncreaseRequested) return // the next evaluation re-inserts with more buffering
         if (!steady()) {
+            metrics?.let { record ->
+                if (stringProperty("seeking").trim() == "yes") record.onSeeking()
+                record.onUnsteadyTick()
+            }
             // Pause, seek and buffering are not judged.
             lowFpsTicks = 0
             liveMonitor.reset()
@@ -355,6 +409,7 @@ internal class SvpSession(
         val status = _status.value
         if (status.kind != EnhancementStatus.Kind.Active) {
             if (reached) {
+                metrics?.onActive()
                 _status.value = status.copy(kind = EnhancementStatus.Kind.Active, reason = "Interpolating with ${backendName()}")
             } else if (lowFpsTicks >= ACTIVATION_TICKS) {
                 // The filter failed (mpv bypasses a failed filter) or never produced frames.
@@ -379,7 +434,19 @@ internal class SvpSession(
             " mistimed=${stringProperty("mistimed-frame-count").trim()}" +
             " sync=${stringProperty("video-sync").trim()} display-fps=${stringProperty("display-fps").trim()}" +
             " vf-fps=${vfFps?.let { "%.2f".format(it) }}"
+        metrics?.onSteadyTick(
+            active = true,
+            reached = reached,
+            outputFps = vfFps,
+            counters = longArrayOf(
+                voDrops.toLong(),
+                decoderDrops.toLong(),
+                stringProperty("vo-delayed-frame-count").trim().toLongOrNull() ?: -1,
+                stringProperty("mistimed-frame-count").trim().toLongOrNull() ?: -1,
+            ),
+        )
         val breach = liveMonitor.sample(outputFrame, (voDrops + decoderDrops).toLong(), steady = true) ?: return
+        metrics?.onBreach()
         log.w { "budget breach class=${active.capabilityClass} target=${active.targetMilli}: $breach ($lastTiming)" }
         capability.recordBreach(active.capabilityClass, active.targetMilli)
         // The next evaluation sees the recorded breach and picks a lower divisor, or skips.
@@ -396,9 +463,33 @@ internal class SvpSession(
     }
 
     private fun failForStream(reason: String) {
+        metrics?.onFailure(reason)
         removeFilter()
         disabledForStream = true
         _status.value = _status.value.copy(kind = EnhancementStatus.Kind.Failed, reason = reason, outputFps = null)
+    }
+
+    /** Source facts for the metrics record; read only on a new decision, and only while collecting. */
+    private fun recordSource(record: InterpolationStreamMetrics, width: Int, height: Int, fps: Double?, gamma: String) {
+        val dvProfile = stringProperty("current-tracks/video/dolby-vision-profile").trim().toIntOrNull()
+        record.onSource(
+            InterpolationStreamRecord.Source(
+                width = width,
+                height = height,
+                fps = fps,
+                pixelFormat = stringProperty("video-dec-params/hw-pixelformat").trim().ifEmpty { null }
+                    ?: stringProperty("video-dec-params/pixelformat").trim().ifEmpty { null },
+                transfer = when (val transfer = gamma.trim()) {
+                    "" -> null
+                    "pq" -> if (dvProfile != null) "dolby-vision" else "hdr10"
+                    "hlg" -> "hlg"
+                    else -> "sdr:$transfer"
+                },
+                dolbyVisionProfile = dvProfile,
+                codec = stringProperty("current-tracks/video/codec").trim().ifEmpty { null },
+                decoder = stringProperty("hwdec-current").trim().ifEmpty { null },
+            ),
+        )
     }
 
     private fun steady(): Boolean =

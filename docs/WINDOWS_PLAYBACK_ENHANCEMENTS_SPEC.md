@@ -891,6 +891,33 @@ is not started again for a minute. App exit sends the close request too.
     activation check then reports Failed with that reason and playback goes on.
   - Not verified yet: anything in the app itself, picture quality at `grid=4` on
     film content, 24 fps sources, real 4K/HDR10/HLG files, seeking and long playback.
+  - Since 0.1.44-nuviodv.37 a native start refused with the Vulkan options, or a video
+    output that fails to start (mpv -15), starts the same stream once more without
+    interpolation, with the reason in the status (#20). Without the Vulkan loader
+    fruc_vulkan is skipped with a reason.
+- Interpolation metrics (issue #15). Settings -> Playback -> Motion interpolation ->
+  Interpolation metrics, machine-local (`interpolation_metrics_enabled`, not synced), on
+  by default. Each stream on which a backend was planned gets one JSON line in
+  `%APPDATA%/NuvioDV/interpolation-metrics/streams.jsonl`, written on the SVP session
+  worker when the stream ends (next stream or leaving the video). Past 4 MiB the file
+  moves to `streams.1.jsonl` (replacing the older one). No titles, URLs or addon data.
+  - Fields: backend and its settings (fruc options, or SVP block size, algo, buffered and
+    concurrent frames), GPU and driver, libmpv identity, SVP component versions; source
+    size, frame rate, pixel format, transfer (sdr/hdr10/hlg/dolby-vision), Dolby Vision
+    profile, codec, decoder; plan (display rate, target, class, whether a learned limit
+    lowered it, skip reason); outcome (seconds interpolating, mean output rate,
+    presentation and decoder drops, delayed and mistimed frames, budget breaches, target
+    changes, failures, fallback to plain playback); cost (time to the first interpolated
+    frame, seek recoveries mean/max, process CPU mean/peak and committed memory peak,
+    sampled every 5 s while interpolating; GPU load is not sampled); user (Animation
+    toggle changes, backend and interpolation switch at the end).
+  - Readings come from the existing 250 ms tick and are kept instead of discarded; the
+    extra reads are source facts on a new decision and two counters per steady tick,
+    only while collecting.
+  - Report: `python scripts/interpolation_metrics_report.py [files]` groups streams by
+    size, frame rate and dynamic range, per backend: streams, minutes interpolating,
+    output rate and share of target, drops per minute, breaches per hour, failures,
+    fallbacks, start and seek cost, CPU. Picture quality is the owner's judgement.
 - Eligibility comes from P1/P2. AnimeJaNai and SVP are mutually exclusive. Unknown
   titles and trailers get neither.
   - An explicit Animation On removes SVP while the episode is playing; Off allows
