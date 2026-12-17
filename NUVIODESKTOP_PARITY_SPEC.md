@@ -1,6 +1,15 @@
 # NuvioDesktop Personal Fork Parity Specification
 
 
+## 2026-12-17 SVP Manager kept running while SVP plays -> 0.1.44-nuviodv.34
+- Owner report: a thin red border around the video while SVP ran. SVP's developer states (SVP forum topic 5344) that SVPflow draws it deliberately when SVP Manager is not running; the app loads SVP's plugins itself and never started Manager. Owner asked that the app launch what is needed when needed and close it after leaving the video.
+- 4b1f3337f adds the Manager lifecycle; 162af83bd (Fixes #16, #17, #18) holds Manager per planned stream across native re-creations (retry, User-Agent retry, play without audio), ends the hold on a stream without SVP, a source change or leaving (with or without a native player), closes 5 s after the last release with a normal close request repeated every 2 s until the process exits (Windows refuses it in Manager's first seconds), never closes a Manager the user started, backs off a minute after a start that exits at once; lifecycle behind a host interface with unit tests. 799dce93e (Fixes #19) repeats the close at app exit for up to 6 s until Manager has exited.
+- Not verified in-app: no border over a full film, cold start with Manager closed, next-episode switch, retry. Auditor nit: a Manager younger than about 5 s when the app quits can outlive it (logged). If a border shows at episode starts, lengthen the 5 s close delay.
+- Audited by fable at 892740fb9: AUTHORIZE (6 findings fixed, 1 declined: B2 nit, taskkill inside the lifecycle lock).
+- Tests: gated desktopTest svp.* + RtxHdrEnhancementTest + NativePlayerControllerTeardownTest 46/0 at 162af83bd; svp.* 22/0 at 799dce93e. TMDB key count 0 in the staged diffs.
+- Bump 892740fb9 (0.1.44-nuviodv.34, VERSION_CODE 83). Publish run 49970683567 (Windows only) success; normal release targeting 892740fb9; MSI sha256 4e2eaec97ec19c655e5e08fc0580d78dfe0e1a7e4bff396af709c189afc6c65c matches the asset digest and SHA256SUMS. Packaged AppVersionConfig 0.1.44-nuviodv.34; Supabase, MDBList, SIMKL, TMDB and Trakt configs populated (values not printed); updater targets Darkaxt/NuvioDesktopDV.
+- Not installed locally.
+
 ## 2026-12-17 SVP on HDR10 and Dolby Vision -> 0.1.44-nuviodv.33
 - Owner report: SVP showed "Skipped: HDR/Dolby Vision is not verified for SVP" and HDR had been excluded without a choice. The skip was an untested precaution.
 - Check: mpv vf_vapoursynth with the app's SVP script on Chromium's DV Profile 5, Profile 8.1 and HDR10 (P8.1 with format=dolbyvision=no) fixtures. Colour matrix, transfer, primaries and peak survive the filter; screenshots match playback without SVP. The auditor repeated it on the pinned nuviodv-windows-ajn.3 runtime with the app's filter options.
