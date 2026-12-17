@@ -9,6 +9,9 @@ import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.player_unable_to_play_stream
 import org.jetbrains.compose.resources.getString
 
+/** mpv's MPV_ERROR_VO_INIT_FAILED. */
+internal const val MPV_ERROR_VO_INIT_FAILED = -15
+
 internal fun mpvErrorText(code: Int): String = when (code) {
     -13 -> "loading failed"
     -14 -> "audio output initialization failed"

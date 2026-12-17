@@ -171,6 +171,9 @@ internal class NativePlayerController(
                 }
                 SwingUtilities.invokeLater {
                     if (errorMessage != null) {
+                        if (value.toInt() == MPV_ERROR_VO_INIT_FAILED &&
+                            restartWithoutFruc(source, "video output ${mpvErrorText(MPV_ERROR_VO_INIT_FAILED)}")
+                        ) return@invokeLater
                         if (!releaseRequested && pendingSource === source &&
                             !retryWithOtherUserAgent(source, mpvHttpStatusCode(logLine))
                         ) {
@@ -236,6 +239,21 @@ internal class NativePlayerController(
                 svpPlan = svpPlan.takeIf { animeJaNaiPlan == null },
             )
         )
+    }
+
+    /**
+     * fruc_vulkan's Vulkan options must never cost a stream its playback. When the player refuses them
+     * (native create fails, or the video output fails to start), the same stream starts once more
+     * without interpolation and the reason shows in its status. False when [source] is not the current
+     * fruc_vulkan stream, so other failures keep their usual handling. On the EDT.
+     */
+    private fun restartWithoutFruc(source: PendingSource, detail: String): Boolean {
+        if (releaseRequested || pendingSource !== source) return false
+        if (source.svpPlan?.backend != InterpolationBackend.FrucVulkan) return false
+        log.w { "fruc_vulkan refused ($detail); starting source=${source.sourceUrl.toPlaybackLogKey()} without it" }
+        attachSource(source.copy(svpPlan = null))
+        svp.reportStartRefused("fruc_vulkan could not start the Vulkan player ($detail); playing without interpolation")
+        return true
     }
 
     private fun retryWithOtherUserAgent(source: PendingSource, httpStatus: Int?): Boolean {
@@ -521,16 +539,7 @@ internal class NativePlayerController(
                     log.w(error) { "attach failed source=${pending.sourceUrl.toPlaybackLogKey()}" }
                     SwingUtilities.invokeLater {
                         if (releaseRequested || pendingSource !== pending) return@invokeLater
-                        if (pending.svpPlan?.backend == InterpolationBackend.FrucVulkan) {
-                            // fruc_vulkan's Vulkan options must not cost the stream its playback: play it as usual.
-                            log.w { "fruc_vulkan start refused; starting the stream without it" }
-                            attachSource(pending.copy(svpPlan = null))
-                            svp.reportStartRefused(
-                                "fruc_vulkan could not start the Vulkan player (${error.message ?: "unknown error"}); playing without interpolation",
-                            )
-                        } else {
-                            pending.onError(error.message)
-                        }
+                        if (!restartWithoutFruc(pending, error.message ?: "unknown error")) pending.onError(error.message)
                     }
                 }
             } finally {

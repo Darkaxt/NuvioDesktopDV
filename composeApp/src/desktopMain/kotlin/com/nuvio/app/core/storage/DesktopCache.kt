@@ -50,6 +50,7 @@ internal object DesktopCache {
         val cacheDir = DesktopStorage.cacheDir
         val root = cacheDir.resolve(namespace).normalize()
         if (!root.startsWith(cacheDir) || keep.parent != root) return
+        if (!isPlainDirectoryChain(cacheDir, root)) return
         pruneVersionDirectories(root, keep)
     }
 
@@ -130,7 +131,7 @@ private val versionDirectoryName = Regex("[0-9a-f]{24}")
  * not entered, so nothing outside the namespace can be deleted.
  */
 internal fun pruneVersionDirectories(root: Path, keep: Path) {
-    if (!Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS)) return
+    if (!isPlainDirectory(root)) return
     if (keep.parent != root) return
     val keepName = keep.fileName?.toString() ?: return
     runCatching {
@@ -146,6 +147,23 @@ internal fun pruneVersionDirectories(root: Path, keep: Path) {
             }
         }
     }
+}
+
+/** A real directory: not a link, junction or other reparse point (a junction reads as directory and other). */
+private fun isPlainDirectory(path: Path): Boolean = runCatching {
+    val attributes = Files.readAttributes(path, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+    attributes.isDirectory && !attributes.isSymbolicLink && !attributes.isOther
+}.getOrDefault(false)
+
+/** Every component below [base] down to [path] is a plain directory, so pruning cannot be redirected. */
+internal fun isPlainDirectoryChain(base: Path, path: Path): Boolean {
+    if (!path.startsWith(base)) return false
+    var current = base
+    for (part in base.relativize(path)) {
+        current = current.resolve(part)
+        if (!isPlainDirectory(current)) return false
+    }
+    return true
 }
 
 private fun deleteTreeWithoutFollowingLinks(directory: Path) {

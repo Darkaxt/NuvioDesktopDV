@@ -20,6 +20,20 @@ class DesktopCachePruneTest {
     }
 
     @Test
+    fun neverPrunesThroughANamespaceThatIsAJunction() = withTempRoot { root ->
+        val outside = Files.createDirectories(root.resolve("outside"))
+        val foreign = Files.createDirectories(outside.resolve(PREVIOUS))
+        val cache = Files.createDirectories(root.resolve("cache"))
+        val namespace = cache.resolve("namespace")
+        if (!link(namespace, outside)) return@withTempRoot
+
+        pruneVersionDirectories(namespace, namespace.resolve(CURRENT))
+
+        assertTrue(Files.isDirectory(foreign))
+        assertFalse(isPlainDirectoryChain(cache, namespace))
+    }
+
+    @Test
     fun leavesDirectoriesThisCacheDidNotNameAlone() = withTempRoot { root ->
         val current = Files.createDirectories(root.resolve(CURRENT))
         val other = Files.createDirectories(root.resolve("payload"))
@@ -36,12 +50,7 @@ class DesktopCachePruneTest {
         val previous = Files.createDirectories(namespace.resolve(PREVIOUS))
         val outside = Files.createDirectories(root.resolve("outside"))
         val kept = Files.writeString(outside.resolve("keep.txt"), "keep")
-        val linked = runCatching { Files.createSymbolicLink(previous.resolve("link"), outside) }.isSuccess ||
-            runCatching {
-                ProcessBuilder("cmd", "/c", "mklink", "/J", previous.resolve("link").toString(), outside.toString())
-                    .redirectErrorStream(true).start().waitFor() == 0
-            }.getOrDefault(false)
-        if (!linked) return@withTempRoot
+        if (!link(previous.resolve("link"), outside)) return@withTempRoot
 
         pruneVersionDirectories(namespace, current)
 
@@ -84,6 +93,13 @@ class DesktopCachePruneTest {
         const val CURRENT = "0123456789abcdef01234567"
         const val PREVIOUS = "fedcba9876543210fedcba98"
     }
+
+    /** A junction on Windows (no privilege needed), a symbolic link elsewhere. */
+    private fun link(link: Path, target: Path): Boolean =
+        runCatching {
+            ProcessBuilder("cmd", "/c", "mklink", "/J", link.toString(), target.toString())
+                .redirectErrorStream(true).start().waitFor() == 0
+        }.getOrDefault(false) || runCatching { Files.createSymbolicLink(link, target) }.isSuccess
 
     private fun withTempRoot(block: (Path) -> Unit) {
         val root = Files.createTempDirectory("nuvio-cache-prune-test")
