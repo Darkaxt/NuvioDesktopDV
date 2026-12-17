@@ -93,6 +93,8 @@ internal class SvpSession(
     private var managerCheckTicks = 0
     /** The current stream's metrics record, when collection is on (worker thread only). */
     private var metrics: InterpolationStreamMetrics? = null
+    /** [PlayerSettingsRepository.interpolationMetricsOptOuts] when the current record started. */
+    private var metricsOptOuts = 0
 
     /** Toggle state of a stream that started without SVP only because of its classification. */
     @Volatile var deferredToggleState: StateFlow<AnimationToggleState>? = null
@@ -146,14 +148,17 @@ internal class SvpSession(
     fun beginStream(startPlan: SvpStartPlan?) {
         worker.execute {
             val sameStream = startPlan != null && startPlan === plan
-            if (sameStream && metrics != null) {
-                // A retry, User-Agent retry or play-without-audio of the same planned stream.
+            if (sameStream) {
+                // A retry, User-Agent retry or play-without-audio of the same planned stream: it keeps its
+                // record, and one discarded by an opt-out stays discarded.
                 metrics?.onNewNativePlayer()
             } else {
                 finishMetrics()
                 metrics = startPlan?.takeIf { it.collectMetrics && metricsWanted() }?.let { started ->
                     warmGpuIdentity()
+                    metricsOptOuts = PlayerSettingsRepository.interpolationMetricsOptOuts
                     InterpolationStreamMetrics(started.backend.storageValue, environment = { metricsEnvironment(started.backend) })
+                        .also(::observeSettings)
                 }
             }
             plan = startPlan
@@ -223,6 +228,10 @@ internal class SvpSession(
 
     private fun metricsWanted(): Boolean = PlayerSettingsRepository.uiState.value.interpolationMetricsEnabled
 
+    /** Still collecting: on now, and not turned off (even briefly) since this playback's record started. */
+    private fun metricsStillWanted(): Boolean =
+        metricsWanted() && PlayerSettingsRepository.interpolationMetricsOptOuts == metricsOptOuts
+
     /**
      * Writes the current stream's metrics record, if one is kept (worker thread). Turning collection off
      * at any point discards the stream's record. Failures here never affect playback.
@@ -230,7 +239,7 @@ internal class SvpSession(
     private fun finishMetrics() {
         val current = metrics ?: return
         metrics = null
-        if (!metricsWanted()) return
+        if (!metricsStillWanted()) return
         runCatching {
             observeSettings(current)
             metricsLog.append(current.finish())
@@ -282,7 +291,7 @@ internal class SvpSession(
                     manager.ensureRunning(runtime.rootDir)
                 }
                 metrics?.let { record ->
-                    if (metricsWanted()) observeSettings(record) else metrics = null
+                    if (metricsStillWanted()) observeSettings(record) else metrics = null
                 }
                 evaluate()
                 monitor()
@@ -438,10 +447,8 @@ internal class SvpSession(
         if (bufferIncreaseRequested) return // the next evaluation re-inserts with more buffering
         val status = _status.value
         if (!steady()) {
-            metrics?.let { record ->
-                if (stringProperty("seeking").trim() == "yes" && status.kind == EnhancementStatus.Kind.Active) record.onSeek()
-                record.onUnsteadyTick()
-            }
+            // Not steady (pause, seek, resync): sampling stops; only a seek request or a frame jump starts a seek wait.
+            metrics?.onUnsteadyTick()
             // Pause, seek and buffering are not judged.
             lowFpsTicks = 0
             liveMonitor.reset()

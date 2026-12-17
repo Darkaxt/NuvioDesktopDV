@@ -1361,9 +1361,14 @@ object PlayerSettingsRepository {
         PlayerSettingsStorage.saveInterpolationBackend(backend.storageValue)
     }
 
+    /** Times interpolation metrics were turned off in this run; a playback that saw one keeps no record. */
+    var interpolationMetricsOptOuts: Int = 0
+        private set
+
     fun setInterpolationMetricsEnabled(enabled: Boolean) {
         ensureLoaded()
         if (interpolationMetricsEnabled == enabled) return
+        if (!enabled) interpolationMetricsOptOuts++
         interpolationMetricsEnabled = enabled
         publish()
         PlayerSettingsStorage.saveInterpolationMetricsEnabled(enabled)

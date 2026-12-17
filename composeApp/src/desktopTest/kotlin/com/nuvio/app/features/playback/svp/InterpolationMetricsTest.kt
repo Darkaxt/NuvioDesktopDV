@@ -1,5 +1,9 @@
 package com.nuvio.app.features.playback.svp
 
+import com.nuvio.app.features.playback.classification.AnimationToggleState
+import com.nuvio.app.features.player.InterpolationBackend
+import com.nuvio.app.features.player.PlayerSettingsRepository
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -64,6 +68,27 @@ class InterpolationMetricsTest {
     }
 
     @Test
+    fun aRequestedSeekIsTimedFromTheRequestNotFromTheEarlierTick() {
+        val record = metrics()
+        record.tick(82.0, 82.5, 0) // steady tick at t
+        clock += 200
+        record.onSeek(clock) // request at t + 200
+        clock += 50
+        record.onDiscontinuity() // the jump seen at t + 250 must not move the start back to t
+        record.onActiveTick(reached = true, outputFps = 82.0, targetFps = 82.5, counters = longArrayOf(0, 0, 0, 0))
+        assertEquals(50L, record.finish().cost.meanSeekRecoveryMs)
+    }
+
+    @Test
+    fun aResyncWithoutSeekOrJumpIsNoSeek() {
+        val record = metrics()
+        record.tick(82.0, 82.5, 0)
+        record.onUnsteadyTick() // mpv resync: not steady, no request, no jump
+        record.tick(82.0, 82.5, 0)
+        assertEquals(0, record.finish().cost.seekRecoveries)
+    }
+
+    @Test
     fun retriesOfTheSameStreamStayOneRecordWithFreshCounters() {
         val record = metrics()
         record.tick(82.0, 82.5, 3)
@@ -112,6 +137,33 @@ class InterpolationMetricsTest {
         assertEquals(8, InterpolationStreamMetrics.bitDepth("nv12"))
         assertNull(InterpolationStreamMetrics.bitDepth("d3d11"))
         assertNull(InterpolationStreamMetrics.bitDepth(null))
+    }
+
+    @Test
+    fun anOptOutDuringAPlaybackLeavesNoRecordEvenAfterOnAgainAndARetry() {
+        val directory = Files.createTempDirectory("interpolation-metrics-session")
+        try {
+            val log = InterpolationMetricsLog(directory)
+            val session = SvpSession(runtime = SvpRuntime(directory.resolve("svp")), metricsLog = log)
+            PlayerSettingsRepository.setInterpolationMetricsEnabled(true)
+            val plan = SvpStartPlan(emptyList(), MutableStateFlow(AnimationToggleState()), InterpolationBackend.FrucVulkan, collectMetrics = true)
+            session.beginStream(plan)
+            session.awaitIdle()
+            // Off and on again between ticks, then a retry of the same playback.
+            PlayerSettingsRepository.setInterpolationMetricsEnabled(false)
+            PlayerSettingsRepository.setInterpolationMetricsEnabled(true)
+            session.beginStream(plan)
+            session.endSession()
+            session.awaitIdle()
+            assertFalse(Files.exists(log.file))
+            // A fresh playback is recorded again.
+            session.beginStream(plan.copy())
+            session.endSession()
+            session.awaitIdle()
+            assertEquals(1, Files.readAllLines(log.file).count { it.isNotBlank() })
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
     }
 
     @Test

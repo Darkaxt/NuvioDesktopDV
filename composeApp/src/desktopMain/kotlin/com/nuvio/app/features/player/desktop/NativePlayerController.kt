@@ -893,6 +893,7 @@ internal class NativePlayerController(
     private fun fallbackSeekBy(offsetMs: Long) {
         val current = handle
         if (current != 0L) {
+            svp.onSeekRequested()
             NativePlayerBridge.seekBy(current, offsetMs)
         }
     }

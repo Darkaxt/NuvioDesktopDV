@@ -187,15 +187,17 @@ internal class InterpolationStreamMetrics(
         if (timeToTarget == null) timeToTarget = now() - started
     }
 
-    /** A seek: requested by the player, or seen as a frame jump between ticks ([at] = the earlier tick). */
+    /** A seek the player requested, at [at]; the first request of a burst starts the wait. */
     fun onSeek(at: Long = now()) {
-        val current = seekStartedAt
-        if (current == null || at < current) seekStartedAt = at
+        if (seekStartedAt == null) seekStartedAt = at
     }
 
-    /** The jump seen at this tick happened after the previous steady tick. */
+    /**
+     * A frame jump seen at this tick with no request recorded (a seek the player did not report): it
+     * happened after the previous active tick, which is the best start available.
+     */
     fun onDiscontinuity() {
-        onSeek(lastTickAt ?: now())
+        if (seekStartedAt == null) seekStartedAt = lastTickAt ?: now()
     }
 
     /** The filter is gone or the native player changed: stop counting until it is active again. */
