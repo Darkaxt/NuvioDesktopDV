@@ -198,13 +198,16 @@ test("a source row that grows after a late badge font pushes the rows below it d
   const layout = () => page.$$eval(".source-virtual-row", rows => rows.map(row => ({
     top: new DOMMatrix(getComputedStyle(row).transform).m42, height: row.getBoundingClientRect().height,
   })));
-  await page.evaluate(() => {
-    const grow = document.createElement("div");
-    grow.style.height = "40px";
-    document.querySelector(".source-virtual-row").firstElementChild.appendChild(grow);
+  const [before0, before1] = await layout();
+  // The first row ends up 40 px taller and stays so across re-renders, as a late font leaves it.
+  await page.evaluate(height => {
+    const style = document.createElement("style");
+    style.textContent = `.source-virtual-spacer > .source-virtual-row:first-child > * { min-height: ${height}px; }`;
+    document.head.appendChild(style);
     window.dispatchEvent(new Event("badgetemplateplaced"));
-  });
+  }, before0.height + 40);
   await page.clock.runFor(200);
   const [first, second] = await layout();
-  assert.ok(second.top >= first.top + first.height - 1, JSON.stringify([first, second]));
+  assert.ok(Math.abs(second.top - before1.top - 40) <= 1, JSON.stringify([before0, before1, first, second]));
+  assert.ok(Math.abs((second.top - first.top - first.height) - (before1.top - before0.top - before0.height)) <= 1);
 });
