@@ -102,6 +102,9 @@ internal class SvpSession(
                 if (settings.decoderPriority == SvpRuntime.SOFTWARE_DECODING) {
                     return skip("fruc_vulkan needs hardware decoding; the decoder is set to software")
                 }
+                if (!SvpRuntime.vulkanLoaderPresent()) {
+                    return skip("fruc_vulkan needs Vulkan, which this machine's graphics driver does not provide")
+                }
             }
         }
         val title = ActivePlaybackTitle.current ?: return skip("Title is unknown")
@@ -139,6 +142,17 @@ internal class SvpSession(
             if (startPlan != null) {
                 _status.value = EnhancementStatus(EnhancementStatus.Kind.Pending, "Waiting for video")
             }
+        }
+    }
+
+    /**
+     * The native player could not start with fruc_vulkan's Vulkan options; the controller starts the
+     * stream again without them. Ordered after that stream's [beginStream] on the session worker.
+     */
+    fun reportStartRefused(reason: String) {
+        worker.execute {
+            disabledForStream = true
+            _status.value = EnhancementStatus(EnhancementStatus.Kind.Failed, reason)
         }
     }
 

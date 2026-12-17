@@ -2,8 +2,12 @@ package com.nuvio.app.core.storage
 
 import java.net.JarURLConnection
 import java.net.URL
+import java.nio.file.FileVisitResult
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.Path
+import java.nio.file.SimpleFileVisitor
+import java.nio.file.attribute.BasicFileAttributes
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 
@@ -118,17 +122,53 @@ internal object DesktopCache {
     }
 }
 
+private val versionDirectoryName = Regex("[0-9a-f]{24}")
+
+/**
+ * Removes the other version directories of one namespace. Only names this cache creates (24 hex
+ * digits) qualify, and links or junctions are never followed: a reparse point is removed as a link,
+ * not entered, so nothing outside the namespace can be deleted.
+ */
 internal fun pruneVersionDirectories(root: Path, keep: Path) {
-    if (!Files.isDirectory(root)) return
+    if (!Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS)) return
     if (keep.parent != root) return
     val keepName = keep.fileName?.toString() ?: return
     runCatching {
         Files.newDirectoryStream(root).use { entries ->
             for (entry in entries) {
-                if (entry.fileName.toString() == keepName) continue
-                if (!Files.isDirectory(entry)) continue
-                runCatching { entry.toFile().deleteRecursively() }
+                val name = entry.fileName.toString()
+                if (name == keepName || !versionDirectoryName.matches(name)) continue
+                val attributes = runCatching {
+                    Files.readAttributes(entry, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+                }.getOrNull() ?: continue
+                if (!attributes.isDirectory || attributes.isSymbolicLink || attributes.isOther) continue
+                runCatching { deleteTreeWithoutFollowingLinks(entry) }
             }
         }
     }
+}
+
+private fun deleteTreeWithoutFollowingLinks(directory: Path) {
+    Files.walkFileTree(directory, object : SimpleFileVisitor<Path>() {
+        override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
+            // A junction reads as a directory and as "other": remove the link itself, never its target.
+            if (dir != directory && (attrs.isSymbolicLink || attrs.isOther)) {
+                runCatching { Files.delete(dir) }
+                return FileVisitResult.SKIP_SUBTREE
+            }
+            return FileVisitResult.CONTINUE
+        }
+
+        override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+            runCatching { Files.delete(file) }
+            return FileVisitResult.CONTINUE
+        }
+
+        override fun visitFileFailed(file: Path, exc: java.io.IOException): FileVisitResult = FileVisitResult.CONTINUE
+
+        override fun postVisitDirectory(dir: Path, exc: java.io.IOException?): FileVisitResult {
+            runCatching { Files.delete(dir) }
+            return FileVisitResult.CONTINUE
+        }
+    })
 }

@@ -68,6 +68,12 @@ internal class SvpRuntime(val rootDir: Path = defaultRootDir()) {
          */
         fun frucStartOptions(): List<String> = listOf("gpu-api=vulkan", "hwdec=vulkan")
 
+        /** The Vulkan loader every Vulkan driver installs; without it a Vulkan player cannot start. */
+        fun vulkanLoaderPresent(): Boolean {
+            val systemRoot = System.getenv("SystemRoot")?.takeIf { it.isNotBlank() } ?: "C:\\Windows"
+            return java.io.File(systemRoot, "System32\\vulkan-1.dll").isFile
+        }
+
         const val FILTER_LABEL = "nuviosvp"
         const val SOFTWARE_DECODING = 2
 

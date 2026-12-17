@@ -85,17 +85,26 @@ private val playerVideoSlots = listOf(
 private val playerAudioSlots = listOf(StreamBadgeSlot.AUDIO, StreamBadgeSlot.CHANNELS, StreamBadgeSlot.LANG)
 
 /** "video" or "audio" for a badge the player shows, null for one it leaves out. */
-internal fun playerBadgeSection(badge: StreamBadge): String? = when (slotOf(badge.group)) {
+internal fun playerBadgeSection(badge: StreamBadge): String? = when (playerSlotOf(badge.group)) {
     in playerVideoSlots -> "video"
     in playerAudioSlots -> "audio"
     else -> null
+}
+
+/**
+ * The card slot, except that a codec group naming audio ("Audio codec") is the audio slot: the cards
+ * match codec before audio, which would put an audio codec among the video facts here.
+ */
+private fun playerSlotOf(group: String): StreamBadgeSlot {
+    val slot = slotOf(group)
+    return if (slot == StreamBadgeSlot.CODEC && "audio" in group.lowercase()) StreamBadgeSlot.AUDIO else slot
 }
 
 /** Keeps the media badges, video facts first, then audio, each in slot order (stable within a slot). */
 internal fun orderPlayerBadges(badges: List<StreamBadge>): List<StreamBadge> {
     val order = playerVideoSlots + playerAudioSlots
     return badges
-        .map { it to order.indexOf(slotOf(it.group)) }
+        .map { it to order.indexOf(playerSlotOf(it.group)) }
         .filter { (_, index) -> index >= 0 }
         .sortedBy { (_, index) -> index }
         .map { (badge, _) -> badge }

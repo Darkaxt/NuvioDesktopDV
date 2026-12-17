@@ -5,6 +5,7 @@ import co.touchlab.kermit.Logger
 import com.nuvio.app.features.playback.animejanai.AnimeJaNaiSession
 import com.nuvio.app.features.playback.animejanai.AnimeJaNaiStartPlan
 import com.nuvio.app.features.playback.svp.SvpSession
+import com.nuvio.app.features.player.InterpolationBackend
 import com.nuvio.app.features.playback.svp.SvpStartPlan
 import com.nuvio.app.features.playback.animejanai.PreparationSource
 import com.nuvio.app.features.player.PlayerControlAddonSubtitleItem
@@ -519,7 +520,17 @@ internal class NativePlayerController(
                 }.onFailure { error ->
                     log.w(error) { "attach failed source=${pending.sourceUrl.toPlaybackLogKey()}" }
                     SwingUtilities.invokeLater {
-                        if (!releaseRequested && pendingSource === pending) pending.onError(error.message)
+                        if (releaseRequested || pendingSource !== pending) return@invokeLater
+                        if (pending.svpPlan?.backend == InterpolationBackend.FrucVulkan) {
+                            // fruc_vulkan's Vulkan options must not cost the stream its playback: play it as usual.
+                            log.w { "fruc_vulkan start refused; starting the stream without it" }
+                            attachSource(pending.copy(svpPlan = null))
+                            svp.reportStartRefused(
+                                "fruc_vulkan could not start the Vulkan player (${error.message ?: "unknown error"}); playing without interpolation",
+                            )
+                        } else {
+                            pending.onError(error.message)
+                        }
                     }
                 }
             } finally {

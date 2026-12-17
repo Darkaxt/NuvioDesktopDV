@@ -30,4 +30,17 @@ class PlayerBadgeOrderTest {
             shown.map { playerBadgeSection(it) },
         )
     }
+
+    @Test
+    fun audioCodecGroupIsAudioNotVideo() {
+        val shown = orderPlayerBadges(
+            listOf(
+                badge("AAC", "Audio codec 1"),
+                badge("IMAX", "edition 2"),
+                badge("HEVC", "Video codec 3"),
+            ),
+        )
+        assertEquals(listOf("HEVC", "IMAX", "AAC"), shown.map { it.name })
+        assertEquals(listOf("video", "video", "audio"), shown.map { playerBadgeSection(it) })
+    }
 }
