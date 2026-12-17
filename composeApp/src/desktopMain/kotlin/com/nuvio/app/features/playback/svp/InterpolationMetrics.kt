@@ -14,11 +14,12 @@ import java.time.Instant
 /**
  * One record per stream on which an interpolation backend was planned (issue #15): what ran, on what
  * source, how it went and what it cost, so SVP and fruc_vulkan can be compared on real playback.
- * Machine-local, never synced or uploaded; no titles, URLs or addon data.
+ * A stream is one planned playback, across native player retries. Machine-local, never synced or
+ * uploaded; no titles, URLs or addon data.
  */
 @Serializable
 internal data class InterpolationStreamRecord(
-    val schema: Int = 1,
+    val schema: Int = 2,
     val startedAt: String,
     val endedAt: String,
     val backend: String,
@@ -28,6 +29,8 @@ internal data class InterpolationStreamRecord(
     val libmpv: String,
     /** SVP component versions (SVP only). */
     val svpComponents: String? = null,
+    /** Native players the stream used (1 plus retries). */
+    val nativePlayers: Int = 1,
     val source: Source? = null,
     val plan: Plan? = null,
     val outcome: Outcome,
@@ -40,7 +43,9 @@ internal data class InterpolationStreamRecord(
         val height: Int,
         val fps: Double? = null,
         val pixelFormat: String? = null,
-        /** SDR, HDR10 (pq), HLG or the transfer name mpv reports. */
+        /** Decoded bit depth from the pixel format; null when the format does not say. */
+        val bitDepth: Int? = null,
+        /** sdr:<transfer>, hdr10, hlg or dolby-vision. */
         val transfer: String? = null,
         val dolbyVisionProfile: Int? = null,
         val codec: String? = null,
@@ -50,6 +55,7 @@ internal data class InterpolationStreamRecord(
     @Serializable
     data class Plan(
         val displayFps: Double? = null,
+        /** The last planned target; [Outcome.meanTargetFps] weights every target by time. */
         val targetFps: Double? = null,
         val capabilityClass: String? = null,
         /** A learned frame-budget limit lowered the target. */
@@ -60,8 +66,12 @@ internal data class InterpolationStreamRecord(
 
     @Serializable
     data class Outcome(
+        /** Steady playback time with the filter active at its target. */
         val interpolatingSeconds: Double,
+        /** Mean output and planned target over the same active samples, so their ratio is meaningful. */
         val meanOutputFps: Double? = null,
+        val meanTargetFps: Double? = null,
+        /** Counted only while interpolating; plain playback before, between and after is excluded. */
         val presentationDrops: Long,
         val decoderDrops: Long,
         val delayedFrames: Long,
@@ -69,13 +79,15 @@ internal data class InterpolationStreamRecord(
         val budgetBreaches: Int,
         val targetChanges: Int,
         val failures: List<String>,
-        /** The stream started again without interpolation (fruc_vulkan refused by the player). */
+        /** The stream went on without interpolation because the backend failed (any failure, either backend). */
         val fallbackToPlain: String? = null,
     )
 
     @Serializable
     data class Cost(
-        val timeToFirstInterpolatedMs: Long? = null,
+        /** From the filter setup (script write or filter add) until the output first reached 90% of the target. */
+        val timeToTargetRateMs: Long? = null,
+        /** Seeks while interpolating, from the request (or the first tick that saw the jump) to the target rate again. */
         val seekRecoveries: Int,
         val meanSeekRecoveryMs: Long? = null,
         val maxSeekRecoveryMs: Long? = null,
@@ -89,6 +101,10 @@ internal data class InterpolationStreamRecord(
     @Serializable
     data class UserActions(
         val animationToggleChanges: Int,
+        /** Interpolation backend changes in Settings while the stream played. */
+        val backendChanges: Int = 0,
+        /** Motion interpolation switch changes in Settings while the stream played. */
+        val interpolationSwitchChanges: Int = 0,
         val backendAtEnd: String? = null,
         val interpolationOnAtEnd: Boolean? = null,
     )
@@ -105,18 +121,21 @@ internal class InterpolationStreamMetrics(
     private val resources: () -> Pair<Double?, Long?> = ::processResources,
 ) {
     private val startedAt = now()
+    private var nativePlayers = 1
     private var backendSettings: String? = null
     private var source: InterpolationStreamRecord.Source? = null
     private var plan: InterpolationStreamRecord.Plan? = null
     private var lastTargetMilli: Int? = null
     private var targetChanges = 0
-    private var insertedAt: Long? = null
-    private var timeToFirst: Long? = null
+    private var setupStartedAt: Long? = null
+    private var timeToTarget: Long? = null
     private var interpolatingMillis = 0L
     private var outputFpsSum = 0.0
-    private var outputFpsSamples = 0
+    private var targetFpsSum = 0.0
+    private var rateSamples = 0
     private var lastTickAt: Long? = null
     private val drops = LongArray(4)
+    /** Counter values at the last active sample; -1 = no baseline (next active sample only sets it). */
     private val lastCounters = LongArray(4) { -1 }
     private var breaches = 0
     private val failures = mutableListOf<String>()
@@ -129,6 +148,16 @@ internal class InterpolationStreamMetrics(
     private var memoryPeak: Long? = null
     private var ticksSinceResourceSample = 0
     private var toggleChanges = 0
+    private var lastBackendSetting: String? = null
+    private var lastSwitchSetting: Boolean? = null
+    private var backendChanges = 0
+    private var switchChanges = 0
+
+    /** The same stream continues on a new native player (retry); mpv's counters start again. */
+    fun onNewNativePlayer() {
+        nativePlayers++
+        onInactive()
+    }
 
     fun onBackendSettings(settings: String) {
         backendSettings = settings
@@ -148,41 +177,54 @@ internal class InterpolationStreamMetrics(
         plan = (plan ?: InterpolationStreamRecord.Plan(displayFps = displayFps)).copy(skipReason = reason)
     }
 
-    fun onInserted() {
-        if (insertedAt == null) insertedAt = now()
+    /** Filter setup begins (before the script write or the filter add). */
+    fun onSetupStarted() {
+        setupStartedAt = now()
     }
 
     fun onActive() {
-        val inserted = insertedAt ?: return
-        if (timeToFirst == null) timeToFirst = now() - inserted
+        val started = setupStartedAt ?: return
+        if (timeToTarget == null) timeToTarget = now() - started
     }
 
-    fun onSeeking() {
-        if (seekStartedAt == null) seekStartedAt = now()
+    /** A seek: requested by the player, or seen as a frame jump between ticks ([at] = the earlier tick). */
+    fun onSeek(at: Long = now()) {
+        val current = seekStartedAt
+        if (current == null || at < current) seekStartedAt = at
     }
 
-    /** A steady tick with the filter in place. [reached]: the output rate is at the target again. */
-    fun onSteadyTick(active: Boolean, reached: Boolean, outputFps: Double?, counters: LongArray) {
+    /** The jump seen at this tick happened after the previous steady tick. */
+    fun onDiscontinuity() {
+        onSeek(lastTickAt ?: now())
+    }
+
+    /** The filter is gone or the native player changed: stop counting until it is active again. */
+    fun onInactive() {
+        lastTickAt = null
+        lastCounters.fill(-1)
+        seekStartedAt = null
+    }
+
+    /**
+     * A steady tick with the filter active. [reached]: the output rate is at the target. Time, rate
+     * and counter deltas count from the previous active tick only, so plain playback is never charged.
+     */
+    fun onActiveTick(reached: Boolean, outputFps: Double?, targetFps: Double, counters: LongArray) {
         val time = now()
         val previous = lastTickAt
         lastTickAt = time
         if (reached) seekStartedAt?.let { started -> seekRecoveries += time - started; seekStartedAt = null }
-        if (!active) return
         if (previous != null) interpolatingMillis += (time - previous).coerceAtMost(MAX_TICK_GAP_MILLIS)
         if (outputFps != null) {
             outputFpsSum += outputFps
-            outputFpsSamples++
+            targetFpsSum += targetFps
+            rateSamples++
         }
-        // mpv's counters are cumulative per native player; a new player starts them again at zero.
         for (index in counters.indices) {
             val value = counters[index]
             if (value < 0) continue
             val last = lastCounters[index]
-            drops[index] += when {
-                last < 0 -> value
-                value >= last -> value - last
-                else -> value
-            }
+            if (last >= 0 && value >= last) drops[index] += value - last
             lastCounters[index] = value
         }
         if (++ticksSinceResourceSample >= RESOURCE_SAMPLE_TICKS) {
@@ -197,7 +239,7 @@ internal class InterpolationStreamMetrics(
         }
     }
 
-    /** Not steady (pause, seek, buffering): the next steady tick does not count the gap. */
+    /** Not steady (pause, seek, buffering): the next active tick does not count the gap. */
     fun onUnsteadyTick() {
         lastTickAt = null
     }
@@ -206,20 +248,28 @@ internal class InterpolationStreamMetrics(
         breaches++
     }
 
+    /** A backend failure; playback goes on without interpolation. */
     fun onFailure(reason: String) {
         failures += reason
+        if (fallback == null) fallback = reason
+        onInactive()
     }
 
-    fun onFallback(reason: String) {
-        fallback = reason
-        failures += reason
-    }
+    fun onFallback(reason: String) = onFailure(reason)
 
     fun onAnimationToggle() {
         toggleChanges++
     }
 
-    fun finish(backendAtEnd: String?, interpolationOnAtEnd: Boolean?): InterpolationStreamRecord {
+    /** Settings seen at a tick; changes while the stream plays are counted. */
+    fun onSettings(backendSetting: String, interpolationOn: Boolean) {
+        lastBackendSetting?.let { if (it != backendSetting) backendChanges++ }
+        lastSwitchSetting?.let { if (it != interpolationOn) switchChanges++ }
+        lastBackendSetting = backendSetting
+        lastSwitchSetting = interpolationOn
+    }
+
+    fun finish(): InterpolationStreamRecord {
         val (gpu, libmpv, components) = environment()
         return InterpolationStreamRecord(
             startedAt = Instant.ofEpochMilli(startedAt).toString(),
@@ -229,11 +279,13 @@ internal class InterpolationStreamMetrics(
             gpu = gpu,
             libmpv = libmpv,
             svpComponents = components,
+            nativePlayers = nativePlayers,
             source = source,
             plan = plan,
             outcome = InterpolationStreamRecord.Outcome(
                 interpolatingSeconds = interpolatingMillis / 1000.0,
-                meanOutputFps = if (outputFpsSamples > 0) outputFpsSum / outputFpsSamples else null,
+                meanOutputFps = if (rateSamples > 0) outputFpsSum / rateSamples else null,
+                meanTargetFps = if (rateSamples > 0) targetFpsSum / rateSamples else null,
                 presentationDrops = drops[0],
                 decoderDrops = drops[1],
                 delayedFrames = drops[2],
@@ -244,7 +296,7 @@ internal class InterpolationStreamMetrics(
                 fallbackToPlain = fallback,
             ),
             cost = InterpolationStreamRecord.Cost(
-                timeToFirstInterpolatedMs = timeToFirst,
+                timeToTargetRateMs = timeToTarget,
                 seekRecoveries = seekRecoveries.size,
                 meanSeekRecoveryMs = seekRecoveries.takeIf { it.isNotEmpty() }?.average()?.toLong(),
                 maxSeekRecoveryMs = seekRecoveries.maxOrNull(),
@@ -252,7 +304,13 @@ internal class InterpolationStreamMetrics(
                 peakProcessCpu = cpuPeak,
                 peakCommittedMemoryMib = memoryPeak,
             ),
-            user = InterpolationStreamRecord.UserActions(toggleChanges, backendAtEnd, interpolationOnAtEnd),
+            user = InterpolationStreamRecord.UserActions(
+                animationToggleChanges = toggleChanges,
+                backendChanges = backendChanges,
+                interpolationSwitchChanges = switchChanges,
+                backendAtEnd = lastBackendSetting,
+                interpolationOnAtEnd = lastSwitchSetting,
+            ),
         )
     }
 
@@ -261,6 +319,19 @@ internal class InterpolationStreamMetrics(
         const val RESOURCE_SAMPLE_TICKS = 20
         /** A longer gap between steady ticks (a stalled worker) counts as one tick, not as interpolation. */
         const val MAX_TICK_GAP_MILLIS = 1_000L
+
+        /** Bit depth named by an mpv pixel format (p010, yuv420p10, nv12, yuv420p ...); null when it does not say. */
+        fun bitDepth(pixelFormat: String?): Int? {
+            val format = pixelFormat?.lowercase()?.trim().orEmpty()
+            if (format.isEmpty()) return null
+            return when {
+                format == "p010" || format.endsWith("p10") || format.contains("p10le") || format == "y210" -> 10
+                format == "p012" || format.endsWith("p12") || format.contains("p12le") -> 12
+                format == "p016" || format.endsWith("p16") || format.contains("p16le") -> 16
+                format == "nv12" || format == "yuv420p" || format == "yuv422p" || format == "yuv444p" || format == "yuyv422" -> 8
+                else -> null
+            }
+        }
 
         private fun processResources(): Pair<Double?, Long?> = runCatching {
             val bean = ManagementFactory.getOperatingSystemMXBean() as com.sun.management.OperatingSystemMXBean

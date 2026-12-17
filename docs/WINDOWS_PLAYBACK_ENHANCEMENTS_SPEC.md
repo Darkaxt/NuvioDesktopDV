@@ -897,27 +897,35 @@ is not started again for a minute. App exit sends the close request too.
     fruc_vulkan is skipped with a reason.
 - Interpolation metrics (issue #15). Settings -> Playback -> Motion interpolation ->
   Interpolation metrics, machine-local (`interpolation_metrics_enabled`, not synced), on
-  by default. Each stream on which a backend was planned gets one JSON line in
+  by default; turning it off discards the record of the stream playing. Each planned
+  stream (one record across native player retries) gets one JSON line (schema 2) in
   `%APPDATA%/NuvioDV/interpolation-metrics/streams.jsonl`, written on the SVP session
-  worker when the stream ends (next stream or leaving the video). Past 4 MiB the file
-  moves to `streams.1.jsonl` (replacing the older one). No titles, URLs or addon data.
+  worker when the stream ends (next stream, leaving the video, or app exit with a 2 s
+  bound), after SVP Manager is released. Past 4 MiB the file moves to `streams.1.jsonl`
+  (replacing the older one). No titles, URLs or addon data.
   - Fields: backend and its settings (fruc options, or SVP block size, algo, buffered and
-    concurrent frames), GPU and driver, libmpv identity, SVP component versions; source
-    size, frame rate, pixel format, transfer (sdr/hdr10/hlg/dolby-vision), Dolby Vision
-    profile, codec, decoder; plan (display rate, target, class, whether a learned limit
-    lowered it, skip reason); outcome (seconds interpolating, mean output rate,
-    presentation and decoder drops, delayed and mistimed frames, budget breaches, target
-    changes, failures, fallback to plain playback); cost (time to the first interpolated
-    frame, seek recoveries mean/max, process CPU mean/peak and committed memory peak,
-    sampled every 5 s while interpolating; GPU load is not sampled); user (Animation
-    toggle changes, backend and interpolation switch at the end).
+    concurrent frames), GPU and driver (looked up once off the playback path, 2 s bound,
+    else `unknown`), libmpv identity, SVP component versions, native players used; source
+    size, frame rate, pixel format, bit depth (from the format; null when it does not
+    say), transfer (sdr/hdr10/hlg/dolby-vision), Dolby Vision profile, codec, decoder;
+    plan (display rate, last target, class, whether a learned limit lowered it, skip
+    reason); outcome, counted only while the filter is active at its target (seconds,
+    mean output and mean target over the same samples, presentation and decoder drops,
+    delayed and mistimed frames as deltas from the first active sample, budget breaches,
+    target changes, failures; any backend failure is a fallback to plain playback);
+    cost (time from filter setup to 90% of the target rate, seek recoveries from the
+    seek request or the first tick that saw a frame jump to the target again, process
+    CPU mean/peak and committed memory peak sampled every 5 s while interpolating; GPU
+    load is not sampled); user (Animation toggle changes, backend and interpolation
+    switch changes while playing, their values at the end).
   - Readings come from the existing 250 ms tick and are kept instead of discarded; the
-    extra reads are source facts on a new decision and two counters per steady tick,
+    extra reads are source facts on a new decision and two counters per active tick,
     only while collecting.
   - Report: `python scripts/interpolation_metrics_report.py [files]` groups streams by
     size, frame rate and dynamic range, per backend: streams, minutes interpolating,
-    output rate and share of target, drops per minute, breaches per hour, failures,
-    fallbacks, start and seek cost, CPU. Picture quality is the owner's judgement.
+    output rate and its share of the matching target, drops per minute, breaches per
+    hour, failures, fallbacks, time to target, seek recovery, CPU. Picture quality is the
+    owner's judgement.
 - Eligibility comes from P1/P2. AnimeJaNai and SVP are mutually exclusive. Unknown
   titles and trailers get neither.
   - An explicit Animation On removes SVP while the episode is playing; Off allows

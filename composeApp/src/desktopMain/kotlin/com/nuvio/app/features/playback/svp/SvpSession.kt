@@ -23,7 +23,9 @@ import java.security.MessageDigest
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /** Start-time SVP decision; the options make the stream able to host the filter. */
 internal data class SvpStartPlan(
@@ -53,6 +55,15 @@ internal class SvpSession(
         Thread(runnable, "nuvio-svp").apply { isDaemon = true }
     }
     private val evaluating = AtomicBoolean(false)
+
+    init {
+        liveSessions.add(this)
+    }
+
+    /** At app exit: writes the current stream's record, waiting a bounded time (shutdown hook). */
+    private fun finishAtExit() {
+        runCatching { worker.submit { finishMetrics() }.get(EXIT_WAIT_MILLIS, TimeUnit.MILLISECONDS) }
+    }
 
     private val _status = MutableStateFlow(EnhancementStatus.Off)
     val status: StateFlow<EnhancementStatus> = _status.asStateFlow()
@@ -134,9 +145,16 @@ internal class SvpSession(
 
     fun beginStream(startPlan: SvpStartPlan?) {
         worker.execute {
-            finishMetrics()
-            metrics = startPlan?.takeIf { it.collectMetrics }?.let { started ->
-                InterpolationStreamMetrics(started.backend.storageValue, environment = { metricsEnvironment(started.backend) })
+            val sameStream = startPlan != null && startPlan === plan
+            if (sameStream && metrics != null) {
+                // A retry, User-Agent retry or play-without-audio of the same planned stream.
+                metrics?.onNewNativePlayer()
+            } else {
+                finishMetrics()
+                metrics = startPlan?.takeIf { it.collectMetrics && metricsWanted() }?.let { started ->
+                    warmGpuIdentity()
+                    InterpolationStreamMetrics(started.backend.storageValue, environment = { metricsEnvironment(started.backend) })
+                }
             }
             plan = startPlan
             decidedKey = null
@@ -190,17 +208,38 @@ internal class SvpSession(
      */
     fun endSession() {
         worker.execute {
-            finishMetrics()
             releaseManager()
+            finishMetrics()
         }
     }
 
-    /** Writes the current stream's metrics record, if one is kept (worker thread). */
+    /** The player seeks; a seek while interpolating is timed until the target rate is back. */
+    fun onSeekRequested() {
+        val at = System.currentTimeMillis()
+        worker.execute {
+            if (inserted != null && _status.value.kind == EnhancementStatus.Kind.Active) metrics?.onSeek(at)
+        }
+    }
+
+    private fun metricsWanted(): Boolean = PlayerSettingsRepository.uiState.value.interpolationMetricsEnabled
+
+    /**
+     * Writes the current stream's metrics record, if one is kept (worker thread). Turning collection off
+     * at any point discards the stream's record. Failures here never affect playback.
+     */
     private fun finishMetrics() {
         val current = metrics ?: return
         metrics = null
+        if (!metricsWanted()) return
+        runCatching {
+            observeSettings(current)
+            metricsLog.append(current.finish())
+        }.onFailure { error -> log.w(error) { "interpolation metrics not recorded" } }
+    }
+
+    private fun observeSettings(record: InterpolationStreamMetrics) {
         val settings = PlayerSettingsRepository.uiState.value
-        metricsLog.append(current.finish(settings.interpolationBackend.storageValue, settings.svpMode == SvpMode.Automatic))
+        record.onSettings(settings.interpolationBackend.storageValue, settings.svpMode == SvpMode.Automatic)
     }
 
     private fun metricsEnvironment(backend: InterpolationBackend): Triple<String, String, String?> {
@@ -209,7 +248,9 @@ internal class SvpSession(
         } else {
             null
         }
-        return Triple(AnimeJaNaiBudgets.gpuIdentity, NativePlayerBridge.libmpvIdentity(), components)
+        // The GPU lookup runs a child process: wait for it a bounded time, never on the playback path.
+        val gpu = runCatching { warmGpuIdentity().get(GPU_IDENTITY_WAIT_MILLIS, TimeUnit.MILLISECONDS) }.getOrDefault("unknown")
+        return Triple(gpu, NativePlayerBridge.libmpvIdentity(), components)
     }
 
     /** Waits until the work queued so far has run (tests). */
@@ -239,6 +280,9 @@ internal class SvpSession(
                 if (holdsManager && ++managerCheckTicks >= MANAGER_CHECK_TICKS) {
                     managerCheckTicks = 0
                     manager.ensureRunning(runtime.rootDir)
+                }
+                metrics?.let { record ->
+                    if (metricsWanted()) observeSettings(record) else metrics = null
                 }
                 evaluate()
                 monitor()
@@ -340,6 +384,7 @@ internal class SvpSession(
         }
         if (current == decision && insertedBufferedFrames == bufferedFrames && filterPresent()) return
         removeFilter()
+        metrics?.onSetupStarted()
         val filter = when (backend) {
             InterpolationBackend.Svp -> {
                 val script = runCatching { writeScript(decision) }.getOrElse { error ->
@@ -371,7 +416,6 @@ internal class SvpSession(
         }
         inserted = decision
         insertedBufferedFrames = bufferedFrames
-        metrics?.onInserted()
         if (restoreVideoSync == null) {
             restoreVideoSync = stringProperty("video-sync").trim().ifEmpty { "audio" }
             val result = command("set", "video-sync", SvpPlanner.VIDEO_SYNC)
@@ -392,9 +436,10 @@ internal class SvpSession(
     private fun monitor() {
         val active = inserted ?: return
         if (bufferIncreaseRequested) return // the next evaluation re-inserts with more buffering
+        val status = _status.value
         if (!steady()) {
             metrics?.let { record ->
-                if (stringProperty("seeking").trim() == "yes") record.onSeeking()
+                if (stringProperty("seeking").trim() == "yes" && status.kind == EnhancementStatus.Kind.Active) record.onSeek()
                 record.onUnsteadyTick()
             }
             // Pause, seek and buffering are not judged.
@@ -406,8 +451,9 @@ internal class SvpSession(
         val vfFps = doubleProperty("estimated-vf-fps")
         val reached = vfFps != null && vfFps >= active.targetFps * 0.9
         lowFpsTicks = if (reached) 0 else lowFpsTicks + 1
-        val status = _status.value
         if (status.kind != EnhancementStatus.Kind.Active) {
+            // Not interpolating at the target yet (starting, or lowering after a breach): not counted.
+            metrics?.onInactive()
             if (reached) {
                 metrics?.onActive()
                 _status.value = status.copy(kind = EnhancementStatus.Kind.Active, reason = "Interpolating with ${backendName()}")
@@ -423,7 +469,10 @@ internal class SvpSession(
             return
         }
         val sourceFrame = intProperty("estimated-frame-number")?.toLong() ?: return
-        if (SvpPlanner.isDiscontinuity(lastSourceFrame, sourceFrame, active.sourceFps)) liveMonitor.reset()
+        if (SvpPlanner.isDiscontinuity(lastSourceFrame, sourceFrame, active.sourceFps)) {
+            liveMonitor.reset()
+            metrics?.onDiscontinuity()
+        }
         lastSourceFrame = sourceFrame
         val outputFrame = (sourceFrame * active.targetFps / active.sourceFps).toLong()
         val voDrops = intProperty("frame-drop-count") ?: 0
@@ -434,10 +483,10 @@ internal class SvpSession(
             " mistimed=${stringProperty("mistimed-frame-count").trim()}" +
             " sync=${stringProperty("video-sync").trim()} display-fps=${stringProperty("display-fps").trim()}" +
             " vf-fps=${vfFps?.let { "%.2f".format(it) }}"
-        metrics?.onSteadyTick(
-            active = true,
+        metrics?.onActiveTick(
             reached = reached,
             outputFps = vfFps,
+            targetFps = active.targetFps,
             counters = longArrayOf(
                 voDrops.toLong(),
                 decoderDrops.toLong(),
@@ -472,13 +521,16 @@ internal class SvpSession(
     /** Source facts for the metrics record; read only on a new decision, and only while collecting. */
     private fun recordSource(record: InterpolationStreamMetrics, width: Int, height: Int, fps: Double?, gamma: String) {
         val dvProfile = stringProperty("current-tracks/video/dolby-vision-profile").trim().toIntOrNull()
+        // A hardware decoder reports its surface (d3d11, vulkan) as the format and the real one apart.
+        val pixelFormat = stringProperty("video-dec-params/hw-pixelformat").trim().ifEmpty { null }
+            ?: stringProperty("video-dec-params/pixelformat").trim().ifEmpty { null }
         record.onSource(
             InterpolationStreamRecord.Source(
                 width = width,
                 height = height,
                 fps = fps,
-                pixelFormat = stringProperty("video-dec-params/hw-pixelformat").trim().ifEmpty { null }
-                    ?: stringProperty("video-dec-params/pixelformat").trim().ifEmpty { null },
+                pixelFormat = pixelFormat,
+                bitDepth = InterpolationStreamMetrics.bitDepth(pixelFormat),
                 transfer = when (val transfer = gamma.trim()) {
                     "" -> null
                     "pq" -> if (dvProfile != null) "dolby-vision" else "hdr10"
@@ -498,6 +550,7 @@ internal class SvpSession(
     private fun filterPresent(): Boolean = stringProperty("vf").contains(SvpRuntime.FILTER_LABEL)
 
     private fun removeFilter() {
+        metrics?.onInactive()
         if (inserted != null || filterPresent()) command("vf", "remove", "@${SvpRuntime.FILTER_LABEL}")
         inserted = null
         restoreVideoSync?.let {
@@ -546,6 +599,30 @@ internal class SvpSession(
         internal var lastTiming: String? = null
 
         private const val DISPLAY_WAIT_MILLIS = 5_000L
+        private const val GPU_IDENTITY_WAIT_MILLIS = 2_000L
+        private const val EXIT_WAIT_MILLIS = 2_000L
+
+        private val liveSessions: MutableSet<SvpSession> =
+            java.util.Collections.synchronizedSet(java.util.Collections.newSetFromMap(java.util.WeakHashMap()))
+
+        init {
+            Runtime.getRuntime().addShutdownHook(
+                Thread({ synchronized(liveSessions) { liveSessions.toList() }.forEach { it.finishAtExit() } }, "nuvio-metrics-exit"),
+            )
+        }
+
+        private val gpuIdentityLookup = AtomicReference<CompletableFuture<String>?>(null)
+
+        /** Starts the GPU identity lookup once, on its own daemon thread. */
+        private fun warmGpuIdentity(): CompletableFuture<String> {
+            gpuIdentityLookup.get()?.let { return it }
+            val future = CompletableFuture<String>()
+            if (!gpuIdentityLookup.compareAndSet(null, future)) return gpuIdentityLookup.get()!!
+            Thread({ future.complete(runCatching { AnimeJaNaiBudgets.gpuIdentity }.getOrDefault("unknown")) }, "nuvio-gpu-identity")
+                .apply { isDaemon = true }
+                .start()
+            return future
+        }
         /** Steady ticks (250 ms) allowed to reach the target after insertion, and to lose it later. */
         private const val ACTIVATION_TICKS = 32
         private const val STOPPED_TICKS = 16

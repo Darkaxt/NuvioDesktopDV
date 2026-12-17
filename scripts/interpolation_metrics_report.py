@@ -84,7 +84,7 @@ def main(argv):
         groups[key].append(record)
 
     header = ("class", "backend", "streams", "interp min", "out fps", "of target", "drops/min",
-              "breaches/h", "failed", "fallback", "first ms", "seek ms", "cpu %")
+              "breaches/h", "failed", "fallback", "to target ms", "seek ms", "cpu %")
     rows = []
     for key in sorted(groups):
         by_backend = defaultdict(list)
@@ -99,7 +99,8 @@ def main(argv):
             breaches = sum(o.get("budgetBreaches", 0) for o in outcomes)
             ratios = []
             for record, outcome in zip(items, outcomes):
-                target = (record.get("plan") or {}).get("targetFps")
+                # Output and target are means over the same active samples (schema 2); older records had no matching target.
+                target = outcome.get("meanTargetFps")
                 achieved = outcome.get("meanOutputFps")
                 if target and achieved:
                     ratios.append(achieved / target)
@@ -113,7 +114,7 @@ def main(argv):
                 fmt(breaches / (minutes / 60.0) if minutes > 0 else None, "%.1f"),
                 str(sum(1 for o in outcomes if o.get("failures"))),
                 str(sum(1 for o in outcomes if o.get("fallbackToPlain"))),
-                fmt(mean([c.get("timeToFirstInterpolatedMs") for c in costs]), "%.0f"),
+                fmt(mean([c.get("timeToTargetRateMs") for c in costs]), "%.0f"),
                 fmt(mean([c.get("meanSeekRecoveryMs") for c in costs]), "%.0f"),
                 fmt(cpu * 100 if cpu is not None else None, "%.0f"),
             ))
