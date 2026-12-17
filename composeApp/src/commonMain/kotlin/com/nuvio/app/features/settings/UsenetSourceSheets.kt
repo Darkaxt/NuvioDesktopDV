@@ -298,8 +298,11 @@ internal fun UsenetProviderSheet(
                 onCancelDelete = { confirmDelete = false },
                 onConfirmDelete = {
                     confirmDelete = false
-                    UsenetRepository.updateSources { config -> config.copy(providers = config.providers.filterNot { it.id == initial.id }) }
-                    close()
+                    // Closes only once the removal is saved; a failed save stays open with the save error.
+                    val removed = UsenetRepository.updateSources { config ->
+                        config.copy(providers = config.providers.filterNot { it.id == initial.id })
+                    }.isSuccess
+                    if (removed) close() else invalid = true
                 },
                 onMove = { direction ->
                     UsenetRepository.updateSources { config ->
@@ -464,8 +467,11 @@ internal fun UsenetIndexerSheet(
                 onCancelDelete = { confirmDelete = false },
                 onConfirmDelete = {
                     confirmDelete = false
-                    UsenetRepository.updateSources { config -> config.copy(indexers = config.indexers.filterNot { it.id == initial.id }) }
-                    close()
+                    // Closes only once the removal is saved; a failed save stays open with the save error.
+                    val removed = UsenetRepository.updateSources { config ->
+                        config.copy(indexers = config.indexers.filterNot { it.id == initial.id })
+                    }.isSuccess
+                    if (removed) close() else invalid = true
                 },
                 onMove = { direction ->
                     UsenetRepository.updateSources { config ->

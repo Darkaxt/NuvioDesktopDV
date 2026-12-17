@@ -71,9 +71,15 @@ internal object DesktopWindowModeStorage {
 
     fun saveWindowedGeometry(geometry: DesktopWindowGeometry) {
         if (!geometry.hasUsableSize) return
-        store.putFloat(WindowXKey, geometry.x)
-        store.putFloat(WindowYKey, geometry.y)
-        store.putFloat(WindowWidthKey, geometry.width)
-        store.putFloat(WindowHeightKey, geometry.height)
+        // One write for the four values: a move saves often, and a store whose disk write failed retries each write.
+        store.replace(
+            removed = emptyList(),
+            values = mapOf(
+                WindowXKey to geometry.x.toString(),
+                WindowYKey to geometry.y.toString(),
+                WindowWidthKey to geometry.width.toString(),
+                WindowHeightKey to geometry.height.toString(),
+            ),
+        )
     }
 }
