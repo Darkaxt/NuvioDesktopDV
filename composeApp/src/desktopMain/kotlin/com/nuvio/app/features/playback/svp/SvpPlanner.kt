@@ -67,8 +67,6 @@ internal object SvpPlanner {
     fun plan(input: SvpInput): SvpDecision {
         val source = input.sourceFps?.takeIf { it > 1.0 } ?: return SvpDecision.Skip("Source frame rate is unknown")
         if (source >= HIGH_FRAME_RATE) return SvpDecision.Skip("Source is already high frame rate (%.3f fps)".format(source))
-        val gamma = input.gamma.trim().lowercase()
-        if (gamma == "pq" || gamma == "hlg") return SvpDecision.Skip("HDR/Dolby Vision is not verified for SVP")
         if (input.width <= 0 || input.height <= 0) return SvpDecision.Skip("Video size is unknown")
         val display = input.displayFps?.takeIf { it > 1.0 } ?: return SvpDecision.Skip("Display refresh rate is unknown")
         if (display < source * MIN_GAIN) {
