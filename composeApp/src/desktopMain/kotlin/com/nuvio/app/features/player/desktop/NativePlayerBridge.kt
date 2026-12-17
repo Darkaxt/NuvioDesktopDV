@@ -2,8 +2,11 @@ package com.nuvio.app.features.player.desktop
 
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.storage.DesktopCache
+import com.nuvio.app.features.streams.BADGE_TEMPLATE_FONTS
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
+
+private const val FONT_RESOURCES = "/composeResources/nuvio.composeapp.generated.resources/font"
 
 internal interface NativePlayerEventSink {
     fun onPlayerEvent(type: String, value: Double)
@@ -384,6 +387,7 @@ internal object NativePlayerBridge {
                 .replace("/* __NUVIO_PLAYER_FONT_FACES__ */", nativePlayerFontFaces())
                 .toByteArray(Charsets.UTF_8),
             "controls.js" to readResourceBytes("/player-ui/controls.js"),
+            "badge-template.js" to readResourceBytes("/player-ui/badge-template.js"),
             "party.css" to readResourceBytes("/player-ui/party.css"),
             "party.js" to readResourceBytes("/player-ui/party.js"),
             "loading-indicator.js" to readResourceBytes("/player-ui/loading-indicator.js"),
@@ -397,13 +401,19 @@ internal object NativePlayerBridge {
                 "/composeResources/nuvio.composeapp.generated.resources/font/jetbrains_sans_bold.ttf",
             ),
         )
+        // The fonts a badge pack's template letters its labels in (the rows draw them like the stream card).
+        BADGE_TEMPLATE_FONTS.forEach { name ->
+            files["fonts/badge_$name.ttf"] = readResourceBytes("$FONT_RESOURCES/badge_$name.ttf")
+        }
         val root = DesktopCache.installVersionedFiles("player-ui", files).toFile()
         return ControlsPageAssets(
             url = root.resolve("controls.html").toURI().toASCIIString(),
         )
     }
 
-    private fun nativePlayerFontFaces(): String =
+    private fun nativePlayerFontFaces(): String = BADGE_TEMPLATE_FONTS.joinToString("\n", postfix = "\n") { name ->
+        "@font-face { font-family: \"Nuvio Badge $name\"; src: url(\"fonts/badge_$name.ttf\") format(\"truetype\"); font-display: block; }"
+    } +
         """
             @font-face {
               font-family: "Nuvio JetBrains Sans";

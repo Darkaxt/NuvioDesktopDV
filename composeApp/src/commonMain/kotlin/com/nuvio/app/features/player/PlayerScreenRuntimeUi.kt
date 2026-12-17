@@ -1783,6 +1783,7 @@ private fun PlayerScreenRuntime.buildPlayerControlSourceItems(): List<PlayerCont
     val showFileSizeBadges = streamBadgeState.showFileSizeBadges
     val showAddonLogo = streamBadgeState.showAddonLogo
     val badgePlacement = streamBadgeState.badgePlacement.name
+    val pack = playerBadgePack(streamBadgeState.rules.activeImport?.sourceUrl)
     val rows = sourceStreamsState.groups.flatMap { group ->
         group.streams.map { stream -> group.addonId to stream }
     }
@@ -1798,16 +1799,7 @@ private fun PlayerScreenRuntime.buildPlayerControlSourceItems(): List<PlayerCont
             showAddonLogo = showAddonLogo,
             isCurrent = isCurrentPlayerControlStream(stream),
             isEnabled = stream.isSelectableForPlayback(canResolveDebrid),
-            badges = stream.badges.map {
-                PlayerControlSourceBadgeItem(
-                    name = it.name,
-                    imageURL = it.imageURL,
-                    tagColor = it.tagColor,
-                    tagStyle = it.tagStyle,
-                    textColor = it.textColor,
-                    borderColor = it.borderColor,
-                )
-            } + listOfNotNull(BigFileBadgeItem.takeIf { needsBigFileText(stream.badges, bigFileSizes[index]) }),
+            badges = playerControlBadges(stream, needsBigFileText(stream.badges, bigFileSizes[index]), pack),
             formattedSize = if (showFileSizeBadges) formatStreamVideoSize(stream.behaviorHints.videoSize) else "",
             badgePlacement = badgePlacement,
         )
@@ -1821,6 +1813,7 @@ private fun PlayerScreenRuntime.buildPlayerControlEpisodeStreamItems(): List<Pla
     val showFileSizeBadges = streamBadgeState.showFileSizeBadges
     val showAddonLogo = streamBadgeState.showAddonLogo
     val badgePlacement = streamBadgeState.badgePlacement.name
+    val pack = playerBadgePack(streamBadgeState.rules.activeImport?.sourceUrl)
     val rows = episodeStreamsRepoState.groups.flatMap { group ->
         group.streams.map { stream -> group.addonId to stream }
     }
@@ -1836,16 +1829,7 @@ private fun PlayerScreenRuntime.buildPlayerControlEpisodeStreamItems(): List<Pla
             showAddonLogo = showAddonLogo,
             isCurrent = false,
             isEnabled = stream.isSelectableForPlayback(canResolveDebrid),
-            badges = stream.badges.map {
-                PlayerControlSourceBadgeItem(
-                    name = it.name,
-                    imageURL = it.imageURL,
-                    tagColor = it.tagColor,
-                    tagStyle = it.tagStyle,
-                    textColor = it.textColor,
-                    borderColor = it.borderColor,
-                )
-            } + listOfNotNull(BigFileBadgeItem.takeIf { needsBigFileText(stream.badges, bigFileSizes[index]) }),
+            badges = playerControlBadges(stream, needsBigFileText(stream.badges, bigFileSizes[index]), pack),
             formattedSize = if (showFileSizeBadges) formatStreamVideoSize(stream.behaviorHints.videoSize) else "",
             badgePlacement = badgePlacement,
         )
@@ -1854,7 +1838,6 @@ private fun PlayerScreenRuntime.buildPlayerControlEpisodeStreamItems(): List<Pla
 
 // The Windows player's rows say "Big file" like the stream card. Sizes are read off the main thread once per list;
 // they are weighed against each row's current badges, so a late badge match is never paired with old flags.
-private val BigFileBadgeItem = PlayerControlSourceBadgeItem(name = "Big file", tagStyle = "filled")
 
 @Composable
 private fun rememberStreamSizes(streams: List<StreamItem>, formatter: StreamCardFormatterKind): List<Long?> {

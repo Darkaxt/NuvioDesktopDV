@@ -936,6 +936,7 @@ const badgeNameColor = (badge) => {
   const own = formatCssColor(badge.textColor);
   if (own) return own;
   if (String(badge.tagStyle || "").trim().toLowerCase() !== "filled") return null;
+  if (!formatCssColor(badge.tagColor)) return null;
   const hex = String(badge.tagColor || "").trim().replace(/^#/, "");
   const rgb = hex.length === 3 ? hex.split("").map(c => c + c) : hex.length >= 6 ? hex.match(/../g).slice(-3) : null;
   if (!rgb || rgb.some(v => !/^[0-9a-f]{2}$/i.test(v))) return null;
@@ -1969,7 +1970,10 @@ const buildSourceRow = (item, onSelect) => {
   }
 
   const isTopPlacement = (item.badgePlacement || "").toUpperCase() === "TOP";
-  const badges = Array.isArray(item.badges) ? item.badges.filter(b => b && (b.imageURL || isTextBadge(b, b.imageURL))) : [];
+  // Labels (Usenet availability, season pack) show like the card's, in the pack's look when it has a template.
+  const isLabel = (b) => String(b.tagStyle || "").trim().toLowerCase() === "label" && Boolean(b.name);
+  const badges = Array.isArray(item.badges)
+    ? item.badges.filter(b => b && (b.imageURL || b.look || isLabel(b) || isTextBadge(b, b.imageURL))) : [];
   const hasSize = Boolean(item.formattedSize);
   let badgeRow = null;
   if (badges.length > 0 || hasSize) {
@@ -1979,6 +1983,11 @@ const buildSourceRow = (item, onSelect) => {
     badges.forEach(badge => {
       const container = document.createElement("span");
       container.className = "stream-badge-chip-container";
+      if (badge.look && window.createBadgeTemplateChip) {
+        container.appendChild(window.createBadgeTemplateChip(badge.look));
+        badgeRow.appendChild(container);
+        return;
+      }
       
       const tagStyle = (badge.tagStyle || "").trim().toLowerCase();
       const isFilled = tagStyle === "filled";
@@ -1988,6 +1997,9 @@ const buildSourceRow = (item, onSelect) => {
         if (bg) container.style.backgroundColor = bg;
       }
       
+      if (isLabel(badge)) {
+        container.style.backgroundColor = formatCssColor(badge.tagColor) || "var(--theme-surface-popover)";
+      }
       if (badge.borderColor) {
         const borderCol = formatCssColor(badge.borderColor);
         if (borderCol) container.style.border = `1px solid ${borderCol}`;

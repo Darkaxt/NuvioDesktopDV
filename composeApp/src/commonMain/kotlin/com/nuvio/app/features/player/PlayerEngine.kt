@@ -386,6 +386,29 @@ data class PlayerControlSourceBadgeItem(
     val tagStyle: String = "",
     val textColor: String = "",
     val borderColor: String = "",
+    /** A label the pack has no badge for, drawn in the pack's template look; null keeps the plain chip. */
+    val look: PlayerControlBadgeLook? = null,
+)
+
+/** A badge template's chip (BadgeSlotTemplate) measured for the native rows; sizes in px. */
+data class PlayerControlBadgeLook(
+    val text: String,
+    val font: String,
+    val color: String,
+    val plate: Boolean,
+    val left: String,
+    val mid: String,
+    val right: String,
+    val strip: String,
+    val stripAspect: Float?,
+    val stripPeriod: Float?,
+    val leftWidth: Float,
+    val rightWidth: Float,
+    val textStart: Float,
+    val textEnd: Float,
+    val capTop: Float,
+    val capHeight: Float,
+    val fontSize: Float,
 )
 
 data class PlayerControlSourceItem(

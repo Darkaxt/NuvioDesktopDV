@@ -156,3 +156,34 @@ test("the wheel leaves scrolling inside player menus alone", async t => {
   await page.dispatchEvent("#audioTrackList", "wheel", { deltaY: 100 });
   assert.deepEqual(await commands(page), []);
 });
+
+test("source rows draw labels in the pack's template look and keep theme text on a clear fill", async t => {
+  const page = await player(t);
+  const look = {
+    text: "BIG FILE", font: "", color: "#ffcc00", plate: true, left: "data:,", mid: "data:,", right: "data:,",
+    strip: "", stripAspect: null, stripPeriod: null, leftWidth: 3, rightWidth: 2, textStart: 1, textEnd: 2,
+    capTop: 4, capHeight: 8, fontSize: 11,
+  };
+  await page.evaluate(look => {
+    window.playerControls({ sourceItems: [{ index: 0, label: "Release", badges: [
+      { name: "Big file", tagStyle: "filled", look },
+      { name: "Available", tagStyle: "label" },
+      { name: "HDR", tagStyle: "filled", tagColor: "#00FFFFFF" },
+    ] }] });
+    openPlayerModal("sources");
+  }, look);
+  await page.clock.runFor(100);
+  const chips = await page.$$eval(".stream-badge-row .stream-badge-chip-container", nodes => nodes.map(node => ({
+    text: node.textContent,
+    parts: node.firstElementChild ? node.firstElementChild.children.length : 0,
+    color: getComputedStyle([...node.querySelectorAll("span")].find(span => !span.children.length) || node).color,
+    background: node.style.backgroundColor,
+  })));
+  assert.equal(chips.length, 3);
+  assert.deepEqual([chips[0].text, chips[0].parts, chips[0].color], ["BIG FILE", 3, "rgb(255, 204, 0)"]);
+  assert.equal(chips[1].text, "Available");
+  assert.match(chips[1].background, /theme-surface-popover/);
+  const theme = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--theme-text-primary").trim());
+  assert.equal(chips[2].text, "HDR");
+  assert.notEqual(chips[2].color, "rgb(0, 0, 0)", theme);
+});

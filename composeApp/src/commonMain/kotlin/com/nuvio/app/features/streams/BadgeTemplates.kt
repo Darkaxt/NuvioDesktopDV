@@ -168,10 +168,16 @@ internal object BadgeTemplates {
     }
 }
 
+/** The pack a template was selected for ("" for none) and its template, set together. */
+internal data class BadgePackSelection(val url: String? = null, val template: BadgePackTemplate? = null)
+
 /** The template of the pack in use, fetched once per pack and kept for the session. */
 internal object BadgeTemplateRepository {
     private val _current = MutableStateFlow<BadgePackTemplate?>(null)
     val current: StateFlow<BadgePackTemplate?> = _current.asStateFlow()
+    private val _selection = MutableStateFlow(BadgePackSelection())
+    /** [current] with the pack it belongs to, so a reader can tell another pack's template from its own. */
+    val selection: StateFlow<BadgePackSelection> = _selection.asStateFlow()
 
     private val mutex = Mutex()
     private var index: Map<String, String>? = null
@@ -185,16 +191,21 @@ internal object BadgeTemplateRepository {
             if (url == currentUrl) return
             if (url.isEmpty()) {
                 currentUrl = url
-                _current.value = null
+                publish(url, null)
                 return
             }
-            if (url !in cache) _current.value = null // plain chips while the new pack's template downloads
+            if (url !in cache) publish(null, null) // plain chips while the new pack's template downloads
             val result = if (url in cache) Result.success(cache[url]) else runCatching { load(url) }
             // a failed download is tried again the next time the streams open, not kept as "no template"
             result.onSuccess { cache[url] = it }
             currentUrl = if (result.isSuccess) url else null
-            _current.value = result.getOrNull()
+            publish(currentUrl, result.getOrNull())
         }
+    }
+
+    private fun publish(url: String?, template: BadgePackTemplate?) {
+        _current.value = template
+        _selection.value = BadgePackSelection(url, template)
     }
 
     private suspend fun load(url: String): BadgePackTemplate? {

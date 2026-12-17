@@ -9,6 +9,7 @@ import com.nuvio.app.features.player.InterpolationBackend
 import com.nuvio.app.features.playback.svp.SvpStartPlan
 import com.nuvio.app.features.playback.animejanai.PreparationSource
 import com.nuvio.app.features.player.PlayerControlAddonSubtitleItem
+import com.nuvio.app.features.player.PlayerControlBadgeLook
 import com.nuvio.app.features.player.PlayerControlEpisodeItem
 import com.nuvio.app.features.player.PlayerControlFilterItem
 import com.nuvio.app.features.player.PlayerControlPartyState
@@ -2278,7 +2279,32 @@ private fun StringBuilder.appendSourceItemJson(item: PlayerControlSourceItem) {
         appendJsonField("textColor", badge.textColor)
         append(',')
         appendJsonField("borderColor", badge.borderColor)
+        badge.look?.let { append(','); appendBadgeLookJson(it) }
         append('}')
+    }
+    append('}')
+}
+
+private fun StringBuilder.appendBadgeLookJson(look: PlayerControlBadgeLook) {
+    append("\"look\":{")
+    appendJsonField("text", look.text)
+    append(',')
+    appendJsonField("font", look.font)
+    append(',')
+    appendJsonField("color", look.color)
+    append(',')
+    appendJsonField("plate", look.plate)
+    listOf("left" to look.left, "mid" to look.mid, "right" to look.right, "strip" to look.strip).forEach { (name, url) ->
+        append(',')
+        appendJsonField(name, url)
+    }
+    listOf(
+        "stripAspect" to look.stripAspect, "stripPeriod" to look.stripPeriod, "leftWidth" to look.leftWidth,
+        "rightWidth" to look.rightWidth, "textStart" to look.textStart, "textEnd" to look.textEnd,
+        "capTop" to look.capTop, "capHeight" to look.capHeight, "fontSize" to look.fontSize,
+    ).forEach { (name, px) ->
+        append(",\"").append(name).append("\":")
+        append(px?.takeIf { it.isFinite() }?.toString() ?: "null")
     }
     append('}')
 }

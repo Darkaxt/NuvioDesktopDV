@@ -23,6 +23,13 @@ import nuvio.composeapp.generated.resources.badge_teko_bold
 import nuvio.composeapp.generated.resources.badge_unbounded_bold
 import org.jetbrains.compose.resources.Font
 
+/** The badge template fonts bundled as composeResources/font/badge_<name>.ttf (the native player exports them too). */
+internal val BADGE_TEMPLATE_FONTS = listOf(
+    "anton", "archivo_bold", "archivo_extrabold", "barlowcondensed_bold", "dmsans_black", "inter_extrabold",
+    "inter_semibold", "montserrat_black", "oswald_bold", "pt_serif_web_bold", "roboto_bold", "roboto_condensed_medium",
+    "roboto_extrabold", "roboto_semibold", "rubik_medium", "rubik_semibold", "teko_bold", "unbounded_bold",
+)
+
 /** The bundled font a badge template names (see BadgeTemplates); null for an unknown name, which keeps the default font. */
 @Composable
 internal fun badgeTemplateFontFamily(name: String): FontFamily? = when (name) {
