@@ -1,6 +1,17 @@
 # NuvioDesktop Personal Fork Parity Specification
 
 
+## 2026-12-19 AnimeJaNai prepares during playback, subtitle labels -> 0.1.44-nuviodv.41
+- Owner report (the panel asked to close the video for AnimeJaNai): 5e2c298d0 builds a playing stream's missing engine during playback and inserts the filter live when ready (no reload). A running preparation no longer keeps a stream off AnimeJaNai; advance shapes still build only with no video playing. Panel note: "It is prepared now and starts in this video as soon as it is ready."
+- Owner report (two identical "English" built-in subtitles): built-in tracks carry mpv's hearing-impaired flag (SDH tag beside Forced). Rows that would read the same (displayed title plus flags, per language) show "Track N". Both pickers (Compose modal and the Windows native picker) share one projection. Cause on the owner's file is unconfirmed (no live track dump).
+- Owner report (an AIOStreams "error.[...] TMDB Collections" entry shown as an Unknown subtitle): add-on subtitle parsing skips entries whose id starts with "error.".
+- Audit fixes (eaed1b8f5, e0afd5492): a stream owns a LiveRequest for its engine, built ahead of other work during playback, settled once (a failure is shown, not retried or re-queued), published under the native lock, withdrawn on detach or Animation Off, with admission and withdrawal serialized. Builds count as attempted only once started; a closed playback's engine is tried per key and source; success settles pending by key. Budget breaches during a build protect playback but are not learned, and the monitor restarts when the build ends.
+- Audited by gpt-6.3-astra at e0afd5492: AUTHORIZE (request nuviodesktopdv-1797647933663, 3 rounds; #56-#63 fixed; maintenance #11, #12, #54 unchanged).
+- Tests: gated desktopTest playback.* + player.* 575/0 at e0afd5492 (574/0 at 5e2c298d0). TMDB key count 0 in every staged diff.
+- Bump 04d0820dd (0.1.44-nuviodv.41, VERSION_CODE 90). Publish run 50434856527 (Windows only) success; normal release targeting 04d0820dd, Latest; MSI sha256 5442dbd327d5a5087c99715e4e2afec5e81d8a5e19f3ae531fd01ecdb0fe0336 matches SHA256SUMS. Packaged AppVersionConfig 0.1.44-nuviodv.41; LiveRequest and the SDH string packaged; Supabase, MDBList, SIMKL, TMDB and Trakt configs populated (values not printed); updater targets Darkaxt/NuvioDesktopDV.
+- Long-term goal filed: #55 (fruc_vulkan scene-change and confidence fallback).
+- Not installed locally.
+
 ## 2026-12-17 Durable store writes, Usenet engine MSI check -> 0.1.44-nuviodv.40
 - #26 (e3d5a6517): a DesktopStorage store whose last write failed writes again with its next change, even an identical value; Store.commitString acknowledges a write or throws and restores the old in-memory value, and Usenet source saves use it. #50, #52 (7f7eb6967): Usenet delete sheets close only on a saved removal; window geometry is one store write.
 - #27 (0fc9b2e6f): the Windows MSI check requires native/windows/nuvio-usenet.exe in the app jar and compares its SHA-256 to the windows-x64 pin in composeApp/build.gradle.kts (exercised by this publish); the release contract test no longer pins 0.1.42. The fruc_vulkan -15 fallback reason no longer repeats "video output".
