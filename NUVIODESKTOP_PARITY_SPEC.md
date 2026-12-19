@@ -1,6 +1,14 @@
 # NuvioDesktop Personal Fork Parity Specification
 
 
+## 2026-12-19 Interpolation budget counts late frames -> 0.1.44-nuviodv.42
+- Owner report: loss of fluidity with SVP on 4K Dolby Vision P8 (23.976 -> 41.2 fps). Its metrics record: 259 presentation drops but 4,697 late (vo-delayed) and 1,866 mistimed frames in 534 s; the drop-only live budget never reacted. 0ce4f883d adds a second live monitor (SvpPlanner.lateFrameMonitor): over 5% of frames shown late in two consecutive 3 s windows is a budget breach like a drop breach (lower divisor or skip for that class). Both monitors advance every steady tick and reset together.
+- Tests: gated desktopTest playback.* 78/0 (new SvpPlannerTest.sustainedLateFramesBreachButOccasionalOnesDoNot). TMDB key count 0.
+- Audit deferred to 20261220T080500Z: quota (request through request_audit, base e0afd5492, head 0ce4f883d; Astra 24% and Fable 3% weekly, both below the floor).
+- Bump 2ab972cc4 (0.1.44-nuviodv.42, VERSION_CODE 91). Publish run 50438894268 (Windows only) success; normal release targeting 2ab972cc4, Latest; MSI sha256 fb5c21d36950bc0576e2a30fa518bc760df26aefbbdc830344d3a36e32328fad matches SHA256SUMS. Packaged AppVersionConfig 0.1.44-nuviodv.42; the late-frame monitor packaged; Supabase, MDBList, SIMKL, TMDB and Trakt configs populated (values not printed); updater targets Darkaxt/NuvioDesktopDV.
+- Open: #64 SVP svpflow2_vs 4.7.0.325 access violation while the VapourSynth script is re-initialised (crash on .41; the owner's SVP was outdated; re-test after the SVP update).
+- Not installed locally.
+
 ## 2026-12-19 AnimeJaNai prepares during playback, subtitle labels -> 0.1.44-nuviodv.41
 - Owner report (the panel asked to close the video for AnimeJaNai): 5e2c298d0 builds a playing stream's missing engine during playback and inserts the filter live when ready (no reload). A running preparation no longer keeps a stream off AnimeJaNai; advance shapes still build only with no video playing. Panel note: "It is prepared now and starts in this video as soon as it is ready."
 - Owner report (two identical "English" built-in subtitles): built-in tracks carry mpv's hearing-impaired flag (SDH tag beside Forced). Rows that would read the same (displayed title plus flags, per language) show "Track N". Both pickers (Compose modal and the Windows native picker) share one projection. Cause on the owner's file is unconfirmed (no live track dump).
