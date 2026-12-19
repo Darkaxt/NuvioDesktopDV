@@ -1,6 +1,12 @@
 # NuvioDesktop Personal Fork Parity Specification
 
 
+## 2026-12-19 SVP crash on filter re-initialisation -> 0.1.44-nuviodv.44
+- Owner report: another crash while loading (no manual seek), with SVP updated. Dumps NuvioDV.exe.47036/52660 fault at the same place, svpflow2_vs.dll 4.7.0.325 +0x3a1e1 (the plugin files were not changed by the update). Disassembly: GetEnvironmentVariableA("__SVP_BINARY_CACHE") -> strtoull -> dereference. svpflow2 stores its GPU kernel-cache address in that process variable at SmoothFps creation; mpv tears the script and plugin down on every vf_vapoursynth re-initialisation, so the address dangles and the next creation reads freed memory (intermittent). Smoke test in SVP's own VapourSynth: the variable is set (13-digit address) at each creation; clearing it first works.
+- 0b4b822a2: the generated script clears __SVP_BINARY_CACHE (ctypes SetEnvironmentVariableW) before loading the plugins. #64 commented with the root cause.
+- Tests: gated desktopTest playback.* 78/0. TMDB key count 0. Audit pending (deferred task 20261220T080500Z covers this range).
+- Bump bf70215b7 (0.1.44-nuviodv.44, VERSION_CODE 93). Publish run 50445171102 (Windows only) success; normal release targeting bf70215b7; MSI sha256 fe19bd9a7dcc61db7e020f5c78f3b776ab364010f3f1b6d75ac88c6a77b04ba1 matches SHA256SUMS. Packaged AppVersionConfig 0.1.44-nuviodv.44, five config classes present, updater references NuvioDesktopDV.
+
 ## 2026-12-19 Per-video interpolation switch, advisory warning, 4K pel 1 -> 0.1.44-nuviodv.43
 - Owner request: never decide on his behalf that interpolation is "not sustainable"; give an in-video toggle, or a warning with the latest evaluation suggesting turning it off. 758bb0994: learned breaches only lower the target (no Skip at the lowest divisor); the Enhancements panel has an Interpolation switch for the current video (off removes the filter, on re-evaluates and retries after a failure; a same-stream retry keeps the choice, a new stream starts on); at or above the learned breach the panel shows "Fell behind at N fps (latest breach). Turn Interpolation off for this video if motion stutters." A breach at the lowest target keeps the status Active and does not reinsert. SVP above 1080p uses {pel:1,gpu:1} (1080 keeps pel:2); SvpCapability environment carries SCRIPT_GENERATION script-2, dropping old learned limits.
 - Tests: gated desktopTest playback.* + player.* 576/0. TMDB key count 0.
