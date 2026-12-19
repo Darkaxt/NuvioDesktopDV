@@ -135,12 +135,7 @@ fun SubtitleModal(
         buildSubtitleSelectionOptions(activeLanguageKey, subtitleTracks, addonSubtitles)
     }
     val keyedOptions = remember(options) { options.withDuplicateSafeLazyKeys { it.id } }
-    // Built-in tracks that would otherwise read the same get their track number.
-    val ambiguousTrackIndexes = remember(options) {
-        options.mapNotNull { (it as? SubtitleSelectionOption.BuiltIn)?.track }
-            .groupBy { Triple(it.label?.takeIf(String::isNotBlank) ?: it.language, it.isForced, it.isHearingImpaired) }
-            .values.filter { it.size > 1 }.flatten().mapTo(HashSet()) { it.index }
-    }
+    val ambiguousTrackIndexes = ambiguousBuiltInTrackIndexes(options)
     val selectedOptionId = pendingOptionId ?: playbackOptionId
     val languageListState = rememberLazyListState()
     val optionsListState = rememberLazyListState()
@@ -413,6 +408,24 @@ private fun SubtitleLanguageRow(
     }
 }
 
+/** Built-in rows of one language that would read the same; shared by both subtitle pickers. */
+@Composable
+internal fun ambiguousBuiltInTrackIndexes(options: List<SubtitleSelectionOption>): Set<Int> =
+    ambiguousSubtitleTrackIndexes(
+        options.filterIsInstance<SubtitleSelectionOption.BuiltIn>().map { option ->
+            option.track to localizedTrackDisplayName(option.track.label, option.track.language, option.track.index)
+        },
+    )
+
+/** Forced, SDH and (for otherwise identical rows) the track number; tracks often differ only there. */
+@Composable
+internal fun builtInSubtitleMetadata(track: SubtitleTrack, showTrackNumber: Boolean): String? =
+    listOfNotNull(
+        stringResource(Res.string.settings_playback_option_forced).takeIf { track.isForced },
+        stringResource(Res.string.player_subtitle_sdh).takeIf { track.isHearingImpaired },
+        stringResource(Res.string.compose_player_track_number, track.index + 1).takeIf { showTrackNumber },
+    ).joinToString(" · ").ifEmpty { null }
+
 @Composable
 private fun SubtitleOptionRow(
     option: SubtitleSelectionOption,
@@ -435,12 +448,7 @@ private fun SubtitleOptionRow(
                 option.track.language,
                 option.track.index,
             )
-            // Tracks of one language often differ only by their forced/SDH flags.
-            metadata = listOfNotNull(
-                stringResource(Res.string.settings_playback_option_forced).takeIf { option.track.isForced },
-                stringResource(Res.string.player_subtitle_sdh).takeIf { option.track.isHearingImpaired },
-                stringResource(Res.string.compose_player_track_number, option.track.index + 1).takeIf { showTrackNumber },
-            ).joinToString(" · ").ifEmpty { null }
+            metadata = builtInSubtitleMetadata(option.track, showTrackNumber)
         }
 
         is SubtitleSelectionOption.Addon -> {

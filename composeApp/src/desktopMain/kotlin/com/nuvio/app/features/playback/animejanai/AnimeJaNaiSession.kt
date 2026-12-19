@@ -65,8 +65,8 @@ internal class AnimeJaNaiSession(
     private val nativeLock = Any()
     private var handle: Long = 0L
     @Volatile private var decidedKey: EngineKey? = null
-    /** Prepared-engine generation seen at the last decision; a newer one re-decides the stream. */
-    @Volatile private var decisionGeneration = 0L
+    /** This stream's request for its missing engine, built during playback. */
+    @Volatile private var liveRequest: AnimeJaNaiPreparationController.LiveRequest? = null
     /** Profile selection for [decidedKey]'s stream (preferred profile first). */
     @Volatile private var selectionKeys: List<EngineKey> = emptyList()
     /** Profile of the inserted filter; changes when the live downgrade switches profiles. */
@@ -127,6 +127,7 @@ internal class AnimeJaNaiSession(
             selectionKeys = emptyList()
             filterInserted = false
             preparationRequiredKey = null
+            withdrawLiveRequest()
             insertedEngines = null
             budgetDisabled = false
             liveMonitor.reset()
@@ -160,6 +161,7 @@ internal class AnimeJaNaiSession(
             }
         }
         if (detached) {
+            withdrawLiveRequest()
             // Offer the engine this stream needed for preparation once the player is closed.
             val key = preparationRequiredKey
             val source = preparationSource
@@ -168,6 +170,11 @@ internal class AnimeJaNaiSession(
         if (detached && playbackRegistered.compareAndSet(true, false)) {
             AnimeJaNaiPreparationController.onPlaybackEnded()
         }
+    }
+
+    private fun withdrawLiveRequest() {
+        liveRequest?.let(AnimeJaNaiPreparationController::withdraw)
+        liveRequest = null
     }
 
     /** Periodic hook; evaluates video reconfigs off the UI thread. */
@@ -261,13 +268,21 @@ internal class AnimeJaNaiSession(
         if (width <= 0 || height <= 0) return
         val fps = doubleProperty("container-fps") ?: doubleProperty("estimated-vf-fps") ?: 0.0
         val key = EngineKey.of(current.slot, width, height, fps)
-        if (key == decidedKey) {
-            // The same stream is re-evaluated once the engine it waits for is prepared, or after an
-            // output-size skip (e.g. leaving a small window).
-            val enginePrepared = preparationRequiredKey != null &&
-                AnimeJaNaiPreparationController.preparedGeneration.value != decisionGeneration
-            if (!enginePrepared && (!skippedForOutput || !outputLargerThan(width, height))) return
+        liveRequest?.takeIf { it.finished }?.let { request ->
+            liveRequest = null
+            val failure = request.failure
+            if (failure == null) {
+                // The engine this stream waited for is ready: decide again and insert it live.
+                decidedKey = null
+            } else {
+                // Settled once; neither retried now nor queued again from this stream after it closes.
+                if (preparationRequiredKey == request.key) preparationRequiredKey = null
+                _status.value = _status.value.copy(kind = EnhancementStatus.Kind.Failed, reason = failure)
+                return
+            }
         }
+        // The same stream is re-evaluated only after an output-size skip (e.g. leaving a small window).
+        if (key == decidedKey && (!skippedForOutput || !outputLargerThan(width, height))) return
         if (filterInserted) {
             // Actual stream change: never keep a required-mode filter for an unverified size.
             command("vf", "remove", "@${AnimeJaNaiRuntime.FILTER_LABEL}")
@@ -279,7 +294,7 @@ internal class AnimeJaNaiSession(
         budgetDisabled = false
         liveMonitor.reset()
         decidedKey = key
-        decisionGeneration = AnimeJaNaiPreparationController.preparedGeneration.value
+        withdrawLiveRequest()
         selectionKeys = AnimeJaNaiPreparationController.selectionKeys(key)
         preparationRequiredKey = null
         skippedForOutput = false
@@ -313,7 +328,7 @@ internal class AnimeJaNaiSession(
                 _status.value = EnhancementStatus(
                     EnhancementStatus.Kind.PreparationRequired, decision.reason, current.slot, width, height,
                 )
-                preparationSource?.let { source -> AnimeJaNaiPreparationController.prepareForPlayback(decision.key, source) }
+                liveRequest = preparationSource?.let { AnimeJaNaiPreparationController.prepareForPlayback(decision.key, it) }
                 return
             }
             is AjnStreamDecision.Insert -> decision
@@ -350,7 +365,11 @@ internal class AnimeJaNaiSession(
         val key = activeKey ?: return
         val outputClass = AnimeJaNaiBudgets.outputClass(intProperty("osd-height") ?: 0)
         log.w { "budget breach key=${key.storageKey} output=$outputClass: $breach" }
-        insertedEngines?.let { budgets.recordLiveBreach(key, it, outputClass, breach) }
+        // Drops while an engine builds on the same GPU say nothing about this profile: protect the
+        // current playback below, but learn nothing persistent from it.
+        if (!AnimeJaNaiPreparationController.isPreparing) {
+            insertedEngines?.let { budgets.recordLiveBreach(key, it, outputClass, breach) }
+        }
         val fallback = AnimeJaNaiPlanner.downgrade(selectionKeys, key, outputClass, engineIndex::find, budgets::breaches)
         if (fallback != null &&
             command("vf-command", AnimeJaNaiRuntime.FILTER_LABEL, "slot", fallback.key.slot.toString()) >= 0

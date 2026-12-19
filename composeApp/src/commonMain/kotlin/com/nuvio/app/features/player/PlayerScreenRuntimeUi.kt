@@ -1939,7 +1939,6 @@ private fun PlayerScreenRuntime.buildPlayerControlSubtitleSelection(): PlayerCon
     val unknownLabel = stringResource(Res.string.subtitle_language_unknown)
     val builtInLabel = stringResource(Res.string.compose_player_built_in)
     val addonLabel = stringResource(Res.string.addon_title)
-    val forcedLabel = stringResource(Res.string.settings_playback_option_forced)
     val languages = languageItems.map { item ->
         PlayerControlSubtitleLanguageItem(
             key = item.key,
@@ -1953,11 +1952,13 @@ private fun PlayerScreenRuntime.buildPlayerControlSubtitleSelection(): PlayerCon
         )
     }
     val options = languageItems.flatMap { language ->
-        buildSubtitleSelectionOptions(
+        val languageOptions = buildSubtitleSelectionOptions(
             languageKey = language.key,
             subtitleTracks = subtitleTracks,
             addonSubtitles = visibleAddonSubtitles,
-        ).map { option ->
+        )
+        val ambiguousTrackIndexes = ambiguousBuiltInTrackIndexes(languageOptions)
+        languageOptions.map { option ->
             when (option) {
                 is SubtitleSelectionOption.BuiltIn -> PlayerControlSubtitleOptionItem(
                     id = option.id,
@@ -1970,7 +1971,10 @@ private fun PlayerScreenRuntime.buildPlayerControlSubtitleSelection(): PlayerCon
                         option.track.language,
                         option.track.index,
                     ),
-                    metadata = forcedLabel.takeIf { option.track.isForced }.orEmpty(),
+                    metadata = builtInSubtitleMetadata(
+                        option.track,
+                        showTrackNumber = option.track.index in ambiguousTrackIndexes,
+                    ).orEmpty(),
                     formatBadge = option.track.formatBadge?.label.orEmpty(),
                     isSelected = option.id == selectedOptionId,
                 )

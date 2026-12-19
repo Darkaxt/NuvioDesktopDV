@@ -192,6 +192,20 @@ class SubtitleSelectionModelTest {
         )
     }
 
+    @Test
+    fun tracksThatReadTheSameAreAmbiguousWhateverTheirRawLanguageCode() {
+        val en = subtitleTrack(index = 0, language = "en")
+        val eng = subtitleTrack(index = 1, language = "eng")
+        val sdh = subtitleTrack(index = 2, language = "eng").copy(isHearingImpaired = true)
+        val forced = subtitleTrack(index = 3, language = "eng").copy(isForced = true)
+
+        val ambiguous = ambiguousSubtitleTrackIndexes(
+            listOf(en to "English", eng to "English", sdh to "English", forced to "English"),
+        )
+
+        assertEquals(setOf(0, 1), ambiguous)
+    }
+
     private fun subtitleTrack(
         index: Int,
         language: String,

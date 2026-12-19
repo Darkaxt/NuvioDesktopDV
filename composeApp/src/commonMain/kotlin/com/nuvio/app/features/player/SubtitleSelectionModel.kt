@@ -51,6 +51,15 @@ internal fun List<AddonSubtitle>.findSelectedAddon(selectedId: String?): AddonSu
     return firstOrNull { it.id == selectedId }
 }
 
+/**
+ * Indexes of built-in tracks that would read the same as another one: the same displayed title and
+ * the same forced/SDH flags. Those rows show their track number.
+ */
+internal fun ambiguousSubtitleTrackIndexes(titledTracks: List<Pair<SubtitleTrack, String>>): Set<Int> =
+    titledTracks.groupBy { (track, title) -> Triple(title, track.isForced, track.isHearingImpaired) }
+        .values.filter { it.size > 1 }
+        .flatMapTo(HashSet()) { group -> group.map { (track, _) -> track.index } }
+
 internal fun subtitleTracksStructureKey(tracks: List<SubtitleTrack>): String =
     tracks.joinToString("\u0001") { track ->
         "${track.index}\u0000${track.id}\u0000${track.language}\u0000${track.label}\u0000${track.isForced}\u0000${track.formatBadge}\u0000${track.isHearingImpaired}"

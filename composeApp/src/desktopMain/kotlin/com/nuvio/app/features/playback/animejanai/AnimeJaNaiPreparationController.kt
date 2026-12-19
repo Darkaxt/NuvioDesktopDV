@@ -18,8 +18,10 @@ import java.nio.file.StandardCopyOption
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 sealed interface AnimeJaNaiPreparationState {
     data object Idle : AnimeJaNaiPreparationState
@@ -74,9 +76,24 @@ internal object AnimeJaNaiPreparationController {
 
     val isPreparing: Boolean get() = running.get()
 
-    private val _preparedGeneration = MutableStateFlow(0L)
-    /** Increments after every successful preparation. */
-    val preparedGeneration: StateFlow<Long> = _preparedGeneration.asStateFlow()
+    /**
+     * A playing stream waiting for its engine. It is built during playback, ahead of any other work,
+     * and settled exactly once: [finished] with a null [failure] means the engine is ready.
+     */
+    internal class LiveRequest(val key: EngineKey, val source: PreparationSource) {
+        @Volatile var finished = false
+            private set
+        @Volatile var failure: String? = null
+            private set
+
+        fun finish(reason: String?) {
+            failure = reason
+            finished = true
+        }
+    }
+
+    /** The live request to build next; withdrawn when its stream ends. */
+    private val live = AtomicReference<LiveRequest?>(null)
     val hasActivePlayback: Boolean get() = activePlaybacks.get() > 0
 
     internal fun onPlaybackStarted() {
@@ -111,7 +128,10 @@ internal object AnimeJaNaiPreparationController {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val automaticStarted = AtomicBoolean(false)
-    /** Engines automatic preparation already tried this session (no retry loop after a failure). */
+    /**
+     * Builds automatic preparation already started this session (no retry loop after a failure):
+     * advance shapes by key, a closed playback's engine by key and source.
+     */
     private val attempted = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     private val automaticMode: Boolean
@@ -151,27 +171,38 @@ internal object AnimeJaNaiPreparationController {
     }
 
     /**
-     * Starts the next automatic preparation; no-op while one runs. The engine a stream needs is built
-     * even during playback; advance shapes only when no video plays.
+     * Starts the next automatic preparation; no-op while one runs. A playing stream's live request
+     * comes first and is built during playback; everything else only when no video plays. A build is
+     * recorded as attempted only once it actually started, so a refusal is retried later.
      */
     @Synchronized
     internal fun continueAutomatic() {
         if (!automaticStarted.get() || !automaticMode) return
         if (running.get() || installer.isInstalling) return
         if (runtime.availability() is AnimeJaNaiRuntime.Availability.Unavailable) return
-        // A shape a real stream needed comes first: the user is waiting for it.
-        _pending.value?.let { request ->
-            if (attempted.add(request.key.storageKey) && prepare(request.key, request.source, duringPlayback = true) == null) return
+        // The user is watching the stream that waits for this one.
+        live.get()?.let { request ->
+            prepare(request.key, request.source, request)
+            return
         }
         if (hasActivePlayback) return
+        _pending.value?.let { request ->
+            val attempt = "${request.key.storageKey}|${request.source.url}"
+            if (attempt !in attempted) {
+                if (prepare(request.key, request.source) == null) attempted.add(attempt)
+                return
+            }
+        }
         val slot = PlayerSettingsRepository.uiState.value.animeJaNaiProfile.slot
         for (shape in ADVANCE_SHAPES) {
             val key = EngineKey(slot, shape.width, shape.height, shape.fps)
-            if (isPrepared(key) || !attempted.add(key.storageKey)) continue
+            if (isPrepared(key) || key.storageKey in attempted) continue
             val source = runCatching { sampleSource(shape) }
                 .onFailure { log.w(it) { "sample ${shape.sample} unavailable" } }
                 .getOrNull() ?: continue
-            if (prepare(key, source) == null) return
+            // A refusal (a video started meanwhile) leaves the shape for the next continuation.
+            if (prepare(key, source) == null) attempted.add(key.storageKey)
+            return
         }
     }
 
@@ -209,20 +240,30 @@ internal object AnimeJaNaiPreparationController {
     }
 
     /** Builds the engine a playing stream needs now (or after the running preparation). */
-    internal fun prepareForPlayback(key: EngineKey, source: PreparationSource) {
+    internal fun prepareForPlayback(key: EngineKey, source: PreparationSource): LiveRequest {
+        val request = LiveRequest(key, source)
         if (isPrepared(key)) {
-            _preparedGeneration.value += 1
-            return
+            request.finish(null)
+            return request
         }
-        rememberPending(key, source)
+        live.getAndSet(request)?.finish("Superseded by another stream")
         scope.launch { continueAutomatic() }
+        return request
     }
 
-    /** Starts building [key]'s engine from [source]; returns a refusal reason, or null when started. */
-    fun prepare(key: EngineKey, source: PreparationSource, duringPlayback: Boolean = false): String? {
+    /** The stream of [request] ended: it no longer has priority. A build already running finishes. */
+    internal fun withdraw(request: LiveRequest) {
+        live.compareAndSet(request, null)
+    }
+
+    /**
+     * Starts building [key]'s engine from [source]; returns a refusal reason, or null when started.
+     * Only the [liveRequest] of a playing stream may build during playback.
+     */
+    private fun prepare(key: EngineKey, source: PreparationSource, liveRequest: LiveRequest? = null): String? {
         val availability = runtime.availability()
         if (availability is AnimeJaNaiRuntime.Availability.Unavailable) return availability.reason
-        if (!duringPlayback && activePlaybacks.get() > 0) return "Engine preparation cannot run during playback"
+        if (liveRequest == null && activePlaybacks.get() > 0) return "Engine preparation cannot run during playback"
         if (installer.isInstalling) return "The AnimeJaNai runtime is being installed"
         if (!running.compareAndSet(false, true)) return "Another engine preparation is already running"
         cancelRequested.set(false)
@@ -236,9 +277,17 @@ internal object AnimeJaNaiPreparationController {
             } finally {
                 running.set(false)
             }
-            // A pending engine is settled either way; a failure is not retried this session.
-            _pending.compareAndSet(PendingPreparation(key, source), null)
-            if (failure == null) _preparedGeneration.value += 1
+            // A pending engine is settled on success whatever its source; on failure only for this
+            // source (recorded as attempted; another source may still build it).
+            _pending.update { pending ->
+                if (pending != null && pending.key == key && (failure == null || pending.source == source)) null else pending
+            }
+            // The live waiter learns the outcome; another build of the same engine also satisfies it.
+            live.get()?.takeIf { it === liveRequest || (failure == null && it.key == key) }?.let { waiting ->
+                live.compareAndSet(waiting, null)
+                waiting.finish(failure)
+            }
+            if (liveRequest != null && !liveRequest.finished) liveRequest.finish(failure)
             _state.value = if (failure == null) {
                 AnimeJaNaiPreparationState.Ready(key.slot, key.width, key.height, key.fps)
             } else {
