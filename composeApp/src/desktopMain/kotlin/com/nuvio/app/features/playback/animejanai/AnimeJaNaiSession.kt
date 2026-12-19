@@ -78,6 +78,8 @@ internal class AnimeJaNaiSession(
     @Volatile private var insertedEngines: List<EngineFile>? = null
     /** Set once a sustained budget breach disabled AnimeJaNai; it stays off for this stream. */
     @Volatile private var budgetDisabled = false
+    /** An engine build ran during the last budget sample; its contended windows are discarded. */
+    @Volatile private var sampledWhilePreparing = false
     private val liveMonitor = LiveBudgetMonitor()
 
     /**
@@ -155,13 +157,13 @@ internal class AnimeJaNaiSession(
             if (handle == nativeHandle) {
                 handle = 0L
                 filterInserted = false
+                withdrawLiveRequest()
                 true
             } else {
                 false
             }
         }
         if (detached) {
-            withdrawLiveRequest()
             // Offer the engine this stream needed for preparation once the player is closed.
             val key = preparationRequiredKey
             val source = preparationSource
@@ -231,6 +233,8 @@ internal class AnimeJaNaiSession(
                     // Re-evaluate on the next tick: inserts live only if a prepared engine exists.
                     decidedKey = null
                 } else {
+                    // No engine build for a stream that no longer wants AnimeJaNai.
+                    withdrawLiveRequest()
                     _status.value = _status.value.copy(kind = EnhancementStatus.Kind.Skipped, reason = "Animation is Off")
                 }
                 return@execute
@@ -328,7 +332,12 @@ internal class AnimeJaNaiSession(
                 _status.value = EnhancementStatus(
                     EnhancementStatus.Kind.PreparationRequired, decision.reason, current.slot, width, height,
                 )
-                liveRequest = preparationSource?.let { AnimeJaNaiPreparationController.prepareForPlayback(decision.key, it) }
+                // Published under the native lock: a detach either sees it or has already ended the stream.
+                synchronized(nativeLock) {
+                    if (handle != 0L) {
+                        liveRequest = preparationSource?.let { AnimeJaNaiPreparationController.prepareForPlayback(decision.key, it) }
+                    }
+                }
                 return
             }
             is AjnStreamDecision.Insert -> decision
@@ -361,13 +370,16 @@ internal class AnimeJaNaiSession(
         val frame = intProperty("estimated-frame-number")?.toLong() ?: return
         val drops = (intProperty("frame-drop-count") ?: 0) + (intProperty("decoder-frame-drop-count") ?: 0)
         val steady = stringProperty("core-idle").trim() == "no" && stringProperty("seeking").trim() == "no"
+        val preparing = AnimeJaNaiPreparationController.isPreparing
+        if (!preparing && sampledWhilePreparing) liveMonitor.reset() // judge clean playback afresh
+        sampledWhilePreparing = preparing
         val breach = liveMonitor.sample(frame, drops.toLong(), steady) ?: return
         val key = activeKey ?: return
         val outputClass = AnimeJaNaiBudgets.outputClass(intProperty("osd-height") ?: 0)
         log.w { "budget breach key=${key.storageKey} output=$outputClass: $breach" }
         // Drops while an engine builds on the same GPU say nothing about this profile: protect the
         // current playback below, but learn nothing persistent from it.
-        if (!AnimeJaNaiPreparationController.isPreparing) {
+        if (!preparing) {
             insertedEngines?.let { budgets.recordLiveBreach(key, it, outputClass, breach) }
         }
         val fallback = AnimeJaNaiPlanner.downgrade(selectionKeys, key, outputClass, engineIndex::find, budgets::breaches)

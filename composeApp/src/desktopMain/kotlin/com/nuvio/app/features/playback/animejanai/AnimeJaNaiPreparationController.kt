@@ -251,7 +251,11 @@ internal object AnimeJaNaiPreparationController {
         return request
     }
 
-    /** The stream of [request] ended: it no longer has priority. A build already running finishes. */
+    /**
+     * The stream of [request] ended: it no longer has priority. A build already running finishes.
+     * Synchronized with [continueAutomatic], so a withdrawn request is never admitted afterwards.
+     */
+    @Synchronized
     internal fun withdraw(request: LiveRequest) {
         live.compareAndSet(request, null)
     }
