@@ -86,6 +86,7 @@ internal class SvpSession(
     /** Off for the rest of this stream (failure or no sustainable target left). */
     @Volatile private var disabledForStream = false
     @Volatile private var liveMonitor = LiveBudgetMonitor()
+    @Volatile private var lateMonitor = LiveBudgetMonitor()
     /** Source frame number at the previous budget check; -1 after a reset. */
     @Volatile private var lastSourceFrame = -1L
     /** This player has a stream with SVP planned and counts as a user of SVP Manager (worker thread only). */
@@ -169,6 +170,7 @@ internal class SvpSession(
             displayWaitStartMillis = 0L
             disabledForStream = false
             liveMonitor.reset()
+            lateMonitor.reset()
             lastTiming = null
             // Held for as long as the player has a stream with SVP planned, across native handles
             // (retry, User-Agent retry, play without audio), and released when a stream without it starts.
@@ -433,6 +435,7 @@ internal class SvpSession(
         log.i { "inserted ${backend.storageValue} ${decision.sourceFps} -> ${decision.targetFps} fps class=${decision.capabilityClass}" }
         lowFpsTicks = 0
         liveMonitor = SvpPlanner.budgetMonitor(decision.targetFps)
+        lateMonitor = SvpPlanner.lateFrameMonitor(decision.targetFps)
         lastSourceFrame = -1L
         _status.value = EnhancementStatus(
             EnhancementStatus.Kind.Pending, "Starting",
@@ -452,6 +455,7 @@ internal class SvpSession(
             // Pause, seek and buffering are not judged.
             lowFpsTicks = 0
             liveMonitor.reset()
+            lateMonitor.reset()
             lastSourceFrame = -1L
             return
         }
@@ -478,15 +482,17 @@ internal class SvpSession(
         val sourceFrame = intProperty("estimated-frame-number")?.toLong() ?: return
         if (SvpPlanner.isDiscontinuity(lastSourceFrame, sourceFrame, active.sourceFps)) {
             liveMonitor.reset()
+            lateMonitor.reset()
             metrics?.onDiscontinuity()
         }
         lastSourceFrame = sourceFrame
         val outputFrame = (sourceFrame * active.targetFps / active.sourceFps).toLong()
         val voDrops = intProperty("frame-drop-count") ?: 0
         val decoderDrops = intProperty("decoder-frame-drop-count") ?: 0
+        val delayed = stringProperty("vo-delayed-frame-count").trim().toLongOrNull()
         // Presentation (VO) and decoding drops are reported apart so a breach can be attributed.
         lastTiming = "vo-drops=$voDrops decoder-drops=$decoderDrops" +
-            " delayed=${stringProperty("vo-delayed-frame-count").trim()}" +
+            " delayed=${delayed ?: "?"}" +
             " mistimed=${stringProperty("mistimed-frame-count").trim()}" +
             " sync=${stringProperty("video-sync").trim()} display-fps=${stringProperty("display-fps").trim()}" +
             " vf-fps=${vfFps?.let { "%.2f".format(it) }}"
@@ -497,11 +503,14 @@ internal class SvpSession(
             counters = longArrayOf(
                 voDrops.toLong(),
                 decoderDrops.toLong(),
-                stringProperty("vo-delayed-frame-count").trim().toLongOrNull() ?: -1,
+                delayed ?: -1,
                 stringProperty("mistimed-frame-count").trim().toLongOrNull() ?: -1,
             ),
         )
-        val breach = liveMonitor.sample(outputFrame, (voDrops + decoderDrops).toLong(), steady = true) ?: return
+        // Both windows advance every tick; late frames cost fluidity even when none are dropped.
+        val dropBreach = liveMonitor.sample(outputFrame, (voDrops + decoderDrops).toLong(), steady = true)
+        val lateBreach = delayed?.let { lateMonitor.sample(outputFrame, it, steady = true) }
+        val breach = dropBreach ?: lateBreach ?: return
         metrics?.onBreach()
         log.w { "budget breach class=${active.capabilityClass} target=${active.targetMilli}: $breach ($lastTiming)" }
         capability.recordBreach(active.capabilityClass, active.targetMilli)

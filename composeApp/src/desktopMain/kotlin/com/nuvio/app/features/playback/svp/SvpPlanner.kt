@@ -143,6 +143,23 @@ internal object SvpPlanner {
     }
 
     /**
+     * Late-frame watch for an output rate: frames mpv presents late (vo-delayed-frame-count) never show
+     * as drops but cost fluidity. Over [MAX_LATE_FRACTION] of the frames in two consecutive windows
+     * lowers the target like a drop breach (4K Dolby Vision at 41 fps showed about 20% late).
+     */
+    fun lateFrameMonitor(targetFps: Double): LiveBudgetMonitor {
+        val frames = (targetFps * BUDGET_WINDOW_SECONDS).toLong().coerceAtLeast(48)
+        return LiveBudgetMonitor(
+            windowFrames = frames,
+            warmupFrames = frames,
+            maxDropFraction = MAX_LATE_FRACTION,
+            counted = "shown late",
+        )
+    }
+
+    const val MAX_LATE_FRACTION = 0.05
+
+    /**
      * True when the source frame number moved backwards or further than playback can advance between
      * two checks: a seek that completed between ticks, which must restart the budget window.
      */

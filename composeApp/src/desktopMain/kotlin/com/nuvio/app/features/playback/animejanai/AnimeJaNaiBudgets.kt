@@ -98,6 +98,8 @@ internal class LiveBudgetMonitor(
     private val warmupFrames: Long = 48,
     private val maxDropFraction: Double = 0.02,
     private val breachWindows: Int = 2,
+    /** How a counted frame is described in the breach text. */
+    private val counted: String = "dropped",
 ) {
     private var warmupEndFrame: Long? = null
     private var windowStartFrame = 0L
@@ -133,7 +135,7 @@ internal class LiveBudgetMonitor(
         if (dropped > frames * maxDropFraction) {
             consecutiveBreaches++
             if (consecutiveBreaches >= breachWindows) {
-                return "$dropped of $frames frames dropped in steady playback"
+                return "$dropped of $frames frames $counted in steady playback"
             }
         } else {
             consecutiveBreaches = 0

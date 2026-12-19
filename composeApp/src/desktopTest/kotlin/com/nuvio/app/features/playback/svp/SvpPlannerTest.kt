@@ -142,6 +142,25 @@ class SvpPlannerTest {
     }
 
     @Test
+    fun sustainedLateFramesBreachButOccasionalOnesDoNot() {
+        // 41 fps: 123-frame windows. 20% late (the 4K Dolby Vision record) breaches after warmup and two windows.
+        val late = SvpPlanner.lateFrameMonitor(41.225)
+        var count = 0L
+        val breach = (1L..2000L).firstNotNullOfOrNull { frame ->
+            if (frame % 5 == 0L) count++
+            late.sample(frame, count, steady = true)
+        }
+        assertTrue(breach?.contains("shown late") == true, "breach text: $breach")
+        // 2% late stays within the budget.
+        val healthy = SvpPlanner.lateFrameMonitor(41.225)
+        var few = 0L
+        assertNull((1L..2000L).firstNotNullOfOrNull { frame ->
+            if (frame % 50 == 0L) few++
+            healthy.sample(frame, few, steady = true)
+        })
+    }
+
+    @Test
     fun componentVersionsAreParsed() {
         val xml = """
             <Packages><Package><Name>core.flow64vs</Name><Version>4.6.0.274</Version></Package>
