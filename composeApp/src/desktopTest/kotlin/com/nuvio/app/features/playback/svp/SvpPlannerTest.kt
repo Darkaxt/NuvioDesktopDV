@@ -117,6 +117,9 @@ class SvpPlannerTest {
         assertTrue("block:{w:16,overlap:2}" in script)
         assertTrue("else 23.976000" in script)
         assertTrue("smooth.set_output()" in script)
+        // The stale kernel-cache address is cleared before the plugins load (crash on re-initialisation).
+        val clear = script.indexOf("SetEnvironmentVariableW(\"__SVP_BINARY_CACHE\", None)")
+        assertTrue(clear in 0 until script.indexOf("LoadPlugin"))
 
         val path = Paths.get("""C:\Users\Ünïcode\svp-1.vpy""")
         val filter = SvpPlanner.filter(path, 8, 4)
