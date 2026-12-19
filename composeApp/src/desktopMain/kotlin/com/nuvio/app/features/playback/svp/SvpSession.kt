@@ -3,6 +3,7 @@ package com.nuvio.app.features.playback.svp
 import co.touchlab.kermit.Logger
 import com.nuvio.app.features.playback.animejanai.AnimeJaNaiBudgets
 import com.nuvio.app.features.playback.animejanai.EnhancementStatus
+import com.nuvio.app.features.playback.animejanai.InterpolationSwitch
 import com.nuvio.app.features.playback.animejanai.LiveBudgetMonitor
 import com.nuvio.app.features.playback.classification.AnimationToggleState
 import com.nuvio.app.features.playback.classification.playbackToggleState
@@ -49,7 +50,7 @@ internal class SvpSession(
     private val scriptDir: Path = defaultScriptDir(),
     private val manager: SvpManagerLifecycle = SvpManagerLifecycle.shared,
     private val metricsLog: InterpolationMetricsLog = InterpolationMetricsLog.shared,
-) {
+) : InterpolationSwitch {
     private val log = Logger.withTag("SVP")
     private val worker = ThreadPoolExecutor(0, 1, 30L, TimeUnit.SECONDS, LinkedBlockingQueue()) { runnable ->
         Thread(runnable, "nuvio-svp").apply { isDaemon = true }
@@ -67,6 +68,12 @@ internal class SvpSession(
 
     private val _status = MutableStateFlow(EnhancementStatus.Off)
     val status: StateFlow<EnhancementStatus> = _status.asStateFlow()
+
+    private val _enabled = MutableStateFlow<Boolean?>(null)
+    /** The user's per-video switch: on at each new stream with a plan, null without one. */
+    override val enabled: StateFlow<Boolean?> = _enabled.asStateFlow()
+    /** The latest live breach text, shown in the warning when the lowest target still falls behind. */
+    @Volatile private var lastBreach: String? = null
 
     // Mutated on the worker thread only.
     @Volatile private var plan: SvpStartPlan? = null
@@ -155,6 +162,8 @@ internal class SvpSession(
                 metrics?.onNewNativePlayer()
             } else {
                 finishMetrics()
+                _enabled.value = if (startPlan != null) true else null
+                lastBreach = null
                 metrics = startPlan?.takeIf { it.collectMetrics && metricsWanted() }?.let { started ->
                     warmGpuIdentity()
                     metricsOptOuts = PlayerSettingsRepository.interpolationMetricsOptOuts
@@ -177,7 +186,11 @@ internal class SvpSession(
             // Only SVP needs Manager.
             if (startPlan?.backend == InterpolationBackend.Svp) holdManager() else releaseManager()
             if (startPlan != null) {
-                _status.value = EnhancementStatus(EnhancementStatus.Kind.Pending, "Waiting for video")
+                _status.value = if (_enabled.value == false) {
+                    EnhancementStatus(EnhancementStatus.Kind.Skipped, TURNED_OFF)
+                } else {
+                    EnhancementStatus(EnhancementStatus.Kind.Pending, "Waiting for video")
+                }
             }
         }
     }
@@ -332,6 +345,22 @@ internal class SvpSession(
         }
     }
 
+    /** The in-video switch: off removes interpolation from this video; on tries it again, even after a failure. */
+    override fun set(enabled: Boolean) {
+        worker.execute {
+            if (plan == null || _enabled.value == null || _enabled.value == enabled) return@execute
+            _enabled.value = enabled
+            if (!enabled) {
+                removeFilter()
+                _status.value = _status.value.copy(kind = EnhancementStatus.Kind.Skipped, reason = TURNED_OFF, outputFps = null, warning = null)
+            } else {
+                disabledForStream = false
+                decidedKey = null // re-evaluated on the next tick
+                _status.value = EnhancementStatus(EnhancementStatus.Kind.Pending, "Turning on")
+            }
+        }
+    }
+
     suspend fun observeToggle(toggleState: StateFlow<AnimationToggleState>) {
         var last: Boolean? = null
         toggleState.collect { state ->
@@ -343,7 +372,7 @@ internal class SvpSession(
 
     private fun evaluate() {
         val backend = (plan ?: return).backend
-        if (!svpEligible || disabledForStream) return
+        if (!svpEligible || disabledForStream || _enabled.value == false) return
         val width = intProperty("video-dec-params/w") ?: return
         val height = intProperty("video-dec-params/h") ?: return
         if (width <= 0 || height <= 0) return
@@ -378,6 +407,12 @@ internal class SvpSession(
         val decision = SvpPlanner.plan(SvpInput(sourceFps, displayFps, width, height, gamma, learnedLimit, backend))
         metrics?.let { recordSource(it, width, height, sourceFps, gamma) }
         val current = inserted
+        // Fell behind before at this (the lowest) target: advise, never block.
+        val warning = if (decision is SvpDecision.Interpolate && learnedLimit != null && decision.targetMilli >= learnedLimit) {
+            fellBehindWarning(decision.targetFps)
+        } else {
+            null
+        }
         if (decision is SvpDecision.Skip) {
             metrics?.onSkip(decision.reason, displayFps)
             removeFilter()
@@ -393,7 +428,16 @@ internal class SvpSession(
             val limited = unlimited is SvpDecision.Interpolate && unlimited.targetMilli > decision.targetMilli
             record.onPlan(displayFps, decision.targetFps, decision.targetMilli, decision.capabilityClass, limited)
         }
-        if (current == decision && insertedBufferedFrames == bufferedFrames && filterPresent()) return
+        if (current == decision && insertedBufferedFrames == bufferedFrames && filterPresent()) {
+            // Same target after a breach: keep interpolating and show the latest evaluation.
+            val status = _status.value
+            _status.value = if (status.kind == EnhancementStatus.Kind.Active) {
+                status.copy(reason = "Interpolating with ${backendName()}", warning = warning)
+            } else {
+                status.copy(warning = warning)
+            }
+            return
+        }
         removeFilter()
         metrics?.onSetupStarted()
         val filter = when (backend) {
@@ -405,7 +449,7 @@ internal class SvpSession(
                     return
                 }
                 metrics?.onBackendSettings(
-                    "super={pel:2,gpu:1} block=${decision.blockWidth} algo=13 buffered-frames=$bufferedFrames " +
+                    "super=${SvpPlanner.superParams(decision.resolutionClass)} block=${decision.blockWidth} algo=13 buffered-frames=$bufferedFrames " +
                         "concurrent-frames=${SvpPlanner.concurrentFrames()}",
                 )
                 SvpPlanner.filter(script, bufferedFrames, SvpPlanner.concurrentFrames())
@@ -441,6 +485,7 @@ internal class SvpSession(
             EnhancementStatus.Kind.Pending, "Starting",
             inputWidth = width, inputHeight = height,
             sourceFps = decision.sourceFps, outputFps = decision.targetFps,
+            warning = warning,
         )
     }
 
@@ -514,9 +559,13 @@ internal class SvpSession(
         metrics?.onBreach()
         log.w { "budget breach class=${active.capabilityClass} target=${active.targetMilli}: $breach ($lastTiming)" }
         capability.recordBreach(active.capabilityClass, active.targetMilli)
-        // The next evaluation sees the recorded breach and picks a lower divisor, or skips.
+        lastBreach = breach
+        liveMonitor.reset()
+        lateMonitor.reset()
+        // The next evaluation sees the recorded breach and picks a lower divisor, or keeps the lowest one
+        // and shows the warning. Interpolation keeps running meanwhile.
         decidedKey = null
-        _status.value = status.copy(kind = EnhancementStatus.Kind.Pending, reason = "Lowering the target after frame drops ($breach)")
+        _status.value = status.copy(reason = "Lowering the target after frame drops ($breach)")
     }
 
     private fun backendName(): String = plan?.backend?.label ?: InterpolationBackend.Svp.label
@@ -565,6 +614,11 @@ internal class SvpSession(
 
     private fun filterPresent(): Boolean = stringProperty("vf").contains(SvpRuntime.FILTER_LABEL)
 
+    private fun fellBehindWarning(targetFps: Double): String {
+        val evidence = lastBreach?.let { " ($it)" } ?: " on an earlier video"
+        return "Fell behind at %.2f fps%s. Turn Interpolation off for this video if motion stutters.".format(targetFps, evidence)
+    }
+
     private fun removeFilter() {
         metrics?.onInactive()
         if (inserted != null || filterPresent()) command("vf", "remove", "@${SvpRuntime.FILTER_LABEL}")
@@ -610,6 +664,7 @@ internal class SvpSession(
         stringProperty(name).trim().toDoubleOrNull()?.takeIf { it > 0 }
 
     companion object {
+        private const val TURNED_OFF = "Turned off for this video"
         /** Latest playback timing counters of the active SVP filter, for logs and the debug status. */
         @Volatile
         internal var lastTiming: String? = null

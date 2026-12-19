@@ -73,7 +73,7 @@ object DesktopDebugControl {
     )
     private val allowedPlayerEvents = setOf(
         "cursorActivity", "toggleChrome", "toggle", "seekBack", "seekForward", "back",
-        "videoSettings", "sources", "audio", "subtitles", "enhancementAnimationToggle", "enhancementDismissed",
+        "videoSettings", "sources", "audio", "subtitles", "enhancementAnimationToggle", "enhancementInterpolationToggle", "enhancementDismissed",
         "playNextEpisode",
     )
 
@@ -445,6 +445,8 @@ object DesktopDebugControl {
             buildJsonObject {
                 put("kind", it.kind.name)
                 put("reason", it.reason)
+                put("warning", it.warning)
+                put("enabled", ActivePlaybackEnhancement.interpolationSwitch.value?.enabled?.value)
                 if (it.inputWidth != null) put("input", "${it.inputWidth}x${it.inputHeight}")
                 put("sourceFps", it.sourceFps)
                 put("outputFps", it.outputFps)

@@ -115,8 +115,9 @@ internal object SvpPlanner {
             return SvpDecision.Skip("No refresh-rate divisor between %.0f and %.0f fps".format(source * MIN_GAIN, cap))
         }
         val sustainable = candidates.filter { input.breachedTargetMilli == null || it < input.breachedTargetMilli }
-        val target = sustainable.maxOrNull()
-            ?: return SvpDecision.Skip("Not sustainable on this machine (frame drops at %.2f fps)".format(candidates.min() / 1000.0))
+        // Learned breaches only lower the target. At the lowest divisor it still runs: the player warns
+        // and the user decides with the per-video switch.
+        val target = sustainable.maxOrNull() ?: candidates.min()
         val blockWidth = if (resolutionClass == "1080") 16 else 32
         return SvpDecision.Interpolate(
             source, target, blockWidth, resolutionClass, capabilityClass(resolutionClass, input.gamma, input.backend),
@@ -178,11 +179,20 @@ internal object SvpPlanner {
         (current * 2).coerceAtMost(MAX_BUFFERED_FRAMES).takeIf { it > current }
 
     /**
+     * SVP super-clip settings by source size. Half-pixel precision (pel 2) builds a search image at twice
+     * the frame size: affordable at 1080p, but 7680x4320 per frame for 4K, where 4K DV playback fell
+     * behind (about 20% of frames late at 41 fps). Larger sources use full-pixel precision, as SVP's own
+     * 4K profiles do.
+     */
+    fun superParams(resolutionClass: String): String =
+        if (resolutionClass == "1080") "{pel:2,gpu:1}" else "{pel:1,gpu:1}"
+
+    /**
      * The VapourSynth script for [decision]. 10-bit sources keep their depth for the rendered
      * frames; motion analysis runs on an 8-bit copy, as SVP's own generator does.
      */
     fun script(decision: SvpDecision.Interpolate, flow1: Path, flow2: Path): String {
-        val superParams = "{pel:2,gpu:1}"
+        val superParams = superParams(decision.resolutionClass)
         val analyseParams = "{block:{w:${decision.blockWidth},overlap:2},main:{search:{coarse:{distance:-10}}},refine:[{thsad:200}]}"
         val smoothParams = "{rate:{num:${decision.targetMilli},den:1000,abs:true},algo:13,mask:{area:100},scene:{}}"
         val fallbackFps = "%.6f".format(java.util.Locale.ROOT, decision.sourceFps)

@@ -29,8 +29,11 @@ internal class SvpCapability(
     companion object {
         fun defaultEnvironment(runtime: SvpRuntime): String {
             val versions = runtime.componentVersions().toSortedMap().entries.joinToString(";") { "${it.key}=${it.value}" }
-            return "${AnimeJaNaiBudgets.gpuIdentity}|${NativePlayerBridge.libmpvIdentity()}|$versions"
+            return "${AnimeJaNaiBudgets.gpuIdentity}|${NativePlayerBridge.libmpvIdentity()}|$versions|$SCRIPT_GENERATION"
         }
+
+        /** Bumped when the generated script's cost changes, so limits learned with the old one are dropped. */
+        private const val SCRIPT_GENERATION = "script-2"
 
         private fun sha256(text: String): String =
             MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }

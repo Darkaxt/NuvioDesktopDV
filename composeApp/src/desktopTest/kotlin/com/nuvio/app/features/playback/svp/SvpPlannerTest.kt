@@ -31,6 +31,9 @@ class SvpPlannerTest {
         val svp = assertIs<SvpDecision.Interpolate>(SvpPlanner.plan(uhd.copy(backend = InterpolationBackend.Svp)))
         assertEquals(60_000, svp.targetMilli)
         assertEquals("2160-hdr", svp.capabilityClass)
+        // 4K analysis searches at full-pixel precision; 1080p keeps half-pixel.
+        assertEquals("{pel:1,gpu:1}", SvpPlanner.superParams(svp.resolutionClass))
+        assertEquals("{pel:2,gpu:1}", SvpPlanner.superParams("1080"))
         // A fruc breach at 120 lowers only fruc's target.
         val lowered = assertIs<SvpDecision.Interpolate>(SvpPlanner.plan(uhd.copy(breachedTargetMilli = 120_000)))
         assertEquals(60_000, lowered.targetMilli)
@@ -65,11 +68,12 @@ class SvpPlannerTest {
     }
 
     @Test
-    fun learnedBreachesPickALowerDivisorOrSkip() {
+    fun learnedBreachesLowerTheTargetButNeverSkip() {
         val lowered = assertIs<SvpDecision.Interpolate>(SvpPlanner.plan(input(display = 144.0, breached = 144_000)))
         assertEquals(72_000, lowered.targetMilli)
-        val skipped = assertIs<SvpDecision.Skip>(SvpPlanner.plan(input(display = 60.0, breached = 60_000)))
-        assertTrue(skipped.reason.startsWith("Not sustainable"))
+        // Breached at the lowest divisor: it still interpolates there; the user decides.
+        val lowest = assertIs<SvpDecision.Interpolate>(SvpPlanner.plan(input(display = 60.0, breached = 60_000)))
+        assertEquals(60_000, lowest.targetMilli)
     }
 
     @Test

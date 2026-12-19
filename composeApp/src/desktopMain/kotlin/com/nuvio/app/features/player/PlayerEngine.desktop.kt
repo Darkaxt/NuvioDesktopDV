@@ -232,9 +232,12 @@ private fun NativePlayerSurface(
         val svpStatus = controller.svp.status
         ActivePlaybackEnhancement.status.value = status
         ActivePlaybackEnhancement.svpStatus.value = svpStatus
+        val interpolationSwitch = controller.svp
+        ActivePlaybackEnhancement.interpolationSwitch.value = interpolationSwitch
         onDispose {
             ActivePlaybackEnhancement.status.compareAndSet(status, null)
             ActivePlaybackEnhancement.svpStatus.compareAndSet(svpStatus, null)
+            ActivePlaybackEnhancement.interpolationSwitch.compareAndSet(interpolationSwitch, null)
         }
     }
 

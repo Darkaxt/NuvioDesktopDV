@@ -330,7 +330,10 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
     } else {
         null
     }
-    SideEffect { enhancementAnimationToggle = enhancementControls?.toggleAnimation }
+    SideEffect {
+        enhancementAnimationToggle = enhancementControls?.toggleAnimation
+        enhancementInterpolationToggle = enhancementControls?.toggleInterpolation
+    }
     val controlChapters = chapters.mapIndexed { index, chapter ->
         PlayerControlChapter(
             startMs = chapter.startMs,
@@ -1173,6 +1176,7 @@ internal fun PlayerScreenRuntime.handlePlayerControlsEvent(type: String, value: 
         }
         "streamInfo" -> refreshStreamInfo()
         "enhancementAnimationToggle" -> enhancementAnimationToggle?.invoke()
+        "enhancementInterpolationToggle" -> enhancementInterpolationToggle?.invoke()
         "enhancementDismissed" -> showEnhancementPanel = false
         "selectChapter" -> {
             selectChapter(value.toInt())

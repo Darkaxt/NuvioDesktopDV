@@ -18,6 +18,8 @@ import nuvio.composeapp.generated.resources.animation_toggle_suggested_desc
 import nuvio.composeapp.generated.resources.animation_toggle_title
 import nuvio.composeapp.generated.resources.player_enhancement_active
 import nuvio.composeapp.generated.resources.player_enhancement_failed
+import nuvio.composeapp.generated.resources.player_enhancement_interpolation_desc
+import nuvio.composeapp.generated.resources.player_enhancement_interpolation_toggle
 import nuvio.composeapp.generated.resources.player_enhancement_off
 import nuvio.composeapp.generated.resources.player_enhancement_pending
 import nuvio.composeapp.generated.resources.player_enhancement_prepare_note
@@ -40,6 +42,7 @@ internal val enhancementPanelSupported: Boolean
 internal class PlayerEnhancementControls(
     val state: PlayerControlEnhancementState,
     val toggleAnimation: (() -> Unit)?,
+    val toggleInterpolation: (() -> Unit)? = null,
 )
 
 /**
@@ -68,6 +71,8 @@ internal fun rememberPlayerEnhancementControls(
     val status = statusFlow?.collectAsState()?.value
     val svpStatusFlow by ActivePlaybackEnhancement.svpStatus.collectAsState()
     val svpStatus = svpStatusFlow?.collectAsState()?.value
+    val interpolationSwitch by ActivePlaybackEnhancement.interpolationSwitch.collectAsState()
+    val interpolationEnabled = interpolationSwitch?.enabled?.collectAsState()?.value
     val runtimeControls = remember { com.nuvio.app.features.playback.animejanai.platformAnimeJaNaiRuntimeControls() }
     val runtimeActivity = runtimeControls?.state?.collectAsState()?.value?.activity
     val state = PlayerControlEnhancementState(
@@ -84,6 +89,11 @@ internal fun rememberPlayerEnhancementControls(
         // SVP is shown once it is enabled (Off means the global switch is off).
         svpHeadline = svpStatus?.takeIf { it.kind != EnhancementStatus.Kind.Off }?.svpHeadline().orEmpty(),
         svpReason = svpStatus?.takeIf { it.kind != EnhancementStatus.Kind.Off }?.reason.orEmpty(),
+        svpWarning = svpStatus?.takeIf { it.kind != EnhancementStatus.Kind.Off }?.warning.orEmpty(),
+        interpolationAvailable = interpolationEnabled != null,
+        interpolationLabel = stringResource(Res.string.player_enhancement_interpolation_toggle),
+        interpolationDescription = stringResource(Res.string.player_enhancement_interpolation_desc),
+        interpolationChecked = interpolationEnabled == true,
         animationAvailable = toggle != null,
         animationLabel = stringResource(Res.string.animation_toggle_title),
         animationDescription = if (toggle == null) {
@@ -100,7 +110,11 @@ internal fun rememberPlayerEnhancementControls(
         animationChecked = toggle?.enabled == true,
         animationError = toggle?.state?.error.orEmpty(),
     )
-    return PlayerEnhancementControls(state, toggle?.let { binding -> { binding.set(!binding.enabled) } })
+    return PlayerEnhancementControls(
+        state,
+        toggle?.let { binding -> { binding.set(!binding.enabled) } },
+        interpolationSwitch?.takeIf { interpolationEnabled != null }?.let { switch -> { switch.set(interpolationEnabled != true) } },
+    )
 }
 
 @Composable

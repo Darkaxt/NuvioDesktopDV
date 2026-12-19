@@ -2850,6 +2850,8 @@
     <string name="player_enhancement_svp_active">Interpolation: Active</string>
     <string name="player_enhancement_svp_skipped">Interpolation: Skipped</string>
     <string name="player_enhancement_svp_failed">Interpolation: Failed</string>
+    <string name="player_enhancement_interpolation_toggle">Interpolation</string>
+    <string name="player_enhancement_interpolation_desc">Smooth motion for this video only</string>
     <string name="player_enhancement_prepare_note">It is prepared now and starts in this video as soon as it is ready.</string>
     <string name="calendar_title">Calendar</string>
     <string name="calendar_today">Today</string>

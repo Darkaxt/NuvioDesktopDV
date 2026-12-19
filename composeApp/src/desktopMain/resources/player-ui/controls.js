@@ -91,6 +91,10 @@ const enhancementNote = document.getElementById("enhancementNote");
 const enhancementSvpStatus = document.getElementById("enhancementSvpStatus");
 const enhancementSvpHeadline = document.getElementById("enhancementSvpHeadline");
 const enhancementSvpReason = document.getElementById("enhancementSvpReason");
+const enhancementSvpWarning = document.getElementById("enhancementSvpWarning");
+const enhancementInterpolationRow = document.getElementById("enhancementInterpolationRow");
+const enhancementInterpolationLabel = document.getElementById("enhancementInterpolationLabel");
+const enhancementInterpolationDescription = document.getElementById("enhancementInterpolationDescription");
 const enhancementAnimationRow = document.getElementById("enhancementAnimationRow");
 const enhancementAnimationLabel = document.getElementById("enhancementAnimationLabel");
 const enhancementAnimationDescription = document.getElementById("enhancementAnimationDescription");
@@ -2517,6 +2521,13 @@ const renderEnhancementModal = () => {
   enhancementSvpStatus.hidden = !model.svpHeadline;
   enhancementSvpHeadline.textContent = model.svpHeadline || "";
   enhancementSvpReason.textContent = model.svpReason || "";
+  enhancementSvpWarning.textContent = model.svpWarning || "";
+  enhancementInterpolationRow.hidden = !model.interpolationAvailable;
+  const interpolationChecked = Boolean(model.interpolationChecked);
+  enhancementInterpolationRow.setAttribute("aria-checked", interpolationChecked ? "true" : "false");
+  enhancementInterpolationRow.classList.toggle("checked", interpolationChecked);
+  enhancementInterpolationLabel.textContent = model.interpolationLabel || "Interpolation";
+  enhancementInterpolationDescription.textContent = model.interpolationDescription || "";
   enhancementAnimationRow.hidden = !model.animationAvailable;
   const checked = Boolean(model.animationChecked);
   enhancementAnimationRow.setAttribute("aria-checked", checked ? "true" : "false");
@@ -3603,6 +3614,11 @@ sourceList.addEventListener("scroll", () => {
 enhancementCloseButton.addEventListener("click", event => {
   event.stopPropagation();
   closePlayerModal();
+});
+
+enhancementInterpolationRow.addEventListener("click", event => {
+  event.stopPropagation();
+  send("enhancementInterpolationToggle", 0);
 });
 
 enhancementAnimationRow.addEventListener("click", event => {
