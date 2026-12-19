@@ -1,6 +1,12 @@
 # NuvioDesktop Personal Fork Parity Specification
 
 
+## 2026-12-19 Per-video interpolation switch, advisory warning, 4K pel 1 -> 0.1.44-nuviodv.43
+- Owner request: never decide on his behalf that interpolation is "not sustainable"; give an in-video toggle, or a warning with the latest evaluation suggesting turning it off. 758bb0994: learned breaches only lower the target (no Skip at the lowest divisor); the Enhancements panel has an Interpolation switch for the current video (off removes the filter, on re-evaluates and retries after a failure; a same-stream retry keeps the choice, a new stream starts on); at or above the learned breach the panel shows "Fell behind at N fps (latest breach). Turn Interpolation off for this video if motion stutters." A breach at the lowest target keeps the status Active and does not reinsert. SVP above 1080p uses {pel:1,gpu:1} (1080 keeps pel:2); SvpCapability environment carries SCRIPT_GENERATION script-2, dropping old learned limits.
+- Tests: gated desktopTest playback.* + player.* 576/0. TMDB key count 0.
+- Audit pending: the deferred "Audit NuvioDesktopDV" task (20261220T080500Z, quota; Astra 22% and Fable 2% weekly) covers this range.
+- Bump 5d831d415 (0.1.44-nuviodv.43, VERSION_CODE 92). Publish run 50442647910 (Windows only) success; normal release targeting 5d831d415; MSI sha256 48702e613d84be862972888bd56a65d0ea348c788603855eeeac8ea0e4a81015 matches SHA256SUMS. Packaged AppVersionConfig 0.1.44-nuviodv.43, five config classes present, updater references NuvioDesktopDV.
+
 ## 2026-12-19 Interpolation budget counts late frames -> 0.1.44-nuviodv.42
 - Owner report: loss of fluidity with SVP on 4K Dolby Vision P8 (23.976 -> 41.2 fps). Its metrics record: 259 presentation drops but 4,697 late (vo-delayed) and 1,866 mistimed frames in 534 s; the drop-only live budget never reacted. 0ce4f883d adds a second live monitor (SvpPlanner.lateFrameMonitor): over 5% of frames shown late in two consecutive 3 s windows is a budget breach like a drop breach (lower divisor or skip for that class). Both monitors advance every steady tick and reset together.
 - Tests: gated desktopTest playback.* 78/0 (new SvpPlannerTest.sustainedLateFramesBreachButOccasionalOnesDoNot). TMDB key count 0.
