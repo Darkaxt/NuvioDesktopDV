@@ -1278,6 +1278,7 @@
     <string name="settings_playback_option_original">Original language</string>
     <string name="settings_playback_option_original_hint">Requires TMDB enrichment to be enabled</string>
     <string name="settings_playback_option_forced">Forced</string>
+    <string name="player_subtitle_sdh">SDH</string>
     <string name="settings_playback_option_none">None</string>
     <string name="settings_playback_addon_subtitle_startup_all">All addon subtitles</string>
     <string name="settings_playback_addon_subtitle_startup_all_description">Prefetch and attach all addon subtitles before playback. Slowest startup.</string>
@@ -2849,7 +2850,7 @@
     <string name="player_enhancement_svp_active">Interpolation: Active</string>
     <string name="player_enhancement_svp_skipped">Interpolation: Skipped</string>
     <string name="player_enhancement_svp_failed">Interpolation: Failed</string>
-    <string name="player_enhancement_prepare_note">It is prepared automatically after you close the player and used from then on.</string>
+    <string name="player_enhancement_prepare_note">It is prepared now and starts in this video as soon as it is ready.</string>
     <string name="calendar_title">Calendar</string>
     <string name="calendar_today">Today</string>
     <string name="calendar_tomorrow">Tomorrow</string>

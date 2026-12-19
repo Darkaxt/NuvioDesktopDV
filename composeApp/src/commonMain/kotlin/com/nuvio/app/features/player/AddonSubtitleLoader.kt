@@ -134,6 +134,8 @@ private suspend fun parseAddonSubtitles(response: String, request: SubtitleAddon
     return subtitles.mapIndexedNotNull { index, element ->
         val obj = element as? JsonObject ?: return@mapIndexedNotNull null
         val url = obj.stringValue("url") ?: return@mapIndexedNotNull null
+        // NuvioDV: an add-on error placeholder (AIOStreams "error.[...]") is not a subtitle.
+        if (obj.stringValue("id")?.startsWith("error.", ignoreCase = true) == true) return@mapIndexedNotNull null
         val language = listOf("lang", "language", "languageCode", "locale", "label")
             .firstNotNullOfOrNull(obj::stringValue) ?: "unknown"
         val addonProvidedId = obj.stringValue("id")

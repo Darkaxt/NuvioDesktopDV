@@ -58,6 +58,8 @@ import nuvio.composeapp.generated.resources.compose_player_languages
 import nuvio.composeapp.generated.resources.compose_player_none
 import nuvio.composeapp.generated.resources.compose_player_style
 import nuvio.composeapp.generated.resources.compose_player_subtitles
+import nuvio.composeapp.generated.resources.compose_player_track_number
+import nuvio.composeapp.generated.resources.player_subtitle_sdh
 import nuvio.composeapp.generated.resources.settings_playback_option_forced
 import nuvio.composeapp.generated.resources.subtitle_language_unknown
 import org.jetbrains.compose.resources.stringResource
@@ -133,6 +135,12 @@ fun SubtitleModal(
         buildSubtitleSelectionOptions(activeLanguageKey, subtitleTracks, addonSubtitles)
     }
     val keyedOptions = remember(options) { options.withDuplicateSafeLazyKeys { it.id } }
+    // Built-in tracks that would otherwise read the same get their track number.
+    val ambiguousTrackIndexes = remember(options) {
+        options.mapNotNull { (it as? SubtitleSelectionOption.BuiltIn)?.track }
+            .groupBy { Triple(it.label?.takeIf(String::isNotBlank) ?: it.language, it.isForced, it.isHearingImpaired) }
+            .values.filter { it.size > 1 }.flatten().mapTo(HashSet()) { it.index }
+    }
     val selectedOptionId = pendingOptionId ?: playbackOptionId
     val languageListState = rememberLazyListState()
     val optionsListState = rememberLazyListState()
@@ -267,6 +275,8 @@ fun SubtitleModal(
                                         SubtitleOptionRow(
                                             option = option,
                                             selected = option.id == selectedOptionId,
+                                            showTrackNumber = option is SubtitleSelectionOption.BuiltIn &&
+                                                option.track.index in ambiguousTrackIndexes,
                                             onClick = {
                                                 pendingOptionId = option.id
                                                 when (option) {
@@ -408,6 +418,7 @@ private fun SubtitleOptionRow(
     option: SubtitleSelectionOption,
     selected: Boolean,
     onClick: () -> Unit,
+    showTrackNumber: Boolean = false,
 ) {
     val tokens = MaterialTheme.nuvio
     val sourceLabel: String
@@ -424,11 +435,12 @@ private fun SubtitleOptionRow(
                 option.track.language,
                 option.track.index,
             )
-            metadata = if (option.track.isForced) {
-                stringResource(Res.string.settings_playback_option_forced)
-            } else {
-                null
-            }
+            // Tracks of one language often differ only by their forced/SDH flags.
+            metadata = listOfNotNull(
+                stringResource(Res.string.settings_playback_option_forced).takeIf { option.track.isForced },
+                stringResource(Res.string.player_subtitle_sdh).takeIf { option.track.isHearingImpaired },
+                stringResource(Res.string.compose_player_track_number, option.track.index + 1).takeIf { showTrackNumber },
+            ).joinToString(" · ").ifEmpty { null }
         }
 
         is SubtitleSelectionOption.Addon -> {

@@ -1306,6 +1306,7 @@ internal class NativePlayerController(
 
     override fun getSubtitleTracks(): List<SubtitleTrack> {
         val externalTrackIds = externalSubtitleTrackIds()
+        val hearingImpairedIds = subtitleTrackIdsWithFlag("hearing-impaired")
         return decodeTracks { NativePlayerBridge.subtitleTracksJson(it) }
             .filterNot { it.id in externalTrackIds }
             .map { track ->
@@ -1321,17 +1322,21 @@ internal class NativePlayerController(
                         trackId = track.id,
                     ),
                     formatBadge = subtitleFormatBadgeForCodec(track.codec),
+                    isHearingImpaired = track.id in hearingImpairedIds,
                 )
             }
     }
 
-    private fun externalSubtitleTrackIds(): Set<String> {
+    private fun externalSubtitleTrackIds(): Set<String> = subtitleTrackIdsWithFlag("external")
+
+    /** Ids of subtitle tracks whose mpv track-list [flag] is "yes". */
+    private fun subtitleTrackIdsWithFlag(flag: String): Set<String> {
         val current = handle.takeIf { it != 0L } ?: return emptySet()
         val count = NativePlayerBridge.stringProperty(current, "track-list/count").toIntOrNull() ?: return emptySet()
         return (0 until count)
             .filter { index ->
                 NativePlayerBridge.stringProperty(current, "track-list/$index/type") == "sub" &&
-                    NativePlayerBridge.stringProperty(current, "track-list/$index/external") == "yes"
+                    NativePlayerBridge.stringProperty(current, "track-list/$index/$flag") == "yes"
             }
             .map { index -> NativePlayerBridge.stringProperty(current, "track-list/$index/id") }
             .toSet()

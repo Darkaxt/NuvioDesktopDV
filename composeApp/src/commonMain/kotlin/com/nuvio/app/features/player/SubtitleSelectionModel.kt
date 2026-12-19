@@ -53,7 +53,7 @@ internal fun List<AddonSubtitle>.findSelectedAddon(selectedId: String?): AddonSu
 
 internal fun subtitleTracksStructureKey(tracks: List<SubtitleTrack>): String =
     tracks.joinToString("\u0001") { track ->
-        "${track.index}\u0000${track.id}\u0000${track.language}\u0000${track.label}\u0000${track.isForced}\u0000${track.formatBadge}"
+        "${track.index}\u0000${track.id}\u0000${track.language}\u0000${track.label}\u0000${track.isForced}\u0000${track.formatBadge}\u0000${track.isHearingImpaired}"
     }
 
 internal fun addonSubtitlesStructureKey(subtitles: List<AddonSubtitle>): String =

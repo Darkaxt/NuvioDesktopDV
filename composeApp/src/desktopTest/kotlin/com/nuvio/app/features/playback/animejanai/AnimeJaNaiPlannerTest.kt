@@ -11,17 +11,14 @@ class AnimeJaNaiPlannerTest {
     private val start = AjnStartFacts(
         softwareDecoding = false,
         unavailableReason = null,
-        preparing = false,
         installing = false,
         titleKnown = true,
     )
 
     @Test
-    fun startSkipsOnlyWhilePreparationOrInstallOwnTheGpu() {
+    fun startSkipsOnlyWhileTheRuntimeInstalls() {
         // RTX VSR/HDR are not start facts: AnimeJaNai takes priority and the player turns them off.
         assertNull(AnimeJaNaiPlanner.startSkipReason(start))
-        // Ordinary playback starts (null plan) while a background preparation is running.
-        assertEquals(AnimeJaNaiPlanner.PREPARING_REASON, AnimeJaNaiPlanner.startSkipReason(start.copy(preparing = true)))
         assertEquals("The AnimeJaNai runtime is being installed", AnimeJaNaiPlanner.startSkipReason(start.copy(installing = true)))
         assertEquals("Software decoding is selected", AnimeJaNaiPlanner.startSkipReason(start.copy(softwareDecoding = true)))
         assertEquals("TensorRT missing", AnimeJaNaiPlanner.startSkipReason(start.copy(unavailableReason = "TensorRT missing")))

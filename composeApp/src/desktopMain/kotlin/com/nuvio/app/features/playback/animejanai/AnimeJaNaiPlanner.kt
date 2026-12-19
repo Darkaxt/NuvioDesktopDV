@@ -4,7 +4,6 @@ package com.nuvio.app.features.playback.animejanai
 internal data class AjnStartFacts(
     val softwareDecoding: Boolean,
     val unavailableReason: String?,
-    val preparing: Boolean,
     val installing: Boolean,
     val titleKnown: Boolean,
 )
@@ -35,15 +34,12 @@ internal sealed interface AjnStreamDecision {
 
 /** Pure AnimeJaNai decisions, kept separate from the native session for regression tests (spec P6). */
 internal object AnimeJaNaiPlanner {
-    /** Background preparation owns the GPU; this stream plays without AnimeJaNai. */
-    const val PREPARING_REASON = "Engines are being prepared in the background"
-
     /** Reason the stream must start without AnimeJaNai before any title check, or null. */
     fun startSkipReason(facts: AjnStartFacts): String? = when {
         facts.softwareDecoding -> "Software decoding is selected"
         facts.unavailableReason != null -> facts.unavailableReason
-        // Ordinary playback continues while a preparation or install owns the GPU.
-        facts.preparing -> PREPARING_REASON
+        // A running preparation does not block the start: the stream inserts the filter live once
+        // its engine is ready. Ordinary playback continues while the runtime installs.
         facts.installing -> "The AnimeJaNai runtime is being installed"
         !facts.titleKnown -> "Title is unknown"
         else -> null

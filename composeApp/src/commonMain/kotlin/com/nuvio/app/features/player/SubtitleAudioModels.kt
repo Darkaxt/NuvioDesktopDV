@@ -26,6 +26,8 @@ data class SubtitleTrack(
     val isSelected: Boolean = false,
     val isForced: Boolean = false,
     val formatBadge: SubtitleFormatBadge? = null,
+    /** Flagged for the deaf and hard of hearing (SDH) by the container. */
+    val isHearingImpaired: Boolean = false,
 )
 
 enum class SubtitleFormatBadge(val label: String) {

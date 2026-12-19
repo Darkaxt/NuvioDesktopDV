@@ -65,6 +65,8 @@ internal class AnimeJaNaiSession(
     private val nativeLock = Any()
     private var handle: Long = 0L
     @Volatile private var decidedKey: EngineKey? = null
+    /** Prepared-engine generation seen at the last decision; a newer one re-decides the stream. */
+    @Volatile private var decisionGeneration = 0L
     /** Profile selection for [decidedKey]'s stream (preferred profile first). */
     @Volatile private var selectionKeys: List<EngineKey> = emptyList()
     /** Profile of the inserted filter; changes when the live downgrade switches profiles. */
@@ -101,18 +103,10 @@ internal class AnimeJaNaiSession(
             AjnStartFacts(
                 softwareDecoding = settings.decoderPriority == 2,
                 unavailableReason = (runtime.availability() as? AnimeJaNaiRuntime.Availability.Unavailable)?.reason,
-                preparing = AnimeJaNaiPreparationController.isPreparing,
                 installing = AnimeJaNaiPreparationController.installer.isInstalling,
                 titleKnown = title != null,
             ),
-        )?.let { reason ->
-            if (reason == AnimeJaNaiPlanner.PREPARING_REASON) {
-                // Not a user step: the panel shows the background preparation's progress.
-                _status.value = EnhancementStatus(EnhancementStatus.Kind.PreparationRequired, reason)
-                return null
-            }
-            return skip(reason)
-        }
+        )?.let { reason -> return skip(reason) }
         title!!
         val profileId = ProfileRepository.activeProfileId.toString()
         val toggleState = runCatching { playbackToggleState(profileId, title) }.getOrElse { error -> return skip("Animation toggle unavailable: ${error.message}") }
@@ -268,8 +262,11 @@ internal class AnimeJaNaiSession(
         val fps = doubleProperty("container-fps") ?: doubleProperty("estimated-vf-fps") ?: 0.0
         val key = EngineKey.of(current.slot, width, height, fps)
         if (key == decidedKey) {
-            // Only an output-size skip is re-evaluated for the same stream (e.g. leaving a small window).
-            if (!skippedForOutput || !outputLargerThan(width, height)) return
+            // The same stream is re-evaluated once the engine it waits for is prepared, or after an
+            // output-size skip (e.g. leaving a small window).
+            val enginePrepared = preparationRequiredKey != null &&
+                AnimeJaNaiPreparationController.preparedGeneration.value != decisionGeneration
+            if (!enginePrepared && (!skippedForOutput || !outputLargerThan(width, height))) return
         }
         if (filterInserted) {
             // Actual stream change: never keep a required-mode filter for an unverified size.
@@ -282,6 +279,7 @@ internal class AnimeJaNaiSession(
         budgetDisabled = false
         liveMonitor.reset()
         decidedKey = key
+        decisionGeneration = AnimeJaNaiPreparationController.preparedGeneration.value
         selectionKeys = AnimeJaNaiPreparationController.selectionKeys(key)
         preparationRequiredKey = null
         skippedForOutput = false
@@ -310,11 +308,12 @@ internal class AnimeJaNaiSession(
                 return
             }
             is AjnStreamDecision.PreparationRequired -> {
-                // Built automatically once the player closes.
+                // Built now from this stream; the next tick after it is ready inserts the filter live.
                 preparationRequiredKey = decision.key
                 _status.value = EnhancementStatus(
                     EnhancementStatus.Kind.PreparationRequired, decision.reason, current.slot, width, height,
                 )
+                preparationSource?.let { source -> AnimeJaNaiPreparationController.prepareForPlayback(decision.key, source) }
                 return
             }
             is AjnStreamDecision.Insert -> decision

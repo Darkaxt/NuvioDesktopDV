@@ -30,7 +30,7 @@ sealed interface AnimeJaNaiPreparationState {
         val fps: Int,
         val elapsedSeconds: Int,
     ) : AnimeJaNaiPreparationState
-    /** Engine built; playback uses it from the next stream of this shape. */
+    /** Engine built; a playing stream that waits for it inserts the filter live. */
     data class Ready(val slot: Int, val width: Int, val height: Int, val fps: Int) : AnimeJaNaiPreparationState
     data class Failed(val slot: Int, val width: Int, val height: Int, val fps: Int, val reason: String) :
         AnimeJaNaiPreparationState
@@ -43,7 +43,8 @@ internal data class PreparationSource(val url: String, val headerLines: List<Str
  * Supervised engine preparation (spec P4): a hidden, windowless (`vo=null`) libmpv instance decodes
  * the title's own stream with nvdec and runs the filter in `stream-mode=prepare`, wakes it every
  * ~2 s with `vf-command aji poll ""` and finishes on the first non-`building` status
- * (`active` = ready). It never runs while a playback is active, and only one runs at a time.
+ * (`active` = ready). Only one runs at a time. Advance shapes never build during playback; the
+ * engine a playing stream needs is built right away, and that stream then inserts the filter live.
  *
  * Preparation only builds the engine; there is no benchmark. Playback's live frame-drop monitor is
  * the safety net (see [AnimeJaNaiBudgets]).
@@ -72,6 +73,10 @@ internal object AnimeJaNaiPreparationController {
     private val activePlaybacks = AtomicInteger(0)
 
     val isPreparing: Boolean get() = running.get()
+
+    private val _preparedGeneration = MutableStateFlow(0L)
+    /** Increments after every successful preparation. */
+    val preparedGeneration: StateFlow<Long> = _preparedGeneration.asStateFlow()
     val hasActivePlayback: Boolean get() = activePlaybacks.get() > 0
 
     internal fun onPlaybackStarted() {
@@ -145,16 +150,20 @@ internal object AnimeJaNaiPreparationController {
         }
     }
 
-    /** Starts the next automatic preparation when nothing else owns the GPU; no-op otherwise. */
+    /**
+     * Starts the next automatic preparation; no-op while one runs. The engine a stream needs is built
+     * even during playback; advance shapes only when no video plays.
+     */
     @Synchronized
     internal fun continueAutomatic() {
         if (!automaticStarted.get() || !automaticMode) return
-        if (running.get() || hasActivePlayback || installer.isInstalling) return
+        if (running.get() || installer.isInstalling) return
         if (runtime.availability() is AnimeJaNaiRuntime.Availability.Unavailable) return
         // A shape a real stream needed comes first: the user is waiting for it.
         _pending.value?.let { request ->
-            if (attempted.add(request.key.storageKey) && prepare(request.key, request.source) == null) return
+            if (attempted.add(request.key.storageKey) && prepare(request.key, request.source, duringPlayback = true) == null) return
         }
+        if (hasActivePlayback) return
         val slot = PlayerSettingsRepository.uiState.value.animeJaNaiProfile.slot
         for (shape in ADVANCE_SHAPES) {
             val key = EngineKey(slot, shape.width, shape.height, shape.fps)
@@ -199,11 +208,21 @@ internal object AnimeJaNaiPreparationController {
         if (!isPrepared(key)) _pending.value = PendingPreparation(key, source)
     }
 
+    /** Builds the engine a playing stream needs now (or after the running preparation). */
+    internal fun prepareForPlayback(key: EngineKey, source: PreparationSource) {
+        if (isPrepared(key)) {
+            _preparedGeneration.value += 1
+            return
+        }
+        rememberPending(key, source)
+        scope.launch { continueAutomatic() }
+    }
+
     /** Starts building [key]'s engine from [source]; returns a refusal reason, or null when started. */
-    fun prepare(key: EngineKey, source: PreparationSource): String? {
+    fun prepare(key: EngineKey, source: PreparationSource, duringPlayback: Boolean = false): String? {
         val availability = runtime.availability()
         if (availability is AnimeJaNaiRuntime.Availability.Unavailable) return availability.reason
-        if (activePlaybacks.get() > 0) return "Engine preparation cannot run during playback"
+        if (!duringPlayback && activePlaybacks.get() > 0) return "Engine preparation cannot run during playback"
         if (installer.isInstalling) return "The AnimeJaNai runtime is being installed"
         if (!running.compareAndSet(false, true)) return "Another engine preparation is already running"
         cancelRequested.set(false)
@@ -219,6 +238,7 @@ internal object AnimeJaNaiPreparationController {
             }
             // A pending engine is settled either way; a failure is not retried this session.
             _pending.compareAndSet(PendingPreparation(key, source), null)
+            if (failure == null) _preparedGeneration.value += 1
             _state.value = if (failure == null) {
                 AnimeJaNaiPreparationState.Ready(key.slot, key.width, key.height, key.fps)
             } else {
