@@ -1,6 +1,13 @@
 # NuvioDesktop Personal Fork Parity Specification
 
 
+## 2026-12-20 Upstream system tray, Gradle 9.9.4 -> 0.1.44-nuviodv.45
+- Upstream NuvioMedia/NuvioDesktop Dev 1e3982b6a (Windows close-to-tray, off by default) merged as 08ed3c3bd; fork tweak: tray tooltip "NuvioDV". No fork file touched by the merge; player_bridge.cpp unchanged.
+- Gradle wrapper 9.9.4 (5b31798d4; official distributionSha256Sum b2e94884...33de9f9b, official 9.9.x wrapper jar 621008af...), toolchain request weekly-20261219-nuvio-gradle.
+- Tests: gated desktopTest playback.* + player.* + core.window.* + settings.* 615/0 on Gradle 9.9.4. TMDB key count 0.
+- Audited by Fable at 08ed3c3bd (covering .42-.44 and this release): AUTHORIZE (0 blockers; shoulds #65, #66, #67 and nits fixed in the next release).
+- Bump ab2c81475 (0.1.44-nuviodv.45, VERSION_CODE 94). Publish run 50681834442 (Windows only) success; normal release targeting ab2c81475; MSI sha256 db3e2e26646ca8a9090063b864432b2bf4c3642f3c731d2392cad51cc4d81237 matches SHA256SUMS. Packaged AppVersionConfig 0.1.44-nuviodv.45, five config classes present, updater references NuvioDesktopDV.
+
 ## 2026-12-19 SVP crash on filter re-initialisation -> 0.1.44-nuviodv.44
 - Owner report: another crash while loading (no manual seek), with SVP updated. Dumps NuvioDV.exe.47036/52660 fault at the same place, svpflow2_vs.dll 4.7.0.325 +0x3a1e1 (the plugin files were not changed by the update). Disassembly: GetEnvironmentVariableA("__SVP_BINARY_CACHE") -> strtoull -> dereference. svpflow2 stores its GPU kernel-cache address in that process variable at SmoothFps creation; mpv tears the script and plugin down on every vf_vapoursynth re-initialisation, so the address dangles and the next creation reads freed memory (intermittent). Smoke test in SVP's own VapourSynth: the variable is set (13-digit address) at each creation; clearing it first works.
 - 0b4b822a2: the generated script clears __SVP_BINARY_CACHE (ctypes SetEnvironmentVariableW) before loading the plugins. #64 commented with the root cause.
