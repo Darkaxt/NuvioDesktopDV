@@ -1,19 +1,20 @@
 package com.nuvio.app.core.window
 
+import com.nuvio.app.features.player.desktop.DesktopPlayerPictureInPicture
 import com.sun.jna.Library
 import com.sun.jna.Native
 import com.sun.jna.Pointer
 
 /**
  * Whether the host can be showing the player's picture right now: the main window is visible and not
- * minimised, and the Windows session is not locked. Playback budgets are judged only while this holds;
+ * minimised, or the picture is in its own picture-in-picture window, and the Windows session is not locked. Playback budgets are judged only while this holds;
  * it reacts at once, unlike mpv's vsync estimate (a mean over its last 1000 vsyncs).
  */
 internal object DesktopPresentation {
     /** Maintained by the main window (visibility and minimised state). */
     @Volatile var windowShown: Boolean = true
 
-    fun hostPresenting(): Boolean = windowShown && !sessionLocked()
+    fun hostPresenting(): Boolean = (windowShown || DesktopPlayerPictureInPicture.isEnabled) && !sessionLocked()
 
     private interface User32 : Library {
         fun OpenInputDesktop(flags: Int, inherit: Boolean, access: Int): Pointer?
