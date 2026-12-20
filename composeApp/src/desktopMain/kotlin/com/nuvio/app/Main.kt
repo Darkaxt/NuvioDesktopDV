@@ -19,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import com.nuvio.app.core.storage.DesktopStorage
+import com.nuvio.app.core.window.DesktopPresentation
 import com.nuvio.app.core.window.DesktopSingleInstance
 import com.nuvio.app.core.window.DesktopSystemTrayIcon
 import com.nuvio.app.core.window.shouldHideWindowToTray
@@ -87,7 +88,9 @@ fun main(args: Array<String>) {
     if (DesktopHostOs.current == DesktopHostOs.WINDOWS && !smokeRun) {
         // A second start (also while the window is hidden to the tray) hands its links to the running
         // instance, which shows its window; two instances would share every local store.
-        val running = DesktopSingleInstance.acquireOrHandOff(DesktopStorage.rootDir.resolve("instance"), args) { handed ->
+        // Outside the storage root: sign-out wipes that folder, lock file included.
+        val instanceDir = java.nio.file.Paths.get(System.getenv("LOCALAPPDATA") ?: System.getProperty("user.home"), "NuvioDV", "instance")
+        val running = DesktopSingleInstance.acquireOrHandOff(instanceDir, args) { handed ->
             handleDesktopLaunchArgs(handed)
         }
         if (!running) kotlin.system.exitProcess(0)
@@ -202,6 +205,25 @@ fun main(args: Array<String>) {
                 // Windows fullscreen is emulated natively and isn't reflected by
                 // WindowPlacement, so it must be re-applied once the window peer exists.
                 fullscreenController.applyRestoredFullscreenState(window, windowState, wasFullscreenOnLastExit)
+            }
+            DisposableEffect(window) {
+                // Budgets are judged only while the picture can be on screen (DesktopPresentation).
+                fun update() {
+                    DesktopPresentation.windowShown = window.isVisible && (window.extendedState and java.awt.Frame.ICONIFIED) == 0
+                }
+                val components = object : java.awt.event.ComponentAdapter() {
+                    override fun componentShown(e: java.awt.event.ComponentEvent?) = update()
+                    override fun componentHidden(e: java.awt.event.ComponentEvent?) = update()
+                }
+                val states = java.awt.event.WindowStateListener { update() }
+                window.addComponentListener(components)
+                window.addWindowStateListener(states)
+                update()
+                onDispose {
+                    window.removeComponentListener(components)
+                    window.removeWindowStateListener(states)
+                    DesktopPresentation.windowShown = true
+                }
             }
             LaunchedEffect(window) {
                 DesktopSingleInstance.showRequests.collect { request ->

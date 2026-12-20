@@ -1,5 +1,6 @@
 package com.nuvio.app.features.playback.animejanai
 
+import com.nuvio.app.core.window.DesktopPresentation
 import com.nuvio.app.core.storage.DesktopStorage
 import com.nuvio.app.features.player.desktop.NativePlayerBridge
 import kotlinx.serialization.Serializable
@@ -96,10 +97,14 @@ internal class AnimeJaNaiBudgets(
 /**
  * Whether Windows is presenting the player's frames. With the window hidden, minimised or the session
  * locked, the compositor shows few or none (6 of 165 per second when measured on a locked session) and
- * mpv counts the rest as dropped: such playback must not be judged against the budget. Unknown rates
- * (no display-sync estimate) count as presenting.
+ * mpv counts the rest as dropped: such playback must not be judged against the budget. The host state
+ * ([DesktopPresentation]) answers at once; mpv's vsync estimate is a mean over 1000 vsyncs and only a
+ * backstop. Unknown rates (no display-sync estimate) count as presenting.
  */
 internal fun isPresenting(displayFps: Double?, estimatedDisplayFps: Double?): Boolean =
+    DesktopPresentation.hostPresenting() && estimateShowsPresenting(displayFps, estimatedDisplayFps)
+
+internal fun estimateShowsPresenting(displayFps: Double?, estimatedDisplayFps: Double?): Boolean =
     displayFps == null || estimatedDisplayFps == null || displayFps <= 1.0 || estimatedDisplayFps >= displayFps * 0.5
 
 internal class LiveBudgetMonitor(

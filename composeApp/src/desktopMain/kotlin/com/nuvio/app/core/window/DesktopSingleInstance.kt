@@ -38,7 +38,14 @@ internal object DesktopSingleInstance {
         return try {
             Files.createDirectories(requests)
             val opened = FileChannel.open(dir.resolve("instance.lock"), StandardOpenOption.CREATE, StandardOpenOption.WRITE)
-            val acquired = opened.tryLock()
+            // A restart (app icon change, update) may still be finishing the previous process's exit.
+            var acquired = opened.tryLock()
+            var waited = 0L
+            while (acquired == null && waited < HANDOFF_GRACE_MILLIS) {
+                Thread.sleep(LOCK_RETRY_MILLIS)
+                waited += LOCK_RETRY_MILLIS
+                acquired = opened.tryLock()
+            }
             if (acquired == null) {
                 opened.close()
                 handOff(requests, args)
@@ -54,6 +61,17 @@ internal object DesktopSingleInstance {
             true
         }
     }
+
+    /** Releases the lock before this process starts its own replacement (restart after an icon change). */
+    fun release() {
+        runCatching { lock?.release() }
+        runCatching { channel?.close() }
+        lock = null
+        channel = null
+    }
+
+    private const val HANDOFF_GRACE_MILLIS = 2_000L
+    private const val LOCK_RETRY_MILLIS = 100L
 
     private fun handOff(requests: Path, args: Array<String>) {
         val temp = Files.createTempFile(requests, "request", ".tmp")

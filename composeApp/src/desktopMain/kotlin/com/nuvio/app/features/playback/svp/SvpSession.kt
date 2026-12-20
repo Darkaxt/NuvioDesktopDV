@@ -73,6 +73,8 @@ internal class SvpSession(
     private val _enabled = MutableStateFlow<Boolean?>(null)
     /** The user's per-video switch: on at each new stream with a plan, null without one. */
     override val enabled: StateFlow<Boolean?> = _enabled.asStateFlow()
+    /** The switch was turned off by a failure, not by the user (worker thread). */
+    @Volatile private var switchOffByFailure = false
     /** The latest live breach text, shown in the warning when the lowest target still falls behind. */
     @Volatile private var lastBreach: String? = null
 
@@ -161,9 +163,15 @@ internal class SvpSession(
                 // A retry, User-Agent retry or play-without-audio of the same planned stream: it keeps its
                 // record, and one discarded by an opt-out stays discarded.
                 metrics?.onNewNativePlayer()
+                // A restart after a failure tries again, as before the switch existed.
+                if (switchOffByFailure) {
+                    switchOffByFailure = false
+                    _enabled.value = true
+                }
             } else {
                 finishMetrics()
                 _enabled.value = if (startPlan != null) true else null
+                switchOffByFailure = false
                 lastBreach = null
                 metrics = startPlan?.takeIf { it.collectMetrics && metricsWanted() }?.let { started ->
                     warmGpuIdentity()
@@ -346,6 +354,7 @@ internal class SvpSession(
     override fun set(enabled: Boolean) {
         worker.execute {
             if (plan == null || _enabled.value == null || _enabled.value == enabled) return@execute
+            switchOffByFailure = false
             _enabled.value = enabled
             if (!enabled) {
                 removeFilter()
@@ -364,6 +373,8 @@ internal class SvpSession(
     private fun showSwitchState() {
         val current = _status.value
         _status.value = when {
+            // A failure keeps its reason until the user acts on the switch.
+            disabledForStream && (switchOffByFailure || _enabled.value != false) -> current
             _enabled.value == false -> current.copy(kind = EnhancementStatus.Kind.Skipped, reason = TURNED_OFF, outputFps = null, warning = null)
             !svpEligible -> current.copy(kind = EnhancementStatus.Kind.Skipped, reason = "Animation is On", outputFps = null, warning = null)
             inserted != null -> current
@@ -596,7 +607,10 @@ internal class SvpSession(
     /** Off for the rest of this stream; the switch shows off, so one press retries. */
     private fun disableForStream() {
         disabledForStream = true
-        if (_enabled.value == true) _enabled.value = false
+        if (_enabled.value == true) {
+            _enabled.value = false
+            switchOffByFailure = true
+        }
     }
 
     private fun failForStream(reason: String) {
