@@ -18,6 +18,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import com.nuvio.app.core.storage.DesktopStorage
+import com.nuvio.app.core.window.DesktopSingleInstance
 import com.nuvio.app.core.window.DesktopSystemTrayIcon
 import com.nuvio.app.core.window.shouldHideWindowToTray
 import org.jetbrains.compose.resources.painterResource
@@ -79,6 +81,16 @@ fun main(args: Array<String>) {
     // type registration conflict (Skiko partially loads GDK without full GTK init).
     if (System.getProperty("os.name", "").lowercase().contains("linux")) {
         runCatching { NativePlayerBridge.initGtkEarly() }
+    }
+    val smokeRun = !System.getProperty("nuvio.desktop.smokePlayerUrl").isNullOrBlank() ||
+        !System.getenv("NUVIO_DESKTOP_SMOKE_PLAYER_URL").isNullOrBlank()
+    if (DesktopHostOs.current == DesktopHostOs.WINDOWS && !smokeRun) {
+        // A second start (also while the window is hidden to the tray) hands its links to the running
+        // instance, which shows its window; two instances would share every local store.
+        val running = DesktopSingleInstance.acquireOrHandOff(DesktopStorage.rootDir.resolve("instance"), args) { handed ->
+            handleDesktopLaunchArgs(handed)
+        }
+        if (!running) kotlin.system.exitProcess(0)
     }
     applyDesktopRendererPreference()
     SentryInitializer.start()
@@ -190,6 +202,16 @@ fun main(args: Array<String>) {
                 // Windows fullscreen is emulated natively and isn't reflected by
                 // WindowPlacement, so it must be re-applied once the window peer exists.
                 fullscreenController.applyRestoredFullscreenState(window, windowState, wasFullscreenOnLastExit)
+            }
+            LaunchedEffect(window) {
+                DesktopSingleInstance.showRequests.collect { request ->
+                    if (request > 0) {
+                        windowState.isMinimized = false
+                        window.isVisible = true
+                        window.toFront()
+                        window.requestFocus()
+                    }
+                }
             }
             DisposableEffect(
                 window,

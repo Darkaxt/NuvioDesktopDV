@@ -1,5 +1,6 @@
 package com.nuvio.app.features.player
 
+import com.nuvio.app.core.storage.DesktopStorage
 import com.nuvio.app.features.playback.svp.SvpRuntime
 
 internal actual fun platformSvpInstallationSummary(): String? {
@@ -14,5 +15,14 @@ internal actual fun platformSvpInstallationSummary(): String? {
                 versions["opt.vps_portable64"]?.let { "VapourSynth package $it" },
             ).joinToString(" · ").ifBlank { "SVP 4 found" }
         }
+    }
+}
+
+internal actual fun platformForgetLearnedLimits(): (() -> Unit)? {
+    if (!System.getProperty("os.name").orEmpty().lowercase().contains("win")) return null
+    return {
+        // The stores read by SvpCapability and AnimeJaNaiBudgets; the next stream starts from the highest target.
+        DesktopStorage.store("svp_capability").clear()
+        DesktopStorage.store("animejanai_budgets").clear()
     }
 }

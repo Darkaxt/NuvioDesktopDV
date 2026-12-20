@@ -5,6 +5,7 @@ import com.nuvio.app.features.playback.animejanai.AnimeJaNaiBudgets
 import com.nuvio.app.features.playback.animejanai.EnhancementStatus
 import com.nuvio.app.features.playback.animejanai.InterpolationSwitch
 import com.nuvio.app.features.playback.animejanai.LiveBudgetMonitor
+import com.nuvio.app.features.playback.animejanai.isPresenting
 import com.nuvio.app.features.playback.classification.AnimationToggleState
 import com.nuvio.app.features.playback.classification.playbackToggleState
 import com.nuvio.app.features.player.ActivePlaybackTitle
@@ -336,12 +337,8 @@ internal class SvpSession(
             }
             svpEligible = eligible
             metrics?.onAnimationToggle()
-            if (!eligible) {
-                removeFilter()
-                _status.value = _status.value.copy(kind = EnhancementStatus.Kind.Skipped, reason = "Animation is On", outputFps = null)
-            } else {
-                decidedKey = null // re-evaluated on the next tick
-            }
+            if (!eligible) removeFilter() else decidedKey = null // re-evaluated on the next tick
+            showSwitchState()
         }
     }
 
@@ -352,12 +349,25 @@ internal class SvpSession(
             _enabled.value = enabled
             if (!enabled) {
                 removeFilter()
-                _status.value = _status.value.copy(kind = EnhancementStatus.Kind.Skipped, reason = TURNED_OFF, outputFps = null, warning = null)
             } else {
                 disabledForStream = false
                 decidedKey = null // re-evaluated on the next tick
-                _status.value = EnhancementStatus(EnhancementStatus.Kind.Pending, "Turning on")
             }
+            showSwitchState()
+        }
+    }
+
+    /**
+     * The status after the per-video switch or the Animation toggle changed: one place decides from both,
+     * so neither leaves the other's text behind (worker thread).
+     */
+    private fun showSwitchState() {
+        val current = _status.value
+        _status.value = when {
+            _enabled.value == false -> current.copy(kind = EnhancementStatus.Kind.Skipped, reason = TURNED_OFF, outputFps = null, warning = null)
+            !svpEligible -> current.copy(kind = EnhancementStatus.Kind.Skipped, reason = "Animation is On", outputFps = null, warning = null)
+            inserted != null -> current
+            else -> EnhancementStatus(EnhancementStatus.Kind.Pending, "Turning on")
         }
     }
 
@@ -443,7 +453,7 @@ internal class SvpSession(
         val filter = when (backend) {
             InterpolationBackend.Svp -> {
                 val script = runCatching { writeScript(decision) }.getOrElse { error ->
-                    disabledForStream = true
+                    disableForStream()
                     metrics?.onFailure("Script write failed: ${error.message}")
                     _status.value = EnhancementStatus(EnhancementStatus.Kind.Failed, "Script write failed: ${error.message}")
                     return
@@ -462,7 +472,7 @@ internal class SvpSession(
         val result = command("vf", "add", filter)
         if (result < 0) {
             metrics?.onFailure("Filter insertion failed ($result)")
-            disabledForStream = true
+            disableForStream()
             _status.value = EnhancementStatus(
                 EnhancementStatus.Kind.Failed, "Filter insertion failed ($result)",
                 inputWidth = width, inputHeight = height, sourceFps = decision.sourceFps,
@@ -556,12 +566,19 @@ internal class SvpSession(
         val dropBreach = liveMonitor.sample(outputFrame, (voDrops + decoderDrops).toLong(), steady = true)
         val lateBreach = delayed?.let { lateMonitor.sample(outputFrame, it, steady = true) }
         val breach = dropBreach ?: lateBreach ?: return
+        liveMonitor.reset()
+        lateMonitor.reset()
+        val learned = capability.breachedTargetMilli(active.capabilityClass)
+        if (learned != null && active.targetMilli >= learned) {
+            // Already at the lowest target and already recorded: only the warning's evidence changes.
+            lastBreach = breach
+            _status.value = status.copy(warning = fellBehindWarning(active.targetFps))
+            return
+        }
         metrics?.onBreach()
         log.w { "budget breach class=${active.capabilityClass} target=${active.targetMilli}: $breach ($lastTiming)" }
         capability.recordBreach(active.capabilityClass, active.targetMilli)
         lastBreach = breach
-        liveMonitor.reset()
-        lateMonitor.reset()
         // The next evaluation sees the recorded breach and picks a lower divisor, or keeps the lowest one
         // and shows the warning. Interpolation keeps running meanwhile.
         decidedKey = null
@@ -576,10 +593,16 @@ internal class SvpSession(
         else -> "Interpolation did not start (output %.2f fps)".format(outputFps)
     }
 
+    /** Off for the rest of this stream; the switch shows off, so one press retries. */
+    private fun disableForStream() {
+        disabledForStream = true
+        if (_enabled.value == true) _enabled.value = false
+    }
+
     private fun failForStream(reason: String) {
         metrics?.onFailure(reason)
         removeFilter()
-        disabledForStream = true
+        disableForStream()
         _status.value = _status.value.copy(kind = EnhancementStatus.Kind.Failed, reason = reason, outputFps = null)
     }
 
@@ -609,8 +632,10 @@ internal class SvpSession(
         )
     }
 
+    /** Playing, not seeking, and the picture is actually being presented (see [isPresenting]). */
     private fun steady(): Boolean =
-        stringProperty("core-idle").trim() == "no" && stringProperty("seeking").trim() == "no"
+        stringProperty("core-idle").trim() == "no" && stringProperty("seeking").trim() == "no" &&
+            isPresenting(doubleProperty("display-fps"), doubleProperty("estimated-display-fps"))
 
     private fun filterPresent(): Boolean = stringProperty("vf").contains(SvpRuntime.FILTER_LABEL)
 

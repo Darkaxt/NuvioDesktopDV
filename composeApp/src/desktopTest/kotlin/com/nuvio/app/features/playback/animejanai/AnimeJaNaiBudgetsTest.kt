@@ -48,6 +48,16 @@ class AnimeJaNaiBudgetsTest {
     }
 
     @Test
+    fun playbackIsJudgedOnlyWhileThePictureIsPresented() {
+        // Locked session measured at 6 of 164.9 presented frames per second: not judged.
+        assertTrue(!isPresenting(164.9, 6.0))
+        assertTrue(isPresenting(164.9, 164.8))
+        // Unknown rates (no display-sync estimate) keep judging as before.
+        assertTrue(isPresenting(null, 6.0))
+        assertTrue(isPresenting(164.9, null))
+    }
+
+    @Test
     fun outputClasses() {
         assertEquals("1080", AnimeJaNaiBudgets.outputClass(1080))
         assertEquals("1440", AnimeJaNaiBudgets.outputClass(1200))

@@ -369,7 +369,8 @@ internal class AnimeJaNaiSession(
         if (_status.value.kind != EnhancementStatus.Kind.Active) return
         val frame = intProperty("estimated-frame-number")?.toLong() ?: return
         val drops = (intProperty("frame-drop-count") ?: 0) + (intProperty("decoder-frame-drop-count") ?: 0)
-        val steady = stringProperty("core-idle").trim() == "no" && stringProperty("seeking").trim() == "no"
+        val steady = stringProperty("core-idle").trim() == "no" && stringProperty("seeking").trim() == "no" &&
+            isPresenting(doubleProperty("display-fps"), doubleProperty("estimated-display-fps"))
         val preparing = AnimeJaNaiPreparationController.isPreparing
         if (!preparing && sampledWhilePreparing) liveMonitor.reset() // judge clean playback afresh
         sampledWhilePreparing = preparing

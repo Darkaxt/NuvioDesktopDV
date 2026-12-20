@@ -93,6 +93,15 @@ internal class AnimeJaNaiBudgets(
  * profile, or disables AnimeJaNai for the rest of the stream when there is none; a
  * breached profile is never re-enabled live.
  */
+/**
+ * Whether Windows is presenting the player's frames. With the window hidden, minimised or the session
+ * locked, the compositor shows few or none (6 of 165 per second when measured on a locked session) and
+ * mpv counts the rest as dropped: such playback must not be judged against the budget. Unknown rates
+ * (no display-sync estimate) count as presenting.
+ */
+internal fun isPresenting(displayFps: Double?, estimatedDisplayFps: Double?): Boolean =
+    displayFps == null || estimatedDisplayFps == null || displayFps <= 1.0 || estimatedDisplayFps >= displayFps * 0.5
+
 internal class LiveBudgetMonitor(
     private val windowFrames: Long = 240,
     private val warmupFrames: Long = 48,

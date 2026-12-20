@@ -30,3 +30,6 @@ enum class InterpolationBackend(val storageValue: String, val label: String) {
 
 /** Installed SVP summary for the settings screen; null where SVP is not supported. */
 internal expect fun platformSvpInstallationSummary(): String?
+
+/** Forgets the frame-rate limits interpolation and AnimeJaNai learned on this PC; null where unsupported. */
+internal expect fun platformForgetLearnedLimits(): (() -> Unit)?

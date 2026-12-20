@@ -19,6 +19,7 @@ import com.nuvio.app.features.player.AndroidLibmpvVideoOutput
 import com.nuvio.app.features.player.AnimeJaNaiMode
 import com.nuvio.app.features.player.InterpolationBackend
 import com.nuvio.app.features.player.SvpMode
+import com.nuvio.app.features.player.platformForgetLearnedLimits
 import com.nuvio.app.features.player.platformSvpInstallationSummary
 import com.nuvio.app.features.player.AnimeJaNaiProfile
 import com.nuvio.app.features.playback.animejanai.platformAnimeJaNaiRuntimeControls
@@ -206,6 +207,23 @@ internal fun PlaybackVideoSettings(
                             isTablet = isTablet,
                             onCheckedChange = PlayerSettingsRepository::setInterpolationMetricsEnabled,
                         )
+                        val forgetLimits = remember { platformForgetLearnedLimits() }
+                        if (forgetLimits != null) {
+                            var forgotten by remember { mutableStateOf(false) }
+                            SettingsGroupDivider(isTablet = isTablet)
+                            SettingsNavigationRow(
+                                title = stringResource(Res.string.settings_playback_forget_limits),
+                                description = stringResource(
+                                    if (forgotten) Res.string.settings_playback_forget_limits_done else Res.string.settings_playback_forget_limits_desc,
+                                ),
+                                enabled = !forgotten,
+                                isTablet = isTablet,
+                                onClick = {
+                                    forgetLimits()
+                                    forgotten = true
+                                },
+                            )
+                        }
                         if (svpSummary != null) {
                             SettingsGroupDivider(isTablet = isTablet)
                             SettingsNavigationRow(

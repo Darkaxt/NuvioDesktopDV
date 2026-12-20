@@ -2298,6 +2298,9 @@
     <string name="settings_playback_svp_automatic_desc">Interpolate live-action films and series to a smooth cadence that matches your display, with the backend below: your installed SVP 4, or NVIDIA optical flow (fruc_vulkan, built in; RTX 30 or newer, hardware decoding). Skipped for animation, unknown content and trailers. Takes priority over RTX Video Super Resolution and RTX Video HDR, which are turned off for streams where it runs.</string>
     <string name="settings_playback_interpolation_backend">Interpolation backend</string>
     <string name="settings_playback_interpolation_metrics">Interpolation metrics</string>
+    <string name="settings_playback_forget_limits">Forget learned frame-rate limits</string>
+    <string name="settings_playback_forget_limits_desc">Interpolation and AnimeJaNai lower their target after frame drops on this PC. Forget those limits so the next video starts from the highest target again.</string>
+    <string name="settings_playback_forget_limits_done">Forgotten. The next video starts from the highest target.</string>
     <string name="settings_playback_interpolation_metrics_desc">Keep a performance record for each stream that uses interpolation (frame rate reached, dropped frames, start and seek times, CPU), to compare SVP 4 with NVIDIA optical flow. Stored on this PC only; never synced or uploaded; no titles.</string>
     <string name="settings_playback_svp_installation">SVP installation</string>
     <string name="settings_playback_animejanai_automatic">Automatic AnimeJaNai</string>
