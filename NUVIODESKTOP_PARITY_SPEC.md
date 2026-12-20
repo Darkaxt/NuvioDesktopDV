@@ -1,6 +1,14 @@
 # NuvioDesktop Personal Fork Parity Specification
 
 
+## 2026-12-20 Audit fixes: presentation-aware budgets, single instance -> 0.1.44-nuviodv.46
+- 947152f4d: #65 forget learned limits + no repeated breach once the estimate drops, #66 switch/toggle status composed in showSwitchState(), #67 single instance (later start hands its arguments to the running one).
+- e448add85: DesktopPresentation.hostPresenting() (main window shown and not minimised, session not locked via user32 OpenInputDesktop/SwitchDesktop) gates SVP and AnimeJaNai budget judgments; mpv's vsync estimate stays a backstop (#65). Instance lock in %LOCALAPPDATA%/NuvioDV/instance, outside the folder sign-out wipes (#67); icon-change restart releases the lock first (#69). Same-stream restart after a failure retries interpolation; failure text survives the switch.
+- 4873d2f79: picture-in-picture counts as presenting (#70); lock retry 300 ms.
+- Tests: gated desktopTest playback.* + player.* + core.window.* + settings.* 616/0. TMDB key count 0. No live UI run; lock probe not run on a locked session.
+- Audited by gpt-6.3-astra at 4873d2f79: AUTHORIZE (6 findings fixed, 1 declined: A12 icon-restart launch failure, rare).
+- Bump 68b092901 (0.1.44-nuviodv.46, VERSION_CODE 95). Publish run 50686090289 (Windows only) success; normal release targeting 68b092901; MSI sha256 5c532eb21c264209ff11dab0deff639aeb29ab337063fb62b608d82fc88ec513 matches SHA256SUMS. Packaged AppVersionConfig 0.1.44-nuviodv.46, five config classes present, updater references NuvioDesktopDV.
+
 ## 2026-12-20 Upstream system tray, Gradle 9.9.4 -> 0.1.44-nuviodv.45
 - Upstream NuvioMedia/NuvioDesktop Dev 1e3982b6a (Windows close-to-tray, off by default) merged as 08ed3c3bd; fork tweak: tray tooltip "NuvioDV". No fork file touched by the merge; player_bridge.cpp unchanged.
 - Gradle wrapper 9.9.4 (5b31798d4; official distributionSha256Sum b2e94884...33de9f9b, official 9.9.x wrapper jar 621008af...), toolchain request weekly-20261219-nuvio-gradle.
