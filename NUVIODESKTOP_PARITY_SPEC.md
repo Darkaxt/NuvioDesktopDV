@@ -1,6 +1,15 @@
 # NuvioDesktop Personal Fork Parity Specification
 
 
+## 2026-12-21 Trailer stutter and duplicate trailer buttons -> 0.1.44-nuviodv.47
+- Owner report: a lot of stuttering in the detail-page trailer (4K) and two fullscreen/close button pairs in the trailer sheet.
+- Cause: YouTube throttles one open-ended request to about real time. Pinned libmpv (libcurl backend), itag 313 2160p: 1.0 MB/s by default (cache 22 s after 10 s); with curl-max-request-size=10MiB 25.7 MB/s, the whole 112 s trailer cached in 2 s.
+- 541434416: trailer player (useYoutubeChunkedPlayback, Windows) and hero trailer set curl-max-request-size=10MiB; desktop sheet drops its own header buttons while the player controls are mounted.
+- 775e87ac7: header buttons return while the trailer resolves, loads or failed (#71); expanded trailer shows Exit and handles Escape itself via PlayerControlsState.presentationFullscreen (#72).
+- Tests: gated desktopTest playback.* + player.* + core.window.* + settings.* 616/0. TMDB key count 0. No live UI run.
+- Audited by gpt-6.3-astra at 775e87ac7: AUTHORIZE (2 findings fixed, 0 declined).
+- Bump 5fe0c2313 (0.1.44-nuviodv.47, VERSION_CODE 96). Publish run 50723039328 (Windows only) success; normal release targeting 5fe0c2313; MSI sha256 bd0b3c7d9eb5c180038cc1a36700c157e3a30092805553ef8549f0e719dae891 matches SHA256SUMS. Packaged AppVersionConfig 0.1.44-nuviodv.47, five config classes present, updater references NuvioDesktopDV.
+
 ## 2026-12-20 Audit fixes: presentation-aware budgets, single instance -> 0.1.44-nuviodv.46
 - 947152f4d: #65 forget learned limits + no repeated breach once the estimate drops, #66 switch/toggle status composed in showSwitchState(), #67 single instance (later start hands its arguments to the running one).
 - e448add85: DesktopPresentation.hostPresenting() (main window shown and not minimised, session not locked via user32 OpenInputDesktop/SwitchDesktop) gates SVP and AnimeJaNai budget judgments; mpv's vsync estimate stays a backstop (#65). Instance lock in %LOCALAPPDATA%/NuvioDV/instance, outside the folder sign-out wipes (#67); icon-change restart releases the lock first (#69). Same-stream restart after a failure retries interpolation; failure text survives the switch.
