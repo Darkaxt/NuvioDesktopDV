@@ -209,6 +209,8 @@ internal class NativePlayerController(
         onError: (String?) -> Unit,
         animeJaNaiPlan: AnimeJaNaiStartPlan? = null,
         svpPlan: SvpStartPlan? = null,
+        // YouTube (trailers): fetch in bounded ranges; one open-ended request is throttled to about real time.
+        chunkedRequests: Boolean = false,
     ) {
         val requestedHeaders = DesktopPlaybackUserAgent.withDefaultUserAgent(sourceHeaders)
         val fallbackFromHostCache = DesktopPlaybackUserAgent.usesFallbackForHost(sourceUrl, requestedHeaders)
@@ -238,6 +240,7 @@ internal class NativePlayerController(
                 animeJaNaiPlan = animeJaNaiPlan,
                 // The two enhancements are exclusive per title (Animation decides); AnimeJaNai wins.
                 svpPlan = svpPlan.takeIf { animeJaNaiPlan == null },
+                chunkedRequests = chunkedRequests,
             )
         )
     }
@@ -450,8 +453,10 @@ internal class NativePlayerController(
         val createWorker = Thread({
             try {
                 runCatching {
-                    val startOptions = pending.animeJaNaiPlan?.startOptions
-                        ?: pending.svpPlan?.startOptions.orEmpty()
+                    val startOptions = (
+                        pending.animeJaNaiPlan?.startOptions
+                            ?: pending.svpPlan?.startOptions.orEmpty()
+                        ) + if (pending.chunkedRequests) listOf(CHUNKED_REQUESTS_OPTION) else emptyList()
                     val eventSink = eventSinkFor(pending)
                     val initialProgressFraction =
                         pending.initialProgressFraction.resumeStartFraction(pending.initialPositionMs) ?: 0f
@@ -1247,6 +1252,7 @@ internal class NativePlayerController(
             onError = pending.onError,
             animeJaNaiPlan = pending.animeJaNaiPlan,
             svpPlan = pending.svpPlan,
+            chunkedRequests = pending.chunkedRequests,
         )
     }
 
@@ -1266,6 +1272,7 @@ internal class NativePlayerController(
             onError = pending.onError,
             animeJaNaiPlan = pending.animeJaNaiPlan,
             svpPlan = pending.svpPlan,
+            chunkedRequests = pending.chunkedRequests,
         )
     }
 
@@ -1592,9 +1599,14 @@ private data class PendingSource(
     val onError: (String?) -> Unit,
     val animeJaNaiPlan: AnimeJaNaiStartPlan? = null,
     val svpPlan: SvpStartPlan? = null,
+    val chunkedRequests: Boolean = false,
 )
 
 private const val MPV_LOG_EVENT_PREFIX = "mpvLog:"
+
+// mpv's libcurl backend fetches in 10 MiB ranges (yt-dlp's chunk size), for the video and the separate audio
+// stream. Measured on a 4K trailer: about 1 MB/s with one open-ended request, the whole trailer in 2 s ranged.
+private const val CHUNKED_REQUESTS_OPTION = "curl-max-request-size=10MiB"
 
 internal class NativePlayerCreateArgs(
     val hostViewPtr: Long,

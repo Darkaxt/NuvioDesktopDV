@@ -87,6 +87,7 @@ actual fun PlatformPlayerSurface(
             sourceHeaders = sourceHeaders,
             clearKeys = clearKeys,
             externalSubtitles = externalSubtitles,
+            useYoutubeChunkedPlayback = useYoutubeChunkedPlayback,
             modifier = modifier,
             playWhenReady = playWhenReady,
             resizeMode = resizeMode,
@@ -123,6 +124,7 @@ private fun NativePlayerSurface(
     sourceHeaders: Map<String, String>,
     clearKeys: String?,
     externalSubtitles: List<com.nuvio.app.features.streams.StreamSubtitle>,
+    useYoutubeChunkedPlayback: Boolean,
     modifier: Modifier,
     playWhenReady: Boolean,
     resizeMode: PlayerResizeMode,
@@ -302,6 +304,7 @@ private fun NativePlayerSurface(
             onError = { message -> latestOnError.value(message) },
             animeJaNaiPlan = animeJaNaiPlan,
             svpPlan = svpPlan,
+            chunkedRequests = useYoutubeChunkedPlayback && isWindows,
         )
         (svpPlan?.toggleState ?: controller.svp.deferredToggleState)?.let { toggleState ->
             launch { controller.svp.observeToggle(toggleState) }

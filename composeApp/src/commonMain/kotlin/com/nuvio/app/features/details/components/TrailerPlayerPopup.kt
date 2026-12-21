@@ -40,6 +40,7 @@ import com.nuvio.app.features.player.PlayerEngineController
 import com.nuvio.app.features.trailer.TrailerPlaybackState
 import com.nuvio.app.features.trailer.TrailerPlayer
 import com.nuvio.app.features.trailer.TrailerPlaybackSource
+import com.nuvio.app.isDesktop
 import com.nuvio.app.isIos
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.*
@@ -198,19 +199,22 @@ fun TrailerPlayerPopup(
                     }
                 }
 
-                IconButton(onClick = toggleFullscreen) {
-                    Icon(
-                        imageVector = Icons.Rounded.Fullscreen,
-                        contentDescription = stringResource(Res.string.trailer_enter_fullscreen),
-                        tint = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-                IconButton(onClick = dismissSheet) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = stringResource(Res.string.trailer_close),
-                        tint = MaterialTheme.colorScheme.onSurface,
-                    )
+                // Desktop: the player's own controls already show fullscreen and close.
+                if (!isDesktop) {
+                    IconButton(onClick = toggleFullscreen) {
+                        Icon(
+                            imageVector = Icons.Rounded.Fullscreen,
+                            contentDescription = stringResource(Res.string.trailer_enter_fullscreen),
+                            tint = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                    IconButton(onClick = dismissSheet) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = stringResource(Res.string.trailer_close),
+                            tint = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
                 }
             }
 

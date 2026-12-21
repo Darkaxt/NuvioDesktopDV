@@ -137,6 +137,8 @@ internal class NativeMpvSurfacePlayer(
         option("cache", "yes")
         option("demuxer-max-bytes", "64MiB")
         option("demuxer-readahead-secs", "2")
+        // YouTube throttles one open-ended request to about real time; 10 MiB ranges download at full speed.
+        option("curl-max-request-size", "10MiB")
         TrailerExtractionPlatform.defaultHeaders["user-agent"]?.let { option("user-agent", it) }
         if (startPositionMillis > 0L) {
             option("start", "%d.%03d".format(startPositionMillis / 1_000L, startPositionMillis % 1_000L))
