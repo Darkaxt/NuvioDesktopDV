@@ -1,6 +1,14 @@
 # NuvioDesktop Personal Fork Parity Specification
 
 
+## 2026-12-21 RTX super resolution fits the display -> 0.1.44-nuviodv.48
+- Owner report after .47: Resident Evil 2026 trailers play audio while the video desyncs and stutters; another title's trailer is fine. Owner has RTX Super Resolution and RTX HDR on.
+- Cause (by reading): rtxVideoFilter always used d3d11vpp scale=2, so 4K sources became 8K x2bgr10 + true-HDR frames; the HDR decision read video-params (filter output) and could flip-flop.
+- 281de25e2 + 1ca9085b1: no RTX vf at create; at video reconfig the filter comes from video-dec-params with display size: factor = min(display h / source h, display w / source w), none below 1.1, clamp 4, 2x for <=1080p when the display size is unknown (#73).
+- Tests: gated build compiled player_bridge.cpp; desktopTest 616/0 at 281de25e2 (up to date at 1ca9085b1). TMDB key count 0. No live run; display-height in physical pixels not yet observed live.
+- Audited by fable at 1ca9085b1: AUTHORIZE (1 finding fixed, 0 declined).
+- Bump b9dab4115 (0.1.44-nuviodv.48, VERSION_CODE 97). Publish run 50773272632 (Windows only) success; normal release targeting b9dab4115; MSI sha256 5f6d857cd44458ecf42523fdac638949366e7b633c428b420bc2efec753e96b7 matches SHA256SUMS. Packaged AppVersionConfig 0.1.44-nuviodv.48, five config classes present, updater references NuvioDesktopDV.
+
 ## 2026-12-21 Trailer stutter and duplicate trailer buttons -> 0.1.44-nuviodv.47
 - Owner report: a lot of stuttering in the detail-page trailer (4K) and two fullscreen/close button pairs in the trailer sheet.
 - Cause: YouTube throttles one open-ended request to about real time. Pinned libmpv (libcurl backend), itag 313 2160p: 1.0 MB/s by default (cache 22 s after 10 s); with curl-max-request-size=10MiB 25.7 MB/s, the whole 112 s trailer cached in 2 s.
