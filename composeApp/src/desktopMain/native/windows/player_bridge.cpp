@@ -2252,12 +2252,18 @@ private:
         }
     }
 
-    // Super resolution scales the decoded picture up to the display height and never past it: a fixed 2x
-    // turned 4K sources (YouTube trailers) into 8K frames, which the GPU could not keep up with.
-    static std::string rtxScale(long long sourceHeight, long long displayHeight) {
+    // Super resolution scales the decoded picture up to fit the display and never past it (d3d11vpp scales
+    // both dimensions): a fixed 2x turned 4K sources (YouTube trailers) into 8K frames, which the GPU could
+    // not keep up with.
+    static std::string rtxScale(long long sourceWidth, long long sourceHeight, long long displayWidth, long long displayHeight) {
         if (sourceHeight <= 0) return "";
-        double factor = displayHeight > 0 ? static_cast<double>(displayHeight) / static_cast<double>(sourceHeight)
-                                           : (sourceHeight <= 1080 ? 2.0 : 1.0);
+        double factor = sourceHeight <= 1080 ? 2.0 : 1.0;
+        if (displayHeight > 0) {
+            factor = static_cast<double>(displayHeight) / static_cast<double>(sourceHeight);
+            if (displayWidth > 0 && sourceWidth > 0) {
+                factor = std::min(factor, static_cast<double>(displayWidth) / static_cast<double>(sourceWidth));
+            }
+        }
         if (factor < 1.1) return "";
         if (factor > 4.0) factor = 4.0;
         char buffer[32];
@@ -2286,7 +2292,8 @@ private:
         std::string gamma = stringProperty("video-dec-params/gamma", "");
         if (gamma.empty()) return;
         const bool sourceIsSdr = gamma != "pq" && gamma != "hlg";
-        const std::string scale = rtxScale(int64Property("video-dec-params/h", 0), int64Property("display-height", 0));
+        const std::string scale = rtxScale(int64Property("video-dec-params/w", 0), int64Property("video-dec-params/h", 0),
+                                           int64Property("display-width", 0), int64Property("display-height", 0));
         std::string wanted = rtxVideoFilter(sourceIsSdr, scale);
         if (wanted == appliedVideoFilter) return;
         std::lock_guard<std::mutex> lock(mpvMutex);
