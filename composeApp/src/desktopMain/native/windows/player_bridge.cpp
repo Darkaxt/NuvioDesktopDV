@@ -1973,10 +1973,8 @@ private:
 
             rtxSuperResolution = nvidiaRtxSuperResolutionEnabled;
             rtxHdr = nvidiaRtxHdrEnabled;
-            appliedVideoFilter = rtxVideoFilter(false);
-            if (!appliedVideoFilter.empty()) {
-                setMpvOptionStringLocked("vf", appliedVideoFilter.c_str());
-            }
+            // The RTX filter waits for the first video reconfig: it depends on the decoded size and range.
+            appliedVideoFilter.clear();
             setMpvOptionStringLocked("target-colorspace-hint", "yes");
             if (decoderPriority == 0) {
                 setMpvOptionStringLocked("vd-lavc-software-fallback", "no");
@@ -2254,13 +2252,27 @@ private:
         }
     }
 
-    std::string rtxVideoFilter(bool sourceIsSdr) const {
+    // Super resolution scales the decoded picture up to the display height and never past it: a fixed 2x
+    // turned 4K sources (YouTube trailers) into 8K frames, which the GPU could not keep up with.
+    static std::string rtxScale(long long sourceHeight, long long displayHeight) {
+        if (sourceHeight <= 0) return "";
+        double factor = displayHeight > 0 ? static_cast<double>(displayHeight) / static_cast<double>(sourceHeight)
+                                           : (sourceHeight <= 1080 ? 2.0 : 1.0);
+        if (factor < 1.1) return "";
+        if (factor > 4.0) factor = 4.0;
+        char buffer[32];
+        std::snprintf(buffer, sizeof(buffer), "%.3f", factor);
+        return buffer;
+    }
+
+    std::string rtxVideoFilter(bool sourceIsSdr, const std::string &scale) const {
         const bool hdr = rtxHdr && sourceIsSdr;
-        if (rtxSuperResolution && hdr) {
-            return "d3d11vpp=scale=2:scaling-mode=nvidia:format=x2bgr10:nvidia-true-hdr,format=x2bgr10:transfer=pq:primaries=bt.2020";
+        const bool upscale = rtxSuperResolution && !scale.empty();
+        if (upscale && hdr) {
+            return "d3d11vpp=scale=" + scale + ":scaling-mode=nvidia:format=x2bgr10:nvidia-true-hdr,format=x2bgr10:transfer=pq:primaries=bt.2020";
         }
-        if (rtxSuperResolution) {
-            return "d3d11vpp=scale=2:scaling-mode=nvidia";
+        if (upscale) {
+            return "d3d11vpp=scale=" + scale + ":scaling-mode=nvidia";
         }
         if (hdr) {
             return "d3d11vpp=format=x2bgr10:nvidia-true-hdr,format=x2bgr10:transfer=pq:primaries=bt.2020";
@@ -2269,11 +2281,13 @@ private:
     }
 
     void updateRtxVideoFilter() {
-        if (!rtxHdr) return;
-        std::string gamma = stringProperty("video-params/gamma", "");
+        if (!rtxHdr && !rtxSuperResolution) return;
+        // Decoder output, before the filter: the filter's own PQ output must not switch it off again.
+        std::string gamma = stringProperty("video-dec-params/gamma", "");
         if (gamma.empty()) return;
         const bool sourceIsSdr = gamma != "pq" && gamma != "hlg";
-        std::string wanted = rtxVideoFilter(sourceIsSdr);
+        const std::string scale = rtxScale(int64Property("video-dec-params/h", 0), int64Property("display-height", 0));
+        std::string wanted = rtxVideoFilter(sourceIsSdr, scale);
         if (wanted == appliedVideoFilter) return;
         std::lock_guard<std::mutex> lock(mpvMutex);
         if (!mpv) return;
