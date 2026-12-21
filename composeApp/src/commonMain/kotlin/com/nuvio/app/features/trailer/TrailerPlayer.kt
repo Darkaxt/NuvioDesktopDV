@@ -25,6 +25,7 @@ import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import com.nuvio.app.features.player.EnterImmersivePlayerMode
 import com.nuvio.app.features.player.PlatformPlayerSurface
 import com.nuvio.app.features.player.PlayerControlsAction
+import com.nuvio.app.features.player.PlayerControlsState
 import com.nuvio.app.features.player.PlayerEngineController
 import com.nuvio.app.features.player.PlayerPlaybackSnapshot
 import com.nuvio.app.features.player.PlayerResizeMode
@@ -46,6 +47,8 @@ internal fun TrailerPlayer(
     onBack: (() -> Unit)? = null,
     onToggleFullscreen: (() -> Unit)? = null,
     onEscapeFullscreen: (() -> Unit)? = null,
+    // The trailer's own fullscreen presentation (the controls show Exit and Escape leaves it).
+    expanded: Boolean = false,
 ) {
     val error = errorMessage ?: state.error
     EnterImmersivePlayerMode(keepScreenAwake = error == null && state.playWhenReady && !state.snapshot.isEnded)
@@ -58,6 +61,7 @@ internal fun TrailerPlayer(
                 onBack = onBack,
                 onToggleFullscreen = onToggleFullscreen,
                 onEscapeFullscreen = onEscapeFullscreen,
+                expanded = expanded,
             )
         }
         when {
@@ -103,6 +107,7 @@ private fun TrailerPlaybackSurface(
     onBack: (() -> Unit)?,
     onToggleFullscreen: (() -> Unit)?,
     onEscapeFullscreen: (() -> Unit)?,
+    expanded: Boolean,
 ) {
     val presentationId = remember { state.presentationId }
     val resumePositionMs = remember { state.snapshot.positionMs }
@@ -133,6 +138,7 @@ private fun TrailerPlaybackSurface(
             presentationId == state.presentationId,
         resizeMode = resizeMode,
         useNativeController = false,
+        playerControlsState = PlayerControlsState(presentationFullscreen = expanded),
         onPlayerControlsAction = { action ->
             action == PlayerControlsAction.Back && onBack.invokeIfPresent()
         },

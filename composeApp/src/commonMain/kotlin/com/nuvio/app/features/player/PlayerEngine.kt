@@ -347,6 +347,8 @@ data class PlayerControlsState(
     val streamInfoLabel: String = "Stream info",
     val streamInfoSections: List<PlayerControlInfoSection> = emptyList(),
     val enhancement: PlayerControlEnhancementState = PlayerControlEnhancementState(),
+    /** Fullscreen as the controls should show it; null follows the app window (regular playback). */
+    val presentationFullscreen: Boolean? = null,
 )
 
 /** Enhancement status and the title's Animation toggle, rendered by the native controls layer. */

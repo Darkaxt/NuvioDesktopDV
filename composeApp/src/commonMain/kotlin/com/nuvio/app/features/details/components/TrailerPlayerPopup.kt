@@ -149,6 +149,8 @@ fun TrailerPlayerPopup(
                     }
                 },
                 onToggleFullscreen = exitFullscreen,
+                onEscapeFullscreen = exitFullscreen,
+                expanded = true,
             )
         }
         return
@@ -199,8 +201,11 @@ fun TrailerPlayerPopup(
                     }
                 }
 
-                // Desktop: the player's own controls already show fullscreen and close.
-                if (!isDesktop) {
+                // Desktop: the player's own controls show fullscreen and close once a trailer plays;
+                // while it resolves, loads or has failed there are no player controls.
+                val playerControlsShown = isDesktop && playbackSource != null && !isLoading &&
+                    errorMessage == null && playbackState.error == null
+                if (!playerControlsShown) {
                     IconButton(onClick = toggleFullscreen) {
                         Icon(
                             imageVector = Icons.Rounded.Fullscreen,
