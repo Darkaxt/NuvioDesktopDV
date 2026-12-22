@@ -24,7 +24,7 @@ internal object ChapterSkipIntervals {
     private const val SONG_SUFFIX = "(\\s*[-:|(\"\\u2013\\u2014]\\s*.*)?"
     private val OPENING_PATTERN = Regex("^\\s*(op(ening)?)(\\s*(credits|theme))?\\s*\\d*$SONG_SUFFIX\\s*$", RegexOption.IGNORE_CASE)
     private val ENDING_PATTERN = Regex("^\\s*(ed|ending)(\\s*(credits|theme))?\\s*\\d*$SONG_SUFFIX\\s*$", RegexOption.IGNORE_CASE)
-    private val CREDITS_PATTERN = Regex("^\\s*(end|closing)?\\s*credits\\s*$", RegexOption.IGNORE_CASE)
+    private val CREDITS_PATTERN = Regex("^\\s*(end(ing)?|closing)?\\s*credits\\s*$", RegexOption.IGNORE_CASE)
     private val RECAP_PATTERN = Regex("^\\s*(recap|previously(\\s+on.*)?)\\s*$", RegexOption.IGNORE_CASE)
     private val INTRO_PATTERN = Regex("^\\s*intro\\s*$", RegexOption.IGNORE_CASE)
 
@@ -81,8 +81,8 @@ internal object ChapterSkipIntervals {
         if (title.isNullOrBlank()) return null
         if (POST_CREDITS_PATTERN.containsMatchIn(title)) return ChapterType.POST_CREDITS
         if (OPENING_PATTERN.matches(title)) return ChapterType.OPENING
-        if (ENDING_PATTERN.matches(title)) return ChapterType.ENDING
         if (CREDITS_PATTERN.matches(title)) return ChapterType.CREDITS
+        if (ENDING_PATTERN.matches(title)) return ChapterType.ENDING
         if (RECAP_PATTERN.matches(title)) return ChapterType.RECAP
         if (INTRO_PATTERN.matches(title)) return ChapterType.INTRO
         return null

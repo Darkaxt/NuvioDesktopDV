@@ -73,6 +73,12 @@ class ChapterSkipIntervalsTest {
     }
 
     @Test
+    fun featureLengthEndingCreditsMatch() {
+        val chapters = chapters(0L to "Movie", 5_600_000L to "Ending Credits")
+        assertTrue(ChapterSkipIntervals.fromChapters(chapters, 6_000_000L).any { it.type == "outro" })
+    }
+
+    @Test
     fun veryShortChaptersAreFilteredOut() {
         val chapters = chapters(0L to "Episode", 1_300_000L to "OP", 1_302_000L to "Part B")
         assertTrue(ChapterSkipIntervals.fromChapters(chapters, durationMs).none { it.type == "intro" })

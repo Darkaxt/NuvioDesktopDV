@@ -1,4 +1,5 @@
 # Size ratchet settings for the pre-deployment audit.
 # Release ledgers and specifications are documents, read by section, not source:
 # they are not ratcheted (maintainer ruling on audit issues #28, #41 and #42).
-exclude = ["*.md", "docs/**"]
+# Upstream's translated catalogs and store metadata are never edited here.
+exclude = ["*.md", "docs/**", "composeApp/src/commonMain/composeResources/values-*/**", "store*.json"]

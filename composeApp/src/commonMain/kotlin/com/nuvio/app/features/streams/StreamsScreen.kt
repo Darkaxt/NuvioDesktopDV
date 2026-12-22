@@ -1185,13 +1185,16 @@ private fun DesktopStreamActionsMenu(
     val edgeMarginPx = with(density) { 8.dp.roundToPx() }
     val menuShape = RoundedCornerShape(8.dp)
     val actions = buildList {
-        add(
-            DesktopStreamAction(
-                icon = Icons.Rounded.ContentCopy,
-                title = stringResource(Res.string.streams_copy_link),
-                onClick = { onCopyLink(stream) },
-            ),
-        )
+        // A media server stream has no shareable link.
+        if (!stream.needsServerPreparation) {
+            add(
+                DesktopStreamAction(
+                    icon = Icons.Rounded.ContentCopy,
+                    title = stringResource(Res.string.streams_copy_link),
+                    onClick = { onCopyLink(stream) },
+                ),
+            )
+        }
         if (externalPlayerSupported && stream.behaviorHints.clearKeys == null && stream.serverTarget == null &&
             !stream.shouldOpenExternally && !(stream.needsLocalDebridResolve && stream.p2pInfoHash != null)
         ) {
@@ -1406,17 +1409,20 @@ private fun StreamActionsSheet(
             }
 
             NuvioBottomSheetDivider()
-            NuvioBottomSheetActionRow(
-                icon = Icons.Rounded.ContentCopy,
-                title = stringResource(Res.string.streams_copy_link),
-                onClick = {
-                    onCopyLink(stream)
-                    coroutineScope.launch {
-                        dismissNuvioBottomSheet(sheetState = sheetState, onDismiss = onDismiss)
-                    }
-                },
-            )
-            if (externalPlayerSupported) {
+            // A media server stream has no shareable link and only plays in the internal player.
+            if (!stream.needsServerPreparation) {
+                NuvioBottomSheetActionRow(
+                    icon = Icons.Rounded.ContentCopy,
+                    title = stringResource(Res.string.streams_copy_link),
+                    onClick = {
+                        onCopyLink(stream)
+                        coroutineScope.launch {
+                            dismissNuvioBottomSheet(sheetState = sheetState, onDismiss = onDismiss)
+                        }
+                    },
+                )
+            }
+            if (externalPlayerSupported && !stream.needsServerPreparation) {
                 NuvioBottomSheetActionRow(
                     icon = Icons.AutoMirrored.Rounded.OpenInNew,
                     title = stringResource(
