@@ -147,9 +147,9 @@ internal fun rememberCatalogAutoLoad(
         if (itemCount < baseline) baseline = itemCount
     }
     val isPaused = filterState.filtersLocally && uiState.canLoadMore && itemCount - baseline >= CATALOG_AUTO_LOAD_BUDGET
-    LaunchedEffect(gridState, threshold, isPaused) {
-        if (!isPaused) return@LaunchedEffect
-        // Let the last page settle; from here on only the user moves the grid. Its position is compared
+    LaunchedEffect(gridState, threshold, isPaused, filterState.isLoadingFacts, filterState.result.items) {
+        if (!isPaused || filterState.isLoadingFacts) return@LaunchedEffect
+        // Let the last titles settle; from here on only the user moves the grid. Its position is compared
         // because a scrollbar or stick scroll is over before isScrollInProgress can be observed.
         repeat(2) { withFrameNanos { } }
         snapshotFlow { gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset }
