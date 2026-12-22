@@ -1,6 +1,14 @@
 # NuvioDesktop Personal Fork Parity Specification
 
 
+## 2026-12-22 Upstream Dev 7ecfd69ec -> 0.1.44-nuviodv.50
+- Merge 6a3a4e784 of upstream 7ecfd69ec (234 commits): Trakt sync engine, Simkl rewatch tracking, library statuses, subtitle sync panel, chapter skip titles, MDBList v2 scrobbles, usenet formatting, Slovenian, NuvioDesktop user agent. Three hand-resolved files, both sides kept: strings.xml, MainAppContent.kt, SubtitleModal.kt.
+- f00668be3: late MDBList scores no longer lift the catalog loading pause. f11ea1ccc: no link to copy on media server streams (Android #41); "Ending Credits" keeps the feature-length limit; new workflow nuviodv-desktop-tests.yml.
+- The merged module no longer compiles within the 3 GB local Kotlin limit (GC overhead, twice). Run the host suite with `gh workflow run nuviodv-desktop-tests.yml -R Darkaxt/NuvioDesktopDV --ref Dev`; it takes about 7 minutes and keeps the results as an artifact.
+- Tests: local desktopTest at the merge 2999/0; GitHub run 51055479922 at f11ea1ccc 3000/0 (16 skipped). TMDB key count 0. No app run, no live Trakt/Simkl/MDBList writes.
+- Audited by fable at f11ea1ccc: AUTHORIZE (0 findings, 2 nits accepted).
+- Bump f413add2c (0.1.44-nuviodv.50, VERSION_CODE 99). Publish run 51058309566 (Windows only) success; normal release targeting f413add2c; MSI sha256 641e5c88f4e06f808134c8b88a55b358f84503e75afaa4d79007b8ada0c4a30d matches SHA256SUMS. Packaged AppVersionConfig 0.1.44-nuviodv.50, five config classes present, updater references NuvioDesktopDV.
+
 ## 2026-12-22 Catalog filter and sort bar -> 0.1.44-nuviodv.49
 - Owner request: filter catalog pages by score and other metadata. Specification, rulings and ledger: docs/CATALOG_FILTERS_SPEC.md (stage S1).
 - 4df6b6d66: genre, year range, age rating, minimum score by rating site, hide watched, sort; remembered per list and profile; MDBList batches for site scores and missing age ratings; a failed page can be retried instead of ending the list.

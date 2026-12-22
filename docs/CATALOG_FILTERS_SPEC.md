@@ -55,7 +55,8 @@ the strings, all in commonMain. S3 ports the rules and writes its own UI.
 ## Ledger
 
 S1 COMPLETE: released in Desktop 0.1.44-nuviodv.49, except one open check: the bar in the running app
-with a controller, including a narrow window where the chips wrap (R13). S2 ACTIVE. S3 not started.
+with a controller, including a narrow window where the chips wrap (R13). S2 COMPLETE: released in NuvioMobileDV
+1.1.0-nuviodv.42, not looked at on a device. S3 ACTIVE.
 
 - Ruling: age filter is "up to 7 / 10 / 14 / 16" or "17 and over", because raw labels differ by country.
   Cost if wrong: one enum.
@@ -73,3 +74,9 @@ with a controller, including a narrow window where the chips wrap (R13). S2 ACTI
   bar would take too much of the screen. Cost if wrong: moving one composable.
 - S1 audit nit N7 (late scores could lift the loading pause) is fixed after .49 and ships with the next
   Desktop release.
+- N7 shipped in Desktop .50 and Android .42.
+- Ruling (S3): the TV gets its own full list page, opened with "Open full list" in the poster menu and
+  from the home See all cards. Its Modern layout has no page for a whole list, and most of the owner's
+  collections open as rows. Changing the rows themselves would put the existing navigation at risk.
+- Ruling (S3): Back in the grid goes to the filter bar, Back on the bar leaves, like Discover and
+  collection folders. Cost if wrong: one BackHandler.
