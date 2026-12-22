@@ -287,6 +287,7 @@ data class AvailableCatalog(
     val catalogName: String,
     val genreOptions: List<String> = emptyList(),
     val genreRequired: Boolean = false,
+    val defaultGenre: String? = null,
 )
 
 @Serializable
