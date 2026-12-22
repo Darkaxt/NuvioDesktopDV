@@ -91,8 +91,6 @@ import com.nuvio.app.navigation.LocalUseNativeNavigation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.map
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 
@@ -115,12 +113,21 @@ fun CatalogScreen(
         WatchedRepository.uiState
     }.collectAsStateWithLifecycle()
     val fullyWatchedSeriesKeys by WatchedRepository.fullyWatchedSeriesKeys.collectAsStateWithLifecycle()
+    val filterState = rememberCatalogFilterState(
+        baseTarget = target,
+        uiState = uiState,
+        watchedKeys = watchedUiState.watchedKeys,
+        fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
+    )
+    // The list actually loaded: the opened one, or its genre when the add-on filters by genre.
+    val loadedTarget = filterState.target
+    val visibleItems = filterState.result.items
     val initialScrollPosition = remember(
-        target,
+        loadedTarget,
         homeCatalogSettingsUiState.hideUnreleasedContent,
     ) {
         CatalogRepository.scrollPosition(
-            target = target,
+            target = loadedTarget,
         )
     }
     val gridState = rememberLazyGridState(
@@ -133,25 +140,25 @@ fun CatalogScreen(
     var headerHeightPx by remember { mutableIntStateOf(0) }
     var observedOfflineState by remember { mutableStateOf(false) }
 
-    LaunchedEffect(target, homeCatalogSettingsUiState.hideUnreleasedContent) {
+    LaunchedEffect(loadedTarget, homeCatalogSettingsUiState.hideUnreleasedContent) {
         CatalogRepository.load(
-            target = target,
+            target = loadedTarget,
         )
     }
 
-    LaunchedEffect(gridState, target, homeCatalogSettingsUiState.hideUnreleasedContent) {
+    LaunchedEffect(gridState, loadedTarget, homeCatalogSettingsUiState.hideUnreleasedContent) {
         snapshotFlow { gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset }
             .distinctUntilChanged()
             .collect { (index, offset) ->
                 CatalogRepository.saveScrollPosition(
-                    target = target,
+                    target = loadedTarget,
                     firstVisibleItemIndex = index,
                     firstVisibleItemScrollOffset = offset,
                 )
             }
     }
 
-    LaunchedEffect(networkStatusUiState.condition, target) {
+    LaunchedEffect(networkStatusUiState.condition, loadedTarget) {
         when (networkStatusUiState.condition) {
             NetworkCondition.NoInternet,
             NetworkCondition.ServersUnreachable,
@@ -163,7 +170,7 @@ fun CatalogScreen(
                 if (!observedOfflineState) return@LaunchedEffect
                 observedOfflineState = false
                 CatalogRepository.load(
-                    target = target,
+                    target = loadedTarget,
                     force = true,
                 )
             }
@@ -212,19 +219,13 @@ fun CatalogScreen(
             }
         }
         val loadMoreThreshold = if (isDesktop) (effectiveColumns * 3).coerceAtLeast(18) else 6
-        LaunchedEffect(gridState, loadMoreThreshold, uiState.canLoadMore, uiState.isLoading) {
-            snapshotFlow { gridState.layoutInfo }
-                .map { layoutInfo ->
-                    val lastVisible = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
-                    layoutInfo.totalItemsCount > 0 && lastVisible >= layoutInfo.totalItemsCount - loadMoreThreshold
-                }
-                .distinctUntilChanged()
-                .filter { it && uiState.canLoadMore && !uiState.isLoading }
-                .collect {
-                    CatalogRepository.loadMore()
-                }
-        }
-        if (isDesktop && uiState.items.isNotEmpty()) {
+        val autoLoad = rememberCatalogAutoLoad(
+            gridState = gridState,
+            uiState = uiState,
+            filterState = filterState,
+            threshold = loadMoreThreshold,
+        )
+        if (isDesktop && visibleItems.isNotEmpty()) {
             val platformContext = coil3.compose.LocalPlatformContext.current
             val isLandscapeMode = posterCardStyle.catalogLandscapeModeEnabled
             val alwaysShowLandscapeClearlogo = posterCardStyle.alwaysShowLandscapeClearlogo
@@ -233,7 +234,7 @@ fun CatalogScreen(
             val prefetchBehindCount = effectiveColumns.coerceAtLeast(6)
             LaunchedEffect(
                 gridState,
-                uiState.items,
+                visibleItems,
                 prefetchAheadCount,
                 prefetchBehindCount,
                 isLandscapeMode,
@@ -253,7 +254,7 @@ fun CatalogScreen(
                         val (firstVisible, lastVisible) = range
                         prefetchDesktopPosterItems(
                             platformContext = platformContext,
-                            items = uiState.items,
+                            items = visibleItems,
                             startIndex = lastVisible + 1,
                             endIndexExclusive = lastVisible + prefetchAheadCount + 1,
                             isLandscapeMode = isLandscapeMode,
@@ -263,7 +264,7 @@ fun CatalogScreen(
                         if (firstVisible > 0) {
                             prefetchDesktopPosterItems(
                                 platformContext = platformContext,
-                                items = uiState.items,
+                                items = visibleItems,
                                 startIndex = firstVisible - prefetchBehindCount,
                                 endIndexExclusive = firstVisible,
                                 isLandscapeMode = isLandscapeMode,
@@ -274,8 +275,8 @@ fun CatalogScreen(
                     }
             }
         }
-        val keyedItems = remember(uiState.items) {
-            uiState.items.withDuplicateSafeLazyKeys { item -> item.stableKey() }
+        val keyedItems = remember(visibleItems) {
+            visibleItems.withDuplicateSafeLazyKeys { item -> item.stableKey() }
         }
         val gridCells = if (isDesktop) {
             GridCells.FixedSize(desktopCellWidthDp)
@@ -326,7 +327,7 @@ fun CatalogScreen(
                             onRetry = {
                                 NetworkStatusRepository.requestRefresh(force = true)
                                 CatalogRepository.load(
-                                    target = target,
+                                    target = loadedTarget,
                                     force = true,
                                 )
                             },
@@ -369,9 +370,14 @@ fun CatalogScreen(
                             )
                         }
                     }
-                    if (uiState.isLoading) {
+                    if (showsCatalogListFooter(uiState, filterState, autoLoad.isPaused)) {
                         item(span = { GridItemSpan(maxLineSpan) }) {
-                            CatalogLoadingFooter()
+                            CatalogListFooter(
+                                uiState = uiState,
+                                filterState = filterState,
+                                isPaused = autoLoad.isPaused,
+                                onCheckMore = autoLoad.resume,
+                            )
                         }
                     }
                 }
@@ -390,6 +396,13 @@ fun CatalogScreen(
                 pageHorizontalPadding = pageHorizontalPadding,
                 modifier = Modifier.onSizeChanged { headerHeightPx = it.height },
                 onBack = onBack,
+                filters = {
+                    CatalogFilterBar(
+                        state = filterState,
+                        isListComplete = uiState.items.isNotEmpty() && !uiState.canLoadMore && !uiState.isLoading,
+                        wrapChips = isDesktop,
+                    )
+                },
             )
         }
     }
@@ -402,6 +415,7 @@ private fun CatalogHeader(
     pageHorizontalPadding: Dp,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    filters: @Composable () -> Unit,
 ) {
     if (LocalUseNativeNavigation.current) {
         Box(
@@ -447,6 +461,8 @@ private fun CatalogHeader(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        Spacer(modifier = Modifier.height(12.dp))
+        filters()
     }
 }
 
@@ -614,7 +630,7 @@ private fun CatalogEmptyState(
 }
 
 @Composable
-private fun CatalogLoadingFooter() {
+internal fun CatalogLoadingFooter() {
     Box(
         modifier = Modifier
             .fillMaxWidth()

@@ -1,6 +1,7 @@
 package com.nuvio.app.core.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,6 +37,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.controller.ControllerFocusEngine
@@ -64,6 +67,7 @@ fun NuvioDropdownChip(
     modifier: Modifier = Modifier,
     focusId: String? = null,
     fillWidth: Boolean = false,
+    highlighted: Boolean = false,
 ) {
     val tokens = MaterialTheme.nuvio
     var isSheetVisible by remember { mutableStateOf(false) }
@@ -75,6 +79,7 @@ fun NuvioDropdownChip(
             modifier = (if (fillWidth) Modifier.fillMaxWidth() else Modifier)
                 .clip(tokens.shapes.compactCard)
                 .background(tokens.colors.surface)
+                .border(1.dp, if (highlighted) tokens.colors.borderSelected else Color.Transparent, tokens.shapes.compactCard)
                 .then(
                     if (enabled) {
                         Modifier
@@ -198,6 +203,52 @@ fun NuvioDropdownChip(
                     )
                 }
             },
+        )
+    }
+}
+
+/** A chip that acts at once: a toggle when [selected] can change, otherwise a plain action. */
+@Composable
+fun NuvioActionChip(
+    label: String,
+    focusId: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    selected: Boolean = false,
+    icon: ImageVector? = null,
+) {
+    val tokens = MaterialTheme.nuvio
+    Row(
+        modifier = modifier
+            .clip(tokens.shapes.compactCard)
+            .background(tokens.colors.surface)
+            .border(1.dp, if (selected) tokens.colors.borderSelected else Color.Transparent, tokens.shapes.compactCard)
+            .clickable(onClick = onClick)
+            .controllerFocusable(
+                id = focusId,
+                zone = ControllerFocusZone.Content,
+                groupKey = "discover_filters",
+                selectLabel = label,
+                onSelect = onClick,
+            )
+            .padding(horizontal = NuvioTokens.Space.s12, vertical = tokens.components.chipVerticalPadding),
+        horizontalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s6),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(NuvioTokens.Icon.sm + NuvioTokens.Space.s2),
+                tint = tokens.colors.textPrimary,
+            )
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = tokens.colors.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

@@ -66,6 +66,7 @@ object MdbListMetadataService {
 
     fun clearCache() {
         if (ratingsRepository.isInitialized()) repository.clearCache()
+        MdbListTitleFactsRepository.clear()
     }
 
     private fun extractImdbId(value: String?): String? {

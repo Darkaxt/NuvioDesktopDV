@@ -45,20 +45,21 @@ internal class MdbListRatingsClient(
 
     suspend fun getMediaBatch(
         mediaType: String,
-        imdbIds: List<String>,
+        ids: List<String>,
         credential: MdbListRatingsCredential,
+        idProvider: String = "imdb",
     ): String {
         val body = buildJsonObject {
-            put("ids", JsonArray(imdbIds.map(::JsonPrimitive)))
+            put("ids", JsonArray(ids.map(::JsonPrimitive)))
             put("append_to_response", buildJsonArray { add("keyword") })
         }.toString()
         return when (credential) {
             is MdbListRatingsCredential.ApiKey -> postJson(
-                "https://api.mdblist.com/imdb/$mediaType/?apikey=${credential.value.encodeURLParameter()}",
+                "https://api.mdblist.com/$idProvider/$mediaType/?apikey=${credential.value.encodeURLParameter()}",
                 body,
             )
             is MdbListRatingsCredential.Account -> accountApi.post(
-                "/imdb/$mediaType/",
+                "/$idProvider/$mediaType/",
                 body = body,
                 scope = credential.scope,
             ).body

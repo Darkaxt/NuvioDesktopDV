@@ -1,5 +1,6 @@
 package com.nuvio.app.features.mdblist
 
+import com.nuvio.app.features.catalog.CatalogTitleFacts
 import com.nuvio.app.features.details.MetaExternalRating
 import com.nuvio.app.features.mdblist.MdbListMetadataService.PROVIDER_AUDIENCE
 import com.nuvio.app.features.mdblist.MdbListMetadataService.PROVIDER_IMDB
@@ -16,6 +17,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import kotlin.math.roundToInt
 
 private val ratingJson = Json { ignoreUnknownKeys = true }
 
@@ -28,6 +30,25 @@ internal fun parseMdbListRatingsBatch(payload: String): Map<String, List<MetaExt
         imdbId?.let { it to media.toRatings() }
     }.toMap()
 
+/** Scores in percent and the age rating of each title, by its [idProvider] id. */
+internal fun parseMdbListTitleFactsBatch(payload: String, idProvider: String): Map<String, CatalogTitleFacts> =
+    ratingJson.decodeFromString<List<MediaRatings>>(payload).mapNotNull { media ->
+        val id = media.ids?.get(idProvider)?.contentOrNull ?: media.imdbId?.takeIf { idProvider == "imdb" }
+        id?.let {
+            it to CatalogTitleFacts(
+                scores = media.toRatings().associate { rating -> rating.source to rating.percent() },
+                certification = media.certification?.takeIf(String::isNotBlank),
+            )
+        }
+    }.toMap()
+
+private fun MetaExternalRating.percent(): Int =
+    when (source) {
+        PROVIDER_IMDB, PROVIDER_MAL -> value * 10
+        PROVIDER_LETTERBOXD -> value * 20
+        else -> value
+    }.roundToInt()
+
 @Serializable
 private data class MediaRatings(
     @SerialName("imdb_id") val imdbId: String? = null,
@@ -35,6 +56,7 @@ private data class MediaRatings(
     val ids: Map<String, JsonPrimitive>? = null,
     val ratings: List<SourceRating>? = null,
     val keywords: List<JsonElement>? = null,
+    val certification: String? = null,
 ) {
     fun toRatings(): List<MetaExternalRating> {
         val keywordNames = keywords.orEmpty().mapNotNull { keyword ->

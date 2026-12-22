@@ -1,0 +1,33 @@
+<resources>
+    <string name="catalog_filter_any_year">Any year</string>
+    <string name="catalog_filter_from_year">From year</string>
+    <string name="catalog_filter_to_year">To year</string>
+    <string name="catalog_filter_from_year_value">From %1$d</string>
+    <string name="catalog_filter_to_year_value">To %1$d</string>
+    <string name="catalog_filter_age">Age rating</string>
+    <string name="catalog_filter_age_any">Any age rating</string>
+    <string name="catalog_filter_age_up_to">Up to age %1$d</string>
+    <string name="catalog_filter_age_adults">17 and over only</string>
+    <string name="catalog_filter_score_source">Score from</string>
+    <string name="catalog_filter_score_source_list">This list</string>
+    <string name="catalog_filter_score_source_value">Score: %1$s</string>
+    <string name="catalog_filter_min_score">Minimum score</string>
+    <string name="catalog_filter_min_score_any">Any score</string>
+    <string name="catalog_filter_min_score_value">%1$d% or higher</string>
+    <string name="catalog_filter_hide_watched">Hide watched</string>
+    <string name="catalog_filter_sort">Sort by</string>
+    <string name="catalog_filter_sort_default">List order</string>
+    <string name="catalog_filter_sort_score">Highest score</string>
+    <string name="catalog_filter_sort_newest">Newest first</string>
+    <string name="catalog_filter_sort_oldest">Oldest first</string>
+    <string name="catalog_filter_sort_title">Title A–Z</string>
+    <string name="catalog_filter_reset">Reset filters</string>
+    <string name="catalog_filter_status">Matches: %1$d · Checked: %2$d</string>
+    <string name="catalog_filter_status_complete">Matches: %1$d · Checked: %2$d (whole list)</string>
+    <string name="catalog_filter_status_missing">Hidden for missing information: %1$d</string>
+    <string name="catalog_filter_empty_title">No matches</string>
+    <string name="catalog_filter_empty_message">Nothing checked so far fits these filters.</string>
+    <string name="catalog_filter_check_more">Check more titles</string>
+    <string name="catalog_filter_scores_failed">MDBList couldn't be reached, so some titles are still unchecked.</string>
+    <string name="catalog_filter_page_failed">The rest of this list couldn't be loaded.</string>
+</resources>

@@ -15,6 +15,7 @@ import com.nuvio.app.features.home.HomeRepository
 import com.nuvio.app.features.calendar.CalendarRepository
 import com.nuvio.app.features.library.LibraryRepository
 import com.nuvio.app.features.membership.MemberAccessRepository
+import com.nuvio.app.features.catalog.CatalogFilterRepository
 import com.nuvio.app.features.library.LibraryDisplaySettingsRepository
 import com.nuvio.app.features.notifications.EpisodeReleaseNotificationsRepository
 import com.nuvio.app.features.player.PlayerLaunchStore
@@ -69,6 +70,7 @@ internal object LocalAccountDataCleaner {
         com.nuvio.app.features.shuffle.EpisodeShuffleRepository.clearLocalState()
         LibraryRepository.clearLocalState()
         LibraryDisplaySettingsRepository.clearLocalState()
+        CatalogFilterRepository.clearLocalState()
         ContinueWatchingPreferencesRepository.clearLocalState()
         EpisodeReleaseNotificationsRepository.clearLocalState()
         CalendarRepository.clearLocalState()
