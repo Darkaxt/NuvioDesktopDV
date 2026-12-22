@@ -10,13 +10,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.features.addons.AddonRepository
+import com.nuvio.app.features.home.stableKey
 import com.nuvio.app.features.mdblist.MdbListSettingsRepository
 import com.nuvio.app.features.mdblist.MdbListTitleFactsRepository
 import com.nuvio.app.features.mdblist.mdbListRef
 import com.nuvio.app.features.watching.application.WatchingState
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
 
 internal data class CatalogFilterState(
@@ -83,7 +86,7 @@ internal fun rememberCatalogFilterState(
             isWatched = { WatchingState.isPosterWatched(watchedKeys, it, fullyWatchedSeriesKeys) },
         )
     }
-    LaunchedEffect(result.pending, factsState.isLoading, factsState.failed) {
+    LaunchedEffect(uiState.items, result.pending, factsState.isLoading, factsState.failed) {
         // The first frame can still hold the previous list; its titles are not worth a request.
         if (result.pending.isNotEmpty() && CatalogRepository.uiState.value.items === uiState.items) {
             MdbListTitleFactsRepository.request(result.pending)
@@ -143,14 +146,16 @@ internal fun rememberCatalogAutoLoad(
         // Another list started from zero.
         if (itemCount < baseline) baseline = itemCount
     }
-    LaunchedEffect(gridState, threshold, filterState.target, filterState.filter) {
-        snapshotFlow { gridState.isScrollInProgress && gridState.isNearEnd(threshold) }
-            .distinctUntilChanged()
-            .filter { it }
-            .collect { baseline = currentItemCount }
-    }
-
     val isPaused = filterState.filtersLocally && uiState.canLoadMore && itemCount - baseline >= CATALOG_AUTO_LOAD_BUDGET
+    LaunchedEffect(gridState, threshold, isPaused) {
+        if (!isPaused) return@LaunchedEffect
+        // Let the last page settle; from here on only the user moves the grid. Its position is compared
+        // because a scrollbar or stick scroll is over before isScrollInProgress can be observed.
+        repeat(2) { withFrameNanos { } }
+        snapshotFlow { gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset }
+            .drop(1)
+            .collect { if (gridState.isNearEnd(threshold)) baseline = currentItemCount }
+    }
     val mayLoad = mayAutoLoadCatalog(uiState, filterState.isLoadingFacts, filterState.factsFailed, isPaused)
     val loadsAll = filterState.filter.sort != CatalogSort.DEFAULT
     val shownCount = filterState.result.items.size
@@ -169,28 +174,29 @@ internal fun rememberCatalogAutoLoad(
             .collect { loadMore() }
     }
 
-    // Better matches are inserted above the first visible title, so the grid has to be told to stay
-    // at the top until the user scrolls.
-    var followsTop by remember(gridState) {
-        mutableStateOf(gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0)
-    }
+    // Better matches are inserted above the first visible title, and the grid would keep that title in
+    // place. While its first title is still at the very top, the view belongs at the new top.
     var shownFilter by remember(gridState) { mutableStateOf(filterState.filter) }
-    LaunchedEffect(gridState) {
-        snapshotFlow {
-            gridState.isScrollInProgress &&
-                (gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 0)
-        }.collect { if (it) followsTop = false }
-    }
+    var shownFirstKey by remember(gridState) { mutableStateOf<Any?>(filterState.result.items.firstOrNull()?.stableKey()) }
     LaunchedEffect(filterState.filter, filterState.result.items) {
         val filterChanged = shownFilter != filterState.filter
-        if (filterChanged) {
-            shownFilter = filterState.filter
-            followsTop = true
+        val previousFirstKey = shownFirstKey
+        shownFilter = filterState.filter
+        shownFirstKey = filterState.result.items.firstOrNull()?.stableKey()
+        if (filterChanged || (filterState.filter.isActive && gridState.isAtTop(previousFirstKey))) {
+            gridState.requestScrollToItem(0)
         }
-        if (followsTop && (filterChanged || filterState.filter.isActive)) gridState.requestScrollToItem(0)
     }
 
     return CatalogAutoLoad(isPaused = isPaused, resume = { baseline = currentItemCount })
+}
+
+/** Whether the grid shows its top, or did until titles were inserted above [previousFirstKey]. */
+private fun LazyGridState.isAtTop(previousFirstKey: Any?): Boolean {
+    if (firstVisibleItemScrollOffset != 0) return false
+    if (firstVisibleItemIndex == 0) return true
+    return previousFirstKey != null &&
+        layoutInfo.visibleItemsInfo.firstOrNull { it.index == firstVisibleItemIndex }?.key == previousFirstKey
 }
 
 private fun LazyGridState.isNearEnd(threshold: Int): Boolean {

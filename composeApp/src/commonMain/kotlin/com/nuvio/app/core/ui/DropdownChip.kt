@@ -216,6 +216,7 @@ fun NuvioActionChip(
     modifier: Modifier = Modifier,
     selected: Boolean = false,
     icon: ImageVector? = null,
+    groupKey: String = "discover_filters",
 ) {
     val tokens = MaterialTheme.nuvio
     Row(
@@ -227,7 +228,7 @@ fun NuvioActionChip(
             .controllerFocusable(
                 id = focusId,
                 zone = ControllerFocusZone.Content,
-                groupKey = "discover_filters",
+                groupKey = groupKey,
                 selectLabel = label,
                 onSelect = onClick,
             )

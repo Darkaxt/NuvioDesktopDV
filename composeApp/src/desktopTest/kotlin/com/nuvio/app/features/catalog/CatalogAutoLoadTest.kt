@@ -20,6 +20,7 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.stableKey
+import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -79,6 +80,26 @@ class CatalogAutoLoadTest {
         compose.runOnIdle { autoLoad.resume() }
         compose.waitForIdle()
         assertEquals(top, shown[grid.firstVisibleItemIndex])
+    }
+
+    /** The scrollbar and the controller stick move the grid at once, without an observable scroll. */
+    @Test
+    fun anInstantScrollKeepsItsPlaceAndLiftsThePauseAtTheEnd() {
+        show()
+        filter = CatalogFilter(sort = CatalogSort.NEWEST)
+        compose.waitForIdle()
+        val checked = uiState.items.size
+        compose.runOnIdle { runBlocking { grid.scrollToItem(100) } }
+        compose.waitForIdle()
+        assertTrue(autoLoad.isPaused)
+        assertEquals(checked, uiState.items.size)
+
+        val end = shown[shown.size - 25]
+        compose.runOnIdle { runBlocking { grid.scrollToItem(shown.lastIndex) } }
+        compose.waitForIdle()
+        assertEquals(checked + CATALOG_AUTO_LOAD_BUDGET, uiState.items.size)
+        assertTrue(autoLoad.isPaused)
+        assertEquals(end, shown[grid.firstVisibleItemIndex])
     }
 
     @Test

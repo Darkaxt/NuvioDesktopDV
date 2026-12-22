@@ -255,7 +255,13 @@ private fun CatalogFooterAction(
                 textAlign = TextAlign.Center,
             )
         }
-        NuvioActionChip(label = action, focusId = "catalog_footer_action", onClick = onClick)
+        // A controller row of its own: the row of filter chips counts as the top of the page.
+        NuvioActionChip(
+            label = action,
+            focusId = "catalog_footer_action",
+            onClick = onClick,
+            groupKey = "catalog_footer",
+        )
     }
 }
 
