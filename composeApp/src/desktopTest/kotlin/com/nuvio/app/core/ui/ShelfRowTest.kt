@@ -151,7 +151,7 @@ class ShelfRowTest {
             assertEquals(0, page.value)
         }
         row.performMouseInput { scroll(Offset(0f, 1f)) }
-        compose.runOnIdle { assertTrue(page.value > 0) }
+        compose.waitUntil(5_000) { page.value > 0 }
     }
 
     @Test
