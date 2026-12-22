@@ -1,6 +1,14 @@
 # NuvioDesktop Personal Fork Parity Specification
 
 
+## 2026-12-22 RPDB posters by IMDb number -> 0.1.44-nuviodv.51
+- Owner report: the anime Red River showed another show's cover. RPDB matches some new TMDB titles to another show (tmdb/poster-default/series-314054 is a Greek series); asked with the IMDb number from TMDB external_ids it is right. Measured: 5 of 40 anime of the season wrong, 1 of 40 new movies, 0 of 40 popular series (#76).
+- 4eddf9d55 + 63fe89856: RpdbImdbIds looks the number up first (8 requests at once, a card waits 3 s at most, no-number answers kept 5 minutes); without a number the TMDB address as before. Landscape cards send no request (#77, #78).
+- Accepted for a later version of both apps: a failed second request can replace a known number for up to 5 minutes (RpdbImdbIds.find); a card waits 3 s again on each return while TMDB hangs.
+- Tests: GitHub run 51103493272 at 63fe89856 3004/0 (16 skipped). The run before it failed only in ShelfRowTest (vertical wheel), which now waits for the page to move. TMDB key count 0. No app run.
+- Audited by fable at 63fe89856: AUTHORIZE (3 findings fixed, 4 nits accepted).
+- Bump 831c863c7 (0.1.44-nuviodv.51, VERSION_CODE 100). Publish run 51105481746 (Windows only) success; normal release targeting 831c863c7; MSI sha256 bfb1d81131542c837de102e3306cbc316decde4772a9a354dbdb1ad7922de8bf matches SHA256SUMS. Packaged AppVersionConfig 0.1.44-nuviodv.51, five config classes present, updater references NuvioDesktopDV.
+
 ## 2026-12-22 Upstream Dev 7ecfd69ec -> 0.1.44-nuviodv.50
 - Merge 6a3a4e784 of upstream 7ecfd69ec (234 commits): Trakt sync engine, Simkl rewatch tracking, library statuses, subtitle sync panel, chapter skip titles, MDBList v2 scrobbles, usenet formatting, Slovenian, NuvioDesktop user agent. Three hand-resolved files, both sides kept: strings.xml, MainAppContent.kt, SubtitleModal.kt.
 - f00668be3: late MDBList scores no longer lift the catalog loading pause. f11ea1ccc: no link to copy on media server streams (Android #41); "Ending Credits" keeps the feature-length limit; new workflow nuviodv-desktop-tests.yml.
