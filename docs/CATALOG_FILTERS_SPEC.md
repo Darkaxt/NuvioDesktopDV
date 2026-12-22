@@ -54,7 +54,8 @@ the strings, all in commonMain. S3 ports the rules and writes its own UI.
 
 ## Ledger
 
-S1 ACTIVE. S2, S3 not started.
+S1 COMPLETE: released in Desktop 0.1.44-nuviodv.49, except one open check: the bar in the running app
+with a controller, including a narrow window where the chips wrap (R13). S2 ACTIVE. S3 not started.
 
 - Ruling: age filter is "up to 7 / 10 / 14 / 16" or "17 and over", because raw labels differ by country.
   Cost if wrong: one enum.
@@ -68,3 +69,7 @@ S1 ACTIVE. S2, S3 not started.
   passed. The loading tests found and fixed two defects: a page loaded too many (stale layout) and a
   filter without matches that stopped loading.
 - Not verified yet: the bar in the running app with a controller (R13), live MDBList use from the app.
+- Ruling (S2): on phones and tablets the bar is the first grid item and scrolls away, because a fixed
+  bar would take too much of the screen. Cost if wrong: moving one composable.
+- S1 audit nit N7 (late scores could lift the loading pause) is fixed after .49 and ships with the next
+  Desktop release.

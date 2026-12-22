@@ -1,6 +1,14 @@
 # NuvioDesktop Personal Fork Parity Specification
 
 
+## 2026-12-22 Catalog filter and sort bar -> 0.1.44-nuviodv.49
+- Owner request: filter catalog pages by score and other metadata. Specification, rulings and ledger: docs/CATALOG_FILTERS_SPEC.md (stage S1).
+- 4df6b6d66: genre, year range, age rating, minimum score by rating site, hide watched, sort; remembered per list and profile; MDBList batches for site scores and missing age ratings; a failed page can be retried instead of ending the list.
+- 334c3317f: scrollbar and stick scrolls keep their place and lift the loading pause (#74); footer action reachable with the controller (#75).
+- Tests: gated desktopTest catalog, mdblist, settings, library, core.ui, profiles 473/0 (1 skipped) at 334c3317f. TMDB key count 0. Seen as a rendered image only; not run in the app or with a controller.
+- Audited by fable at 334c3317f: AUTHORIZE (4 findings fixed, 4 nits accepted).
+- Bump d69af4a50 (0.1.44-nuviodv.49, VERSION_CODE 98). Publish run 51048978750 (Windows only) success; normal release targeting d69af4a50; MSI sha256 c4bfb6bb2e6bf35a47ef5271f31fdaef36700b8f101b8a69bbbda52e3bc7b392 matches SHA256SUMS. Packaged AppVersionConfig 0.1.44-nuviodv.49, five config classes present, updater references NuvioDesktopDV.
+
 ## 2026-12-21 RTX super resolution fits the display -> 0.1.44-nuviodv.48
 - Owner report after .47: Resident Evil 2026 trailers play audio while the video desyncs and stutters; another title's trailer is fine. Owner has RTX Super Resolution and RTX HDR on.
 - Cause (by reading): rtxVideoFilter always used d3d11vpp scale=2, so 4K sources became 8K x2bgr10 + true-HDR frames; the HDR decision read video-params (filter output) and could flip-flop.
