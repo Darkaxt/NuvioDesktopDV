@@ -43,6 +43,13 @@ object RpdbPosterResolver {
         )
     }
 
+    /** The TMDB title behind [id], or null when RPDB is not asked with a TMDB number. */
+    internal fun tmdbTitle(id: String, type: String): RpdbTmdbTitle? {
+        val mediaType = type.toRpdbMediaType() ?: return null
+        val tmdbId = tmdbIdPattern.matchEntire(id.trim())?.groupValues?.get(1)?.toIntOrNull() ?: return null
+        return RpdbTmdbTitle(tmdbId, mediaType)
+    }
+
     private fun sourceSelection(sourcePoster: String?) = RpdbPosterSelection(primaryUrl = sourcePoster)
 
     private fun String.toRpdbMediaType(): String? = when (trim().lowercase()) {

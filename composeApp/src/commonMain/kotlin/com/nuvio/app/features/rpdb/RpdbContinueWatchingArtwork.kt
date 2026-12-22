@@ -9,18 +9,25 @@ import com.nuvio.app.features.watchprogress.ContinueWatchingItem
 internal fun ContinueWatchingItem.resolveRpdbPortraitSelection(
     sourcePoster: String?,
     settings: RpdbSettings,
+    rpdbId: String = parentMetaId,
 ): RpdbPosterSelection {
-    val normalizedSource = sourcePoster?.trim()?.takeIf(String::isNotBlank)
-    val normalizedEpisodeThumbnail = episodeThumbnail?.trim()?.takeIf(String::isNotBlank)
-    if (normalizedSource != null && normalizedSource == normalizedEpisodeThumbnail) {
-        return RpdbPosterSelection(primaryUrl = sourcePoster)
-    }
-    return RpdbPosterResolver.resolve(parentMetaId, parentMetaType, PosterShape.Poster, sourcePoster, settings)
+    if (isEpisodeThumbnail(sourcePoster)) return RpdbPosterSelection(primaryUrl = sourcePoster)
+    return RpdbPosterResolver.resolve(rpdbId, parentMetaType, PosterShape.Poster, sourcePoster, settings)
+}
+
+private fun ContinueWatchingItem.isEpisodeThumbnail(sourcePoster: String?): Boolean {
+    val source = sourcePoster?.trim()?.takeIf(String::isNotBlank)
+    return source != null && source == episodeThumbnail?.trim()
 }
 
 @Composable
 internal fun ContinueWatchingItem.rpdbPortraitSelection(sourcePoster: String?): RpdbPosterSelection {
     RpdbSettingsRepository.ensureLoaded()
     val settings by RpdbSettingsRepository.uiState.collectAsState()
-    return resolveRpdbPortraitSelection(sourcePoster, settings)
+    val rpdbId = rememberRpdbId(
+        id = parentMetaId,
+        type = parentMetaType,
+        enabled = settings.enabled && !isEpisodeThumbnail(sourcePoster),
+    ) ?: return RpdbPosterSelection(primaryUrl = null)
+    return resolveRpdbPortraitSelection(sourcePoster, settings, rpdbId)
 }
