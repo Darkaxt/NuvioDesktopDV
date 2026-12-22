@@ -56,7 +56,8 @@ the strings, all in commonMain. S3 ports the rules and writes its own UI.
 
 S1 COMPLETE: released in Desktop 0.1.44-nuviodv.49, except one open check: the bar in the running app
 with a controller, including a narrow window where the chips wrap (R13). S2 COMPLETE: released in NuvioMobileDV
-1.1.0-nuviodv.42, not looked at on a device. S3 ACTIVE.
+1.1.0-nuviodv.42, not looked at on a device. S3 COMPLETE: released as tv-v1.1.1-nuviodv.3, tested with
+real key events on the host, not on the box.
 
 - Ruling: age filter is "up to 7 / 10 / 14 / 16" or "17 and over", because raw labels differ by country.
   Cost if wrong: one enum.
@@ -80,3 +81,5 @@ with a controller, including a narrow window where the chips wrap (R13). S2 COMP
   collections open as rows. Changing the rows themselves would put the existing navigation at risk.
 - Ruling (S3): Back in the grid goes to the filter bar, Back on the bar leaves, like Discover and
   collection folders. Cost if wrong: one BackHandler.
+- Open after S3: the owner's look at all three apps, the Desktop bar with a controller (R13), and the
+  TV footer staying on screen (9e78e0c29, unreleased).
