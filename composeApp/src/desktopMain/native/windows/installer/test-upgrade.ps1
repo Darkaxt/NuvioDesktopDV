@@ -58,6 +58,25 @@ function Test-BlockedUpgrade($Version) {
     }
 }
 
+# NuvioDV: the tested copy claims an old version for java.dll, so the upgrade must also replace a newer installed file.
+$testMsi = "$root\test.msi"
+Copy-Item -LiteralPath $Msi -Destination $testMsi
+& powershell -NoProfile -NonInteractive -Command {
+    param($Path)
+    $ErrorActionPreference = 'Stop'
+    $database = (New-Object -ComObject WindowsInstaller.Installer).OpenDatabase($Path, 1)
+    $row = $database.OpenView('SELECT `Version` FROM `File` WHERE `FileName` = ''java.dll''')
+    [void]$row.Execute()
+    if (!$row.Fetch()) { throw 'java.dll is not in the MSI' }
+    [void]$row.Close()
+    $view = $database.OpenView('UPDATE `File` SET `Version` = ''1.0.0.0'' WHERE `FileName` = ''java.dll''')
+    [void]$view.Execute()
+    [void]$view.Close()
+    $database.Commit()
+} -args $testMsi
+if ($LASTEXITCODE) { throw 'Could not prepare the test MSI' }
+$Msi = $testMsi
+
 & jar --create --file "$inputDir\legacy.jar" -C $PSScriptRoot upgrade.cpp
 if ($LASTEXITCODE) { throw 'Could not create fixture JAR' }
 
@@ -104,7 +123,7 @@ foreach ($version in '1.1.1', '1.1.4451') {
     if ((Test-Path "$previous\app\legacy.jar") -or !(Test-Path "$target\NuvioDV.exe")) {
         throw 'Upgrade did not replace the previous application'
     }
-    # NuvioDV: runtime files whose version did not change must be copied again after the old product is removed.
+    # NuvioDV: runtime files with an equal (jvm.dll) or lower (java.dll) version must be there after the old product is removed.
     foreach ($name in 'jvm.dll', 'java.dll') {
         if (!(Get-ChildItem -LiteralPath "$target\runtime" -Recurse -Filter $name)) { throw "Upgrade lost the runtime file $name" }
     }

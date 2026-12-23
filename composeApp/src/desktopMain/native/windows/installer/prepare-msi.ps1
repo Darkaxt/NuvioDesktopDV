@@ -61,6 +61,10 @@ Invoke-Query 'INSERT INTO `InstallExecuteSequence` (`Action`, `Condition`, `Sequ
 Invoke-Query 'INSERT INTO `InstallExecuteSequence` (`Action`, `Condition`, `Sequence`) VALUES (''InstallExecute'', ''NOT Installed'', 1520)'
 Invoke-Query 'UPDATE `InstallExecuteSequence` SET `Sequence` = 1530, `Condition` = ''NOT Installed'' WHERE `Action` = ''RemoveExistingProducts'''
 
+# NuvioDV: the old product is now removed after costing, so a file with a lower version than the installed one
+# would be skipped and then deleted. Copy every file whatever its version.
+Invoke-Query 'INSERT INTO `Property` (`Property`, `Value`) VALUES (''REINSTALLMODE'', ''amus'')'
+
 Invoke-Query 'INSERT INTO `CustomAction` (`Action`, `Type`, `Target`) VALUES (''RejectSharedFolder'', 19, ''Choose a dedicated folder named NuvioDV, for example C:\Program Files\NuvioDV.'')'
 Invoke-Query 'INSERT INTO `InstallExecuteSequence` (`Action`, `Condition`, `Sequence`) VALUES (''RejectSharedFolder'', ''NOT Installed AND NOT (INSTALLDIR ~>> "\NuvioDV\")'', 1390)'
 
