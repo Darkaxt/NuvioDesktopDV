@@ -1,6 +1,15 @@
 # NuvioDesktop Personal Fork Parity Specification
 
 
+## 2026-12-23 Upstream Dev 1d282e566, safe Windows upgrades -> 0.1.45-nuviodv.52
+- Merge e2298b269 of upstream 1d282e566. jpackage's MSI registered the install folder for recursive deletion, so an upgrade or uninstall also deleted unrelated files in it; every NuvioDV release up to .51 had this. The MSI is now changed after packaging (native/windows/installer/prepare-msi.ps1) and upgrade.dll removes the old registration before the old product goes; setup stops if it cannot. The install folder must be named NuvioDV.
+- Fork differences to keep on later merges: upgrade code, registry key SOFTWARE\Darkaxt\NuvioDV, file names NuvioDV-*, and WixCA stays in the MSI because the "Launch NuvioDV" checkbox uses it (upstream deletes it).
+- 347397fff: REINSTALLMODE=amus. The old product is now removed after costing, so a bundled file with a lower version than the installed one would have gone missing (#79).
+- test-upgrade.ps1 runs in every Windows release build before the upload. Our shortcuts write to HKCU, so the HKLM key is gone after an upgrade (818ff2f67; publish run 51358007324 stopped on that wrong test assumption, nothing published).
+- Tests: GitHub run 51236119752 at e2298b269 3007/0 (16 skipped); the later commits touch no Kotlin. Upgrade test from 1.1.1 and 1.1.4451 passed in runs 51359594324 and 51360668289: jpackage fixtures, not the published .51 MSI. TMDB key count 0. No local install, no app run.
+- Audited by fable at 818ff2f67: AUTHORIZE (1 finding fixed, 1 nit declined).
+- Bump dbbfec5de (0.1.45-nuviodv.52, VERSION_CODE 102). Publish run 51360668289 (Windows only) success; normal release targeting dbbfec5de; MSI sha256 b612b3f91ba105de07480a074cb915611053f439a00486ce5f2cf959b74596fc matches SHA256SUMS. Packaged AppVersionConfig 0.1.45-nuviodv.52, five config classes present, updater references NuvioDesktopDV.
+
 ## 2026-12-22 RPDB posters by IMDb number -> 0.1.44-nuviodv.51
 - Owner report: the anime Red River showed another show's cover. RPDB matches some new TMDB titles to another show (tmdb/poster-default/series-314054 is a Greek series); asked with the IMDb number from TMDB external_ids it is right. Measured: 5 of 40 anime of the season wrong, 1 of 40 new movies, 0 of 40 popular series (#76).
 - 4eddf9d55 + 63fe89856: RpdbImdbIds looks the number up first (8 requests at once, a card waits 3 s at most, no-number answers kept 5 minutes); without a number the TMDB address as before. Landscape cards send no request (#77, #78).
