@@ -83,7 +83,7 @@ if ($LASTEXITCODE) { throw 'Could not create fixture JAR' }
 foreach ($version in '1.1.1', '1.1.4451') {
     & jpackage --type msi --input $inputDir.FullName --dest $root --name NuvioDV --vendor 'Darkaxt' `
         --app-version $version --main-jar legacy.jar --main-class Legacy --add-modules java.base `
-        --win-upgrade-uuid $upgradeCode --win-dir-chooser
+        --win-upgrade-uuid $upgradeCode --win-dir-chooser --win-shortcut --win-menu --win-menu-group NuvioDV
     if ($LASTEXITCODE) { throw "Could not create legacy $version fixture" }
 
     $previous = if ($version -eq '1.1.1') { $target } else { "$root\Software" }
@@ -117,7 +117,9 @@ foreach ($version in '1.1.1', '1.1.4451') {
         $lock.Dispose()
     }
     Assert-Preserved $files
-    if (Get-ChildItem -LiteralPath $registry | Where-Object { $_.Property -contains $cleanup }) {
+    # NuvioDV: nothing else of ours is stored there, so the whole key is normally gone.
+    if ((Test-Path -LiteralPath $registry) -and
+        (Get-ChildItem -LiteralPath $registry | Where-Object { $_.Property -contains $cleanup })) {
         throw 'Upgrade left a recursive cleanup path registered'
     }
     if ((Test-Path "$previous\app\legacy.jar") -or !(Test-Path "$target\NuvioDV.exe")) {
@@ -126,6 +128,10 @@ foreach ($version in '1.1.1', '1.1.4451') {
     # NuvioDV: runtime files with an equal (jvm.dll) or lower (java.dll) version must be there after the old product is removed.
     foreach ($name in 'jvm.dll', 'java.dll') {
         if (!(Get-ChildItem -LiteralPath "$target\runtime" -Recurse -Filter $name)) { throw "Upgrade lost the runtime file $name" }
+    }
+    foreach ($folder in 'CommonDesktopDirectory', 'CommonPrograms') {
+        $shortcuts = [Environment]::GetFolderPath($folder)
+        if (!(Get-ChildItem -LiteralPath $shortcuts -Recurse -Filter 'NuvioDV.lnk')) { throw "Upgrade lost the shortcut in $shortcuts" }
     }
     $extra = "$target\app\unrelated.txt"
     [IO.File]::WriteAllText($extra, 'keep')
