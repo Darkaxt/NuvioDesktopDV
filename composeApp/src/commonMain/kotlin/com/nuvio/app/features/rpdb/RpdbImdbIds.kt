@@ -46,18 +46,25 @@ internal class RpdbImdbIds(
         known(title)?.let { return it.imdbId }
         // A blocked HTTP call cannot be cancelled, so it runs in [scope] and only the wait is limited.
         // A card that leaves while it waits for its turn sends nothing.
-        return withTimeoutOrNull(WAIT_LIMIT_MS) {
+        withTimeoutOrNull(WAIT_LIMIT_MS) {
             requests.acquire()
             scope.async {
                 try {
-                    val answer = known(title) ?: Answer(runCatching { lookup(title) }.getOrNull(), time.markNow())
-                    answers.update { it + (title to answer) }
-                    answer.imdbId
+                    if (known(title) == null) store(title, runCatching { lookup(title) }.getOrNull())
                 } finally {
                     requests.release()
                 }
             }.await()
         }
+        // No answer in time counts as none, so a card does not wait again each time it comes back.
+        if (known(title) == null) store(title, null)
+        return known(title)?.imdbId
+    }
+
+    /** A number stays: a later request for the same title may have failed. */
+    private fun store(title: RpdbTmdbTitle, imdbId: String?) {
+        val answer = Answer(imdbId, time.markNow())
+        answers.update { if (it[title]?.imdbId != null) it else it + (title to answer) }
     }
 
     companion object {

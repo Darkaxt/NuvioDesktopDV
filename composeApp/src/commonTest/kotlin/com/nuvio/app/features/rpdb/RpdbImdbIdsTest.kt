@@ -53,11 +53,33 @@ class RpdbImdbIdsTest {
 
         assertTrue(found.all { it == null })
         assertEquals(3_000, currentTime)
-        assertNull(ids.known(RpdbTmdbTitle(1, "series")))
 
+        // Coming back does not wait again, and an answer that arrives late is still used.
+        assertNull(ids.find(RpdbTmdbTitle(1, "series")))
+        assertEquals(3_000, currentTime)
         advanceTimeBy(60_000)
-        assertEquals("tt41278592", ids.known(RpdbTmdbTitle(1, "series"))?.imdbId)
-        assertNull(ids.known(RpdbTmdbTitle(20, "series")))
+        assertEquals("tt41278592", ids.find(RpdbTmdbTitle(1, "series")))
+        assertNull(ids.find(RpdbTmdbTitle(20, "series")))
+    }
+
+    @Test
+    fun aFailedSecondRequestDoesNotReplaceAKnownNumber() = runTest {
+        var lookups = 0
+        val ids = RpdbImdbIds(backgroundScope, testTimeSource) {
+            lookups++
+            if (lookups == 1) {
+                delay(10)
+                "tt41278592"
+            } else {
+                delay(20)
+                error("offline")
+            }
+        }
+        val found = (1..2).map { async { ids.find(redRiver) } }.awaitAll()
+
+        assertEquals(2, lookups)
+        assertEquals(listOf<String?>("tt41278592", "tt41278592"), found)
+        assertEquals("tt41278592", ids.known(redRiver)?.imdbId)
     }
 
     @Test
