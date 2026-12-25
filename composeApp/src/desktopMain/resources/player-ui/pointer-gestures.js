@@ -24,6 +24,10 @@
       });
     };
     const owns = event => press !== null && event.pointerId === press.pointerId;
+    const follow = event => {
+      press.dx = event.screenX - press.startX;
+      if (Math.abs(press.dx) > TAP_SLOP || Math.abs(event.screenY - press.startY) > TAP_SLOP) press.dragged = true;
+    };
 
     element.addEventListener("pointerdown", event => {
       // Button 0 is the left mouse button, a touch or the pen tip.
@@ -42,17 +46,16 @@
     // On the window, so a press that is released outside the element also ends.
     window.addEventListener("pointermove", event => {
       if (!owns(event)) return;
-      press.dx = event.screenX - press.startX;
-      if (!press.dragged) {
-        if (Math.abs(press.dx) <= TAP_SLOP && Math.abs(event.screenY - press.startY) <= TAP_SLOP) return;
-        press.dragged = true;
-        element.setPointerCapture(event.pointerId);
-      }
+      const wasDragged = press.dragged;
+      follow(event);
+      if (!press.dragged) return;
+      if (!wasDragged) element.setPointerCapture(event.pointerId);
       onMove?.({ dx: press.dx, event });
     }, true);
     window.addEventListener("pointerup", event => {
       if (!owns(event)) return;
-      press.dx = event.screenX - press.startX;
+      // The release can be the first event beyond the tap slop.
+      follow(event);
       finish(true, event);
     }, true);
     window.addEventListener("pointercancel", event => {

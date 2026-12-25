@@ -88,6 +88,15 @@ for (const type of ["mouse", "touch", "pen"]) {
     assert.equal(g.card.style.right, "");
   });
 
+  test(`${type}: a release beyond the tap slop is a drag without an earlier move (#82)`, () => {
+    for (const [x, screenY, expected] of [[90, 0, []], [100, 12, []], [150, 0, ["dismiss"]], [104, 0, ["play"]]]) {
+      const g = setup();
+      g.down(type, 100); g.move(type, 99); g.up(type, x, { screenY });
+      assert.deepEqual(g.sent, expected);
+      assert.equal(g.captured.size, 0);
+    }
+  });
+
   test(`${type}: other buttons do nothing (#81)`, () => {
     const g = setup();
     g.down(type, 100, { button: 2 }); g.up(type, 100, { button: 2 });
