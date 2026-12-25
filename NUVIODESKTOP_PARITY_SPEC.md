@@ -1,6 +1,12 @@
 # NuvioDesktop Personal Fork Parity Specification
 
 
+## 2026-12-26 Next-episode card and filter-row drags -> 0.1.45-nuviodv.54
+- c312ca951 and 344b03f9f: one press owns a drag; a cancelled, secondary or unrelated contact does nothing; a release beyond the tap slop counts as a drag (#80, #81, #82). The gesture code is in player-ui/pointer-gestures.js.
+- Tests: 19 gesture tests at 344b03f9f; GitHub run 51864131612 at c312ca951 3036/0 (16 skipped), and only the gesture code and its tests changed after it. No app run.
+- Audited by Astra at 344b03f9f: AUTHORIZE (3 findings fixed, 0 declined). This also covers the audit deferred for .53.
+- Bump 699adc51f (0.1.45-nuviodv.54, VERSION_CODE 104). Publish run 51866165183 (Windows only) success; normal Latest release targeting 699adc51f; MSI sha256 28d3bad0343dbecf64063b694177e0a12932a4b7c91fe5cd65256f47d7a5b869 matches SHA256SUMS. Packaged AppVersionConfig 0.1.45-nuviodv.54, five config classes present, updater references NuvioDesktopDV.
+
 ## 2026-12-25 Upstream Dev 92357078f -> 0.1.45-nuviodv.53
 - Clean merges 44d73e500 (503703ab5) and ea100d8ac (92357078f): AutoSync passes the add-on's HTTP headers to its libmpv reader, touch dragging of the player's filter rows and next-episode card, subtitle outline width in the player, native crash reports on the next launch.
 - The crash reports stay off in this fork: no SENTRY_DESKTOP_DSN, so no session file is written and nothing is sent. The packaged SentryConfig holds no address.
