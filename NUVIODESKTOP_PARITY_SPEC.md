@@ -1,6 +1,14 @@
 # NuvioDesktop Personal Fork Parity Specification
 
 
+## 2026-12-25 Upstream Dev 92357078f -> 0.1.45-nuviodv.53
+- Clean merges 44d73e500 (503703ab5) and ea100d8ac (92357078f): AutoSync passes the add-on's HTTP headers to its libmpv reader, touch dragging of the player's filter rows and next-episode card, subtitle outline width in the player, native crash reports on the next launch.
+- The crash reports stay off in this fork: no SENTRY_DESKTOP_DSN, so no session file is written and nothing is sent. The packaged SentryConfig holds no address.
+- Ours: bd58fe6b8 (a known IMDb number survives a failed later request; a timed-out poster lookup does not hold a card again on each return; same code as NuvioMobileDV e2acb52a5).
+- Tests: GitHub run 51857035679 at ea100d8ac 3036/0 (16 skipped); 12 contract tests OK. TMDB key count 0. No local install, no app run.
+- Audit deferred to 20261226T225125Z: quota (range 818ff2f67..86a0e45c1). Points for that audit: idle=once in LibmpvSpotReader still ends after one file or a failed load; the drag code with mouse, touch and pen; headers reach mpv unchanged; no crash data leaves the fork; the RPDB lookup rules above.
+- Bump 86a0e45c1 (0.1.45-nuviodv.53, VERSION_CODE 103). Publish run 51857745521 (Windows only) success; normal Latest release targeting 86a0e45c1; MSI sha256 2ae5c68cbcde864d1d11932c2255cbb86d14769eabdee84fcae2c41b219a2fca matches SHA256SUMS. Packaged AppVersionConfig 0.1.45-nuviodv.53, five config classes present, updater references NuvioDesktopDV.
+
 ## 2026-12-23 Upstream Dev 1d282e566, safe Windows upgrades -> 0.1.45-nuviodv.52
 - Merge e2298b269 of upstream 1d282e566. jpackage's MSI registered the install folder for recursive deletion, so an upgrade or uninstall also deleted unrelated files in it; every NuvioDV release up to .51 had this. The MSI is now changed after packaging (native/windows/installer/prepare-msi.ps1) and upgrade.dll removes the old registration before the old product goes; setup stops if it cannot. The install folder must be named NuvioDV.
 - Fork differences to keep on later merges: upgrade code, registry key SOFTWARE\Darkaxt\NuvioDV, file names NuvioDV-*, and WixCA stays in the MSI because the "Launch NuvioDV" checkbox uses it (upstream deletes it).
