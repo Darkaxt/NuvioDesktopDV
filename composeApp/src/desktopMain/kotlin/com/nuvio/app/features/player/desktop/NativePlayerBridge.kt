@@ -388,6 +388,7 @@ internal object NativePlayerBridge {
                 .toByteArray(Charsets.UTF_8),
             "controls.js" to readResourceBytes("/player-ui/controls.js"),
             "badge-template.js" to readResourceBytes("/player-ui/badge-template.js"),
+            "pointer-gestures.js" to readResourceBytes("/player-ui/pointer-gestures.js"),
             "party.css" to readResourceBytes("/player-ui/party.css"),
             "party.js" to readResourceBytes("/player-ui/party.js"),
             "loading-indicator.js" to readResourceBytes("/player-ui/loading-indicator.js"),

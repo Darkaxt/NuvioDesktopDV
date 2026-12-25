@@ -28,6 +28,9 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Test the player gestures
+        run: node --test .github/scripts/pointer-gestures.test.js
+
       - name: Fetch Windows runtime
         shell: bash
         env:

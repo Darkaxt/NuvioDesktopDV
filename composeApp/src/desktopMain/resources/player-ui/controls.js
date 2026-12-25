@@ -1777,62 +1777,9 @@ const renderSubtitleModal = () => {
 };
 
 const filterRows = document.querySelectorAll(".filter-row");
-let filterRowPointerId = null;
-let filterRowStartX = null;
-let filterRowStartY = null;
-let filterRowDragging = false;
-
-const resetFilterRowDragHelpers = () => {
-  filterRowPointerId = null;
-  filterRowStartX = null;
-  filterRowStartY = null;
-  filterRowDragging = false;
-};
-
-const releaseFilterRowPointerCaptures = () => {
-  filterRows.forEach(filterRow => {
-    if (filterRow?.hasPointerCapture(filterRowPointerId)) {
-      filterRow.releasePointerCapture(filterRowPointerId);
-      resetFilterRowDragHelpers();
-    }
-  });
-};
-
-filterRows.forEach(filterRow => {
-  const setXYValues = (event) => {
-    filterRowStartX = event.screenX;
-    filterRowStartY = event.screenY;
-  };
-  const prepareDrag = (event) => {
-    resetFilterRowDragHelpers();
-    setXYValues(event);
-  }
-  const shouldDragStart = (event) => {
-    const dx = Math.abs(event.screenX - filterRowStartX);
-    const dy = Math.abs(event.screenY - filterRowStartY);
-    if (dx > 8 || dy > 8) {
-      filterRow.setPointerCapture(event.pointerId);
-      filterRowPointerId = event.pointerId;
-      filterRowDragging = true;
-    }
-  };
-  const clearDrag = (event) => {
-    filterRow.releasePointerCapture(event.pointerId);
-    resetFilterRowDragHelpers();
-  };
-  const drag = (event) => {
-    if (filterRowStartX && !filterRowDragging) shouldDragStart(event);
-    if (filterRow.hasPointerCapture(event.pointerId)) filterRow.scrollLeft -= event.movementX;
-  };
-
-  filterRow.addEventListener("pointerdown", (event) => {
-    if (event.pointerType === "mouse" && event.button !== 0) return;
-    prepareDrag(event);
-  });
-  filterRow.addEventListener("pointermove", drag);
-  filterRow.addEventListener("pointerup", clearDrag);
-  filterRow.addEventListener("pointercancel", clearDrag);
-});
+const cancelFilterRowDrags = [...filterRows].map(filterRow => trackPrimaryPointer(filterRow, {
+  onMove: ({ event }) => { filterRow.scrollLeft -= event.movementX; },
+}));
 
 const normalizeItems = items =>
   Array.isArray(items) ? items.filter(item => item && typeof item === "object") : [];
@@ -3393,8 +3340,8 @@ window.addEventListener("blur", () => {
   syncChromeAutoHideTimer(isOpeningOverlayActive());
   clearSpeedBoostTimers();
   spacePressed = false;
-  clearNextEpisodeCardDrag();
-  releaseFilterRowPointerCaptures();
+  cancelNextEpisodeCardDrag();
+  cancelFilterRowDrags.forEach(cancel => cancel());
   if (isHoldSpeedActive || isSpaceBoosting || isSpeedBoosting) {
     suppressNextRootClick = true;
     stopSpeedBoost();
@@ -3779,78 +3726,17 @@ skipPrompt.addEventListener("click", event => {
   send("skipInterval", 0);
 });
 
-let nextEpisodeCardStartRight =
-  Number(getComputedStyle(nextEpisodeCard).getPropertyValue("--hp").replace(/[^0-9.-]/g, ''));
-let nextEpisodeCardStartX = null;
-let nextEpisodeCardPointerId = null;
-let nextEpisodeCardDragging = false;
-
-nextEpisodeCard.addEventListener("pointerdown", event => {
-  if (event.pointerType === "mouse" && event.button !== 0) return;
-  nextEpisodeCardStartX = event.screenX;
-});
-
-nextEpisodeCard.addEventListener("pointermove", event => {
-  if (nextEpisodeCardStartX) {
-    const dx = event.screenX - nextEpisodeCardStartX;
-    if (dx > 8) {
-      if (!nextEpisodeCardDragging) {
-        nextEpisodeCardDragging = true;
-        nextEpisodeCard.setPointerCapture(event.pointerId);
-        nextEpisodeCardPointerId = event.pointerId;
-      }
-      if (nextEpisodeCard.hasPointerCapture(event.pointerId)) {
-        nextEpisodeCard.style.right = `${Number(nextEpisodeCardStartRight - dx)}px`;
-      }
-    }
-  }
-});
-
-const checkNextEpisodeCardClickType = (event) => {
-  let dismissed = false;
-  if (nextEpisodeCardDragging) {
-    const nextEpisodeCardRight =
-      Number(getComputedStyle(nextEpisodeCard).right.replace(/[^0-9.]/g, ''));
-    if (nextEpisodeCardRight > nextEpisodeCardStartRight) {
-      dismissed = true;
-      send("dismissNextEpisode", 0);
-    }
-  } else if (event && (event.pointerType !== "mouse" || event.button === 0)) {
-    if (state.nextEpisodeExitLabel && event.target.closest("#nextEpisodeExit")) {
+const cancelNextEpisodeCardDrag = attachSwipeCard(nextEpisodeCard, {
+  inset: () => parseFloat(getComputedStyle(nextEpisodeCard).getPropertyValue("--hp")) || 0,
+  onTap: target => {
+    if (state.nextEpisodeExitLabel && target.closest("#nextEpisodeExit")) {
       send("exitStillWatching", 0);
     } else if (state.nextEpisodePlayable) {
       send("playNextEpisode", 0);
     }
-  }
-  clearNextEpisodeCardDrag(event, dismissed);
-};
-
-const clearNextEpisodeCardDrag = (event = null, dismissed = false) => {
-  if (event || nextEpisodeCardDragging) {
-    if (nextEpisodeCard.hasPointerCapture(nextEpisodeCardPointerId)) {
-      nextEpisodeCard.releasePointerCapture(nextEpisodeCardPointerId);
-    }
-    nextEpisodeCardStartRight =
-      Number(getComputedStyle(nextEpisodeCard).getPropertyValue("--hp").replace(/[^0-9.-]/g, ''));
-    if (dismissed) {
-      nextEpisodeCard.classList.toggle("dismissed", true);
-      window.setTimeout(resetDismissedNextEpisodeCard, 320);
-    } else {
-      nextEpisodeCard.style.right = `${nextEpisodeCardStartRight}px`;
-    }
-    nextEpisodeCardStartX = null;
-    nextEpisodeCardPointerId = null;
-    nextEpisodeCardDragging = false;
-  }
-};
-
-const resetDismissedNextEpisodeCard = () => {
-  nextEpisodeCard.classList.toggle("dismissed", false);
-  nextEpisodeCard.style.right = `${nextEpisodeCardStartRight}px`;
-};
-
-nextEpisodeCard.addEventListener("pointerup", checkNextEpisodeCardClickType);
-nextEpisodeCard.addEventListener("pointercancel", checkNextEpisodeCardClickType);
+  },
+  onDismiss: () => send("dismissNextEpisode", 0),
+});
 
 seek.addEventListener("input", () => {
   noteChromeActivity();
