@@ -164,6 +164,12 @@ actual object DebridSettingsStorage {
         )
     }
 
+    actual fun removeProfile(profileId: Int) {
+        baseKeys().forEach { key ->
+            NSUserDefaults.standardUserDefaults.removeObjectForKey(ProfileScopedKey.of(key, profileId))
+        }
+    }
+
     private fun loadBoolean(key: String): Boolean? {
         val defaults = NSUserDefaults.standardUserDefaults
         val scopedKey = ProfileScopedKey.of(key)

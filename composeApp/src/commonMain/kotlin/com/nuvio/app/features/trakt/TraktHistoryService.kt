@@ -46,22 +46,63 @@ internal object TraktHistoryService {
     }
     internal var now: () -> Long = TraktPlatformClock::nowEpochMs
 
+    /** The account a change is for. The profile can switch while it runs; the change stays with this one. */
+    private class Account(
+        val session: TraktSyncRepository.Session,
+        val headers: Map<String, String>,
+        private val snapshotAtStart: TraktSyncSnapshot,
+        private val projectionAtStart: TraktSnapshotProjection,
+    ) {
+        /** The account's latest snapshot, or the one from the start after a switch. */
+        fun snapshot(): TraktSyncSnapshot {
+            val latest = TraktSyncRepository.state.value.snapshot
+            return if (TraktSyncRepository.isCurrent(session)) latest else snapshotAtStart
+        }
+
+        fun projection(): TraktSnapshotProjection {
+            val latest = TraktSyncRepository.projection.value
+            return if (TraktSyncRepository.isCurrent(session)) latest else projectionAtStart
+        }
+
+        suspend fun refresh(intent: TrackingRefreshIntent) {
+            if (TraktSyncRepository.isCurrent(session)) TraktSyncRepository.refresh(intent)
+        }
+
+        fun refreshAsync() {
+            if (TraktSyncRepository.isCurrent(session)) {
+                TraktSyncRepository.refreshAsync(TrackingRefreshIntent.INVALIDATED)
+            }
+        }
+    }
+
+    private suspend fun currentAccount(): Account? {
+        val session = TraktSyncRepository.session()
+        TraktSyncRepository.awaitLoaded()
+        val snapshot = TraktSyncRepository.state.value.snapshot
+        val projection = TraktSyncRepository.projection.value
+        val authorization = headers() ?: return null
+        // A switch until here may have handed over the other profile's data.
+        return Account(session, authorization, snapshot, projection).takeIf { TraktSyncRepository.isCurrent(session) }
+    }
+
     suspend fun addToHistory(items: Collection<WatchedItem>) {
+        val account = currentAccount() ?: return
         val targets = resolveTargets(items)
-        if (targets.size < items.size) TraktSyncRepository.refreshAsync(TrackingRefreshIntent.INVALIDATED)
+        if (targets.size < items.size) account.refreshAsync()
         if (targets.isEmpty()) return
         val body = json.encodeToString(TraktHistoryRequestDto.from(targets, withWatchedAt = true))
-        val response = post("/sync/history", body) ?: return
+        val response = post(account, "/sync/history", body) ?: return
         val result = response.decode<TraktHistoryResultDto>()
         val added = result?.added
         val confirmed = response.status in 200..299 && result?.notFound.isEmpty() &&
             (added?.movies ?: 0) + (added?.episodes ?: 0) > 0
         if (!confirmed) {
             log.w { "Trakt did not confirm the watched items (${response.status})" }
-            TraktSyncRepository.refreshAsync(TrackingRefreshIntent.INVALIDATED)
+            account.refreshAsync()
             return
         }
         commitAndRefresh(
+            account,
             TraktMutationReceipt.HistoryAdded(
                 movies = targets.filter { it.episode == null }.map { it.media },
                 shows = targets.showReceipts(),
@@ -71,21 +112,23 @@ internal object TraktHistoryService {
     }
 
     suspend fun removeFromHistory(items: Collection<WatchedItem>) {
+        val account = currentAccount() ?: return
         val targets = resolveTargets(items)
-        if (targets.size < items.size) TraktSyncRepository.refreshAsync(TrackingRefreshIntent.INVALIDATED)
+        if (targets.size < items.size) account.refreshAsync()
         if (targets.isEmpty()) return
         val body = json.encodeToString(TraktHistoryRequestDto.from(targets, withWatchedAt = false))
-        val response = post("/sync/history/remove", body) ?: return
+        val response = post(account, "/sync/history/remove", body) ?: return
         val result = response.decode<TraktHistoryResultDto>()
         val deleted = result?.deleted
         val confirmed = response.status in 200..299 && result?.notFound.isEmpty() &&
             (deleted?.movies ?: 0) + (deleted?.episodes ?: 0) > 0
         if (!confirmed) {
             log.w { "Trakt did not confirm removing the watched items (${response.status})" }
-            TraktSyncRepository.refreshAsync(TrackingRefreshIntent.INVALIDATED)
+            account.refreshAsync()
             return
         }
         commitAndRefresh(
+            account,
             TraktMutationReceipt.HistoryRemoved(
                 movies = targets.filter { it.episode == null }.map { it.media.ids },
                 shows = targets.showReceipts(),
@@ -94,13 +137,14 @@ internal object TraktHistoryService {
     }
 
     suspend fun removePlayback(contentId: String, season: Int?, episode: Int?) {
-        TraktSyncRepository.refresh(TrackingRefreshIntent.INVALIDATED)
+        val account = currentAccount() ?: return
+        account.refresh(TrackingRefreshIntent.INVALIDATED)
         val target = parseTraktContentIds(contentId).toSyncIds() ?: return
         val canonical = traktCanonicalContentId(contentId)
         val contentType = if (season != null) {
             "series"
         } else {
-            TraktSyncRepository.projection.value.progress
+            account.projection().progress
                 .firstOrNull { traktCanonicalContentId(it.parentMetaId) == canonical }
                 ?.contentType
         }
@@ -114,19 +158,18 @@ internal object TraktHistoryService {
         } else {
             null
         }
-        val matches = TraktSyncRepository.state.value.snapshot.playback.filter { item ->
+        val matches = account.snapshot().playback.filter { item ->
             val movieMatch = isMovie != false && item.movie?.ids?.matchesTarget(target, typeKnown = isMovie != null) == true
             val showMatch = isMovie != true &&
                 item.show?.ids?.matchesTarget(target, typeKnown = isMovie != null) == true &&
                 item.episode.matchesEpisode(season, episode, mappedEpisode)
             movieMatch || showMatch
         }
-        val authorization = headers() ?: return
         val removed = linkedSetOf<Long>()
         matches.forEach { item ->
             if (item.id <= 0L) return@forEach
             val response = try {
-                http.send("DELETE", "$TRAKT_API_URL/sync/playback/${item.id}", authorization, "")
+                http.send("DELETE", "$TRAKT_API_URL/sync/playback/${item.id}", account.headers, "")
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -135,26 +178,24 @@ internal object TraktHistoryService {
             }
             if (response != null && (response.status in 200..299 || response.status == 404)) removed += item.id
         }
-        if (removed.isNotEmpty()) commitAndRefresh(TraktMutationReceipt.PlaybackRemoved(removed))
+        if (removed.isNotEmpty()) commitAndRefresh(account, TraktMutationReceipt.PlaybackRemoved(removed))
     }
 
-    private suspend fun commitAndRefresh(receipt: TraktMutationReceipt) {
-        TraktSyncRepository.commit(receipt)
-        TraktSyncRepository.refreshAsync(TrackingRefreshIntent.INVALIDATED)
+    private suspend fun commitAndRefresh(account: Account, receipt: TraktMutationReceipt) {
+        TraktSyncRepository.commit(receipt, account.session)
+        account.refreshAsync()
     }
 
-    private suspend fun post(path: String, body: String): RawHttpResponse? {
-        val authorization = headers() ?: return null
-        return try {
-            http.send("POST", "$TRAKT_API_URL$path", jsonHeaders(authorization), body)
+    private suspend fun post(account: Account, path: String, body: String): RawHttpResponse? =
+        try {
+            http.send("POST", "$TRAKT_API_URL$path", jsonHeaders(account.headers), body)
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
             log.w { "Trakt history request failed: ${error.message}" }
-            TraktSyncRepository.refreshAsync(TrackingRefreshIntent.INVALIDATED)
+            account.refreshAsync()
             null
         }
-    }
 
     private suspend fun resolveTargets(items: Collection<WatchedItem>): List<TraktHistoryTarget> =
         items.mapNotNull { item ->

@@ -261,8 +261,9 @@ internal object TraktScrobbleRepository : TrackingScrobbler {
         progressPercent: Float,
     ): Boolean {
         if (ProfileRepository.activeProfileId != profileId) return false
+        val session = TraktSyncRepository.session()
         val headers = authorizedHeaders() ?: return false
-        if (ProfileRepository.activeProfileId != profileId) return false
+        if (ProfileRepository.activeProfileId != profileId || !TraktSyncRepository.isCurrent(session)) return false
         val clampedProgress = progressPercent.coerceIn(0f, 100f)
         if (shouldSkip(profileId, action, item.itemKey, clampedProgress)) return false
 
@@ -364,7 +365,7 @@ internal object TraktScrobbleRepository : TrackingScrobbler {
         )
 
         if (action == "stop") {
-            runCatching { commitStop(item, resultAction, clampedProgress) }
+            runCatching { commitStop(item, resultAction, clampedProgress, session) }
                 .onFailure { error ->
                     if (error is CancellationException) throw error
                     log.w { "Failed to commit Trakt scrobble stop: ${error.message}" }
@@ -373,15 +374,20 @@ internal object TraktScrobbleRepository : TrackingScrobbler {
         return true
     }
 
-    private suspend fun commitStop(item: TraktScrobbleItem, resultAction: String?, progress: Float) {
+    private suspend fun commitStop(
+        item: TraktScrobbleItem,
+        resultAction: String?,
+        progress: Float,
+        session: TraktSyncRepository.Session,
+    ) {
         val now = TraktPlatformClock.nowEpochMs()
         val receipt = when (resultAction) {
             "scrobble" -> item.watchedReceipt(now)
             "pause" -> item.pausedReceipt(progress, now)
             else -> null
         }
-        receipt?.let { TraktSyncRepository.commit(it) }
-        TraktSyncRepository.refreshAsync(TrackingRefreshIntent.INVALIDATED)
+        receipt?.let { TraktSyncRepository.commit(it, session) }
+        if (TraktSyncRepository.isCurrent(session)) TraktSyncRepository.refreshAsync(TrackingRefreshIntent.INVALIDATED)
     }
 
     private fun TraktScrobbleItem.watchedReceipt(nowMs: Long): TraktMutationReceipt? = when (this) {

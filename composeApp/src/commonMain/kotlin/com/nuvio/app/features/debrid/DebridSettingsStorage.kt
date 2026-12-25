@@ -42,4 +42,5 @@ internal expect object DebridSettingsStorage {
     fun clearPendingDeviceAuthorization(providerId: String)
     fun exportToSyncPayload(): JsonObject
     fun replaceFromSyncPayload(payload: JsonObject)
+    fun removeProfile(profileId: Int)
 }

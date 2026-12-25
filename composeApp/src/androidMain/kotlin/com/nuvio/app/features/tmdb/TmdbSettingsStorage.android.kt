@@ -158,6 +158,12 @@ actual object TmdbSettingsStorage {
             ?.apply()
     }
 
+    actual fun removeProfile(profileId: Int) {
+        preferences?.edit()?.apply {
+            (syncKeys + apiKeyKey).forEach { remove(ProfileScopedKey.of(it, profileId)) }
+        }?.apply()
+    }
+
     actual fun exportToSyncPayload(): JsonObject = buildJsonObject {
         loadEnabled()?.let { put(enabledKey, encodeSyncBoolean(it)) }
         loadLanguage()?.let { put(languageKey, encodeSyncString(it)) }

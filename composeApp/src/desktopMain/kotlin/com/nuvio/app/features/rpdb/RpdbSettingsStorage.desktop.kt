@@ -25,6 +25,10 @@ internal actual object RpdbSettingsStorage {
         store.putString(ProfileScopedKey.of(apiKeyKey), apiKey.trim())
     }
 
+    actual fun removeProfile(profileId: Int) {
+        store.removeAll((listOf(enabledKey, apiKeyKey)).map { ProfileScopedKey.of(it, profileId) })
+    }
+
     actual fun exportToSyncPayload(): JsonObject = buildJsonObject {
         loadEnabled()?.let { put(enabledKey, encodeSyncBoolean(it)) }
     }

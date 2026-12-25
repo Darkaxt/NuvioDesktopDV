@@ -78,11 +78,13 @@ internal object TraktRatings : TrackingRatingProvider {
 
     override suspend fun rate(profileId: Int, media: TrackingMediaReference, rating: Int?): TrackingMutationResult {
         if (profileId != ProfileRepository.activeProfileId) return notFound()
+        val session = TraktSyncRepository.session()
         TraktSyncRepository.awaitLoaded()
         val ids = media.traktIds() ?: return notFound()
         val type = media.ratingType()
         val episode = if (type == TraktRatingType.EPISODE) resolveTraktEpisode(media) ?: return notFound() else null
         val authorization = TraktHistoryService.headers() ?: return notFound()
+        if (!TraktSyncRepository.isCurrent(session)) return notFound()
         val path = if (rating == null) "/sync/ratings/remove" else "/sync/ratings"
         val body = json.encodeToString(ratingRequest(type, ids.toDto(), rating, episode))
         val response = try {
@@ -114,8 +116,9 @@ internal object TraktRatings : TrackingRatingProvider {
                 season = episode?.first,
                 number = episode?.second,
             ),
+            session,
         )
-        TraktSyncRepository.refreshAsync(TrackingRefreshIntent.INVALIDATED)
+        if (TraktSyncRepository.isCurrent(session)) TraktSyncRepository.refreshAsync(TrackingRefreshIntent.INVALIDATED)
         return TrackingMutationResult(attemptedCount = 1)
     }
 

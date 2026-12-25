@@ -29,4 +29,5 @@ internal expect object MdbListSettingsStorage {
     fun saveRatingOrder(order: String)
     fun exportToSyncPayload(): JsonObject
     fun replaceFromSyncPayload(payload: JsonObject)
+    fun removeProfile(profileId: Int)
 }

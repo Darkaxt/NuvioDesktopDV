@@ -76,6 +76,10 @@ internal actual object TmdbSettingsStorage {
     private fun loadBoolean(key: String): Boolean? = store.getBoolean(ProfileScopedKey.of(key))
     private fun saveBoolean(key: String, value: Boolean) = store.putBoolean(ProfileScopedKey.of(key), value)
 
+    actual fun removeProfile(profileId: Int) {
+        store.removeAll((syncKeys + apiKeyKey).map { ProfileScopedKey.of(it, profileId) })
+    }
+
     actual fun exportToSyncPayload(): JsonObject = buildJsonObject {
         loadEnabled()?.let { put(enabledKey, encodeSyncBoolean(it)) }
         loadLanguage()?.let { put(languageKey, encodeSyncString(it)) }

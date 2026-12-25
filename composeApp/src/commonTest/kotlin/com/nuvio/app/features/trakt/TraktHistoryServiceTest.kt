@@ -192,4 +192,42 @@ class TraktHistoryServiceTest {
 
         assertTrue(TraktSyncRepository.state.value.snapshot.playback.isEmpty())
     }
+
+    /** Profile 1 has Shawshank watched; profile 2 has nothing. */
+    private fun switchToProfile2() {
+        store.profile = 2
+        TraktSyncRepository.onProfileChanged()
+        runBlocking { TraktSyncRepository.awaitLoaded() }
+    }
+
+    private suspend fun removeSwitchingProfile(switchWhen: String) {
+        store.seed(syncedSnapshot(movies = listOf(shawshank)), profileId = 2)
+        seed(syncedSnapshot(movies = listOf(shawshank)))
+        val sentAs = mutableListOf<String?>()
+        TraktHistoryService.headers = {
+            val headers = mapOf("Authorization" to "Bearer ${store.profile}")
+            if (switchWhen == "headers") switchToProfile2()
+            headers
+        }
+        TraktHistoryService.imdbForTmdb = { _, _ -> if (switchWhen == "resolving") switchToProfile2(); "tt0111161" }
+        TraktHistoryService.http = TraktWriteHttp { _, _, headers, _ ->
+            sentAs += headers["Authorization"]
+            if (switchWhen == "sending") switchToProfile2()
+            response("""{"deleted":{"movies":1,"episodes":0}}""")
+        }
+
+        TraktHistoryService.removeFromHistory(listOf(movieItem("tmdb:278")))
+
+        assertEquals(if (switchWhen == "headers") emptyList() else listOf<String?>("Bearer 1"), sentAs)
+        assertEquals(2, store.profile)
+        assertTrue("tt0111161" in TraktSyncRepository.projection.value.watchedMovieIds)
+    }
+
+    @Test
+    fun aProfileSwitchNeverMovesAChangeToTheOtherAccount() = runBlocking {
+        for (moment in listOf("headers", "resolving", "sending")) {
+            store.profile = 1
+            removeSwitchingProfile(moment)
+        }
+    }
 }

@@ -162,10 +162,16 @@ internal object TraktSyncRepository : TrackingProfileStore {
         }
     }
 
-    internal suspend fun commit(receipt: TraktMutationReceipt) {
+    /** The profile and account a change belongs to, taken before the first wait. */
+    internal data class Session(val profileId: Int, val generation: Long)
+
+    internal fun session() = Session(activeProfileId(), profileGeneration)
+
+    internal fun isCurrent(session: Session): Boolean = isCurrent(session.profileId, session.generation)
+
+    internal suspend fun commit(receipt: TraktMutationReceipt, session: Session) {
         awaitLoaded()
-        val generation = profileGeneration
-        val profileId = activeProfileId()
+        val (profileId, generation) = session
         snapshotMutex.withLock {
             if (!isCurrent(profileId, generation)) return@withLock
             val current = _state.value

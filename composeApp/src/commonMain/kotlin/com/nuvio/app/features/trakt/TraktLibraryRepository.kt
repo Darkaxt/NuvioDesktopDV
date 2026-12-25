@@ -8,6 +8,7 @@ import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.tracking.TrackingProfileStore
 import com.nuvio.app.features.tracking.TrackingProviderId
 import com.nuvio.app.features.tracking.TrackingProviderRegistry
+import com.nuvio.app.features.tracking.TrackingRefreshIntent
 import kotlin.concurrent.Volatile
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
@@ -75,6 +76,8 @@ object TraktLibraryRepository {
     private var hasLoaded = false
     private val refreshJobMutex = Mutex()
     private val refreshMutex = Mutex()
+    private val membershipMutex = Mutex()
+    private var activeMutations = 0
     private var refreshJob: Job? = null
     private var lastRefreshAtMs: Long = 0L
     private var lastListTabsRefreshAtMs: Long = 0L
@@ -84,6 +87,10 @@ object TraktLibraryRepository {
     @Volatile
     private var storedContent: Pair<List<TraktListTab>, Map<String, List<LibraryItem>>>? = null
     internal var storage: TraktLibraryPayloadStore = PlatformTraktLibraryPayloadStore
+    internal var http = TraktWriteHttp { method, url, headers, body ->
+        httpRequestRaw(method = method, url = url, headers = headers, body = body, followRedirects = true)
+    }
+    internal var headers: suspend () -> Map<String, String>? = { TraktAuthRepository.authorizedHeaders() }
 
     init {
         TrackingProviderRegistry.registerProfileStore(TraktLibraryProfileStore)
@@ -135,6 +142,7 @@ object TraktLibraryRepository {
     fun clearCurrentProfile() {
         synchronized(storageLock) {
             profileGeneration += 1L
+            activeMutations = 0
             storedContent = null
             storage.save("")
         }
@@ -147,6 +155,7 @@ object TraktLibraryRepository {
     private fun resetMemory() {
         synchronized(storageLock) {
             profileGeneration += 1L
+            activeMutations = 0
             storedContent = null
         }
         hasLoaded = false
@@ -174,17 +183,23 @@ object TraktLibraryRepository {
     }
 
     private suspend fun preloadListTabs() {
+        val profileId = ProfileRepository.activeProfileId
+        val generation = profileGeneration
         ensureLoaded()
         refreshMutex.withLock {
-            if (_uiState.value.listTabs.isNotEmpty()) return
+            if (!isCurrent(profileId, generation) || _uiState.value.listTabs.isNotEmpty()) return
 
-            val headers = TraktAuthRepository.authorizedHeaders() ?: return
+            val headers = headers() ?: return
+            if (!isCurrent(profileId, generation)) return
             val tabs = fetchListTabs(headers)
-            _uiState.value = _uiState.value.copy(
-                listTabs = tabs,
-                errorMessage = null,
-            )
-            lastListTabsRefreshAtMs = TraktPlatformClock.nowEpochMs()
+            synchronized(storageLock) {
+                if (!isCurrent(profileId, generation) || _uiState.value.listTabs.isNotEmpty()) return
+                _uiState.value = _uiState.value.copy(
+                    listTabs = tabs,
+                    errorMessage = null,
+                )
+                lastListTabsRefreshAtMs = TraktPlatformClock.nowEpochMs()
+            }
         }
     }
 
@@ -221,7 +236,8 @@ object TraktLibraryRepository {
                 return
             }
 
-            val headers = TraktAuthRepository.authorizedHeaders()
+            val headers = headers()
+            if (!isCurrent(profileId, generation)) return
             if (headers == null) {
                 _uiState.value = TraktLibraryUiState()
                 lastRefreshAtMs = 0L
@@ -278,50 +294,92 @@ object TraktLibraryRepository {
     }
 
     suspend fun applyMembershipChanges(item: LibraryItem, changes: TraktMembershipChanges) {
+        val profileId = ProfileRepository.activeProfileId
+        val generation = profileGeneration
         ensureLoaded()
-        val headers = TraktAuthRepository.authorizedHeaders() ?: return
-        ensureFresh()
+        val headers = headers() ?: return
+        if (!isCurrent(profileId, generation)) return
 
         val current = getMembershipSnapshot(item).listMembership
         val desired = changes.desiredMembership
-        val keys = (current.keys + desired.keys).distinct()
-        val profileId = ProfileRepository.activeProfileId
-        val generation = profileGeneration
-        val previousState = _uiState.value
+        val previousState = synchronized(storageLock) {
+            if (!isCurrent(profileId, generation)) return
+            val previousState = _uiState.value
+            _uiState.value = applyOptimisticMembershipChanges(
+                state = previousState,
+                item = item,
+                desiredMembership = desired,
+            ).copy(isLoading = previousState.isLoading, errorMessage = previousState.errorMessage)
+            activeMutations += 1
+            previousState
+        }
 
-        _uiState.value = applyOptimisticMembershipChanges(
-            state = previousState,
-            item = item,
-            desiredMembership = desired,
-        )
-
+        val unconfirmed = desired.filter { (key, after) -> (current[key] == true) != after }.toMutableMap()
         try {
-            for (key in keys) {
-                val before = current[key] == true
-                val after = desired[key] == true
-                if (before == after) continue
-
-                if (key == WATCHLIST_KEY) {
-                    if (after) {
-                        addToWatchlist(headers, item)
-                    } else {
-                        removeFromWatchlist(headers, item)
-                    }
-                } else {
-                    val listId = key.removePrefix(PERSONAL_LIST_PREFIX)
-                    if (listId == key || listId.isBlank()) continue
-                    if (after) {
-                        addToPersonalList(headers, listId, item)
-                    } else {
-                        removeFromPersonalList(headers, listId, item)
-                    }
+            // One change at a time, so Trakt gets them in the order they were made.
+            membershipMutex.withLock {
+                for ((key, after) in unconfirmed.toMap()) {
+                    if (!isCurrent(profileId, generation)) return
+                    sendMembershipChange(headers, item, key, after)
+                    unconfirmed -= key
                 }
             }
         } catch (error: Throwable) {
-            if (isCurrent(profileId, generation)) _uiState.value = previousState
+            synchronized(storageLock) {
+                if (isCurrent(profileId, generation)) {
+                    _uiState.value = undoMembershipChanges(_uiState.value, previousState, item, unconfirmed)
+                }
+            }
+            // The failed request may still have reached Trakt.
+            if (isCurrent(profileId, generation)) TraktSyncRepository.refreshAsync(TrackingRefreshIntent.INVALIDATED)
             throw error
+        } finally {
+            // With another change on its way, the state holds what Trakt has not confirmed yet.
+            val settledState = synchronized(storageLock) {
+                if (generation == profileGeneration) activeMutations -= 1
+                _uiState.value.takeIf { activeMutations == 0 && it.hasLoaded }
+            }
+            if (settledState != null) persistSnapshot(profileId, generation, settledState)
         }
-        if (previousState.hasLoaded) persistSnapshot(profileId, generation, _uiState.value)
+    }
+
+    private suspend fun sendMembershipChange(headers: Map<String, String>, item: LibraryItem, key: String, add: Boolean) {
+        if (key == WATCHLIST_KEY) {
+            if (add) addToWatchlist(headers, item) else removeFromWatchlist(headers, item)
+            return
+        }
+        val listId = key.removePrefix(PERSONAL_LIST_PREFIX)
+        if (listId == key || listId.isBlank()) return
+        if (add) addToPersonalList(headers, listId, item) else removeFromPersonalList(headers, listId, item)
+    }
+
+    /** [state] with only the [failed] changes of [item] taken back; other titles and lists stay as they are now. */
+    private fun undoMembershipChanges(
+        state: TraktLibraryUiState,
+        previous: TraktLibraryUiState,
+        item: LibraryItem,
+        failed: Map<String, Boolean>,
+    ): TraktLibraryUiState {
+        val itemKey = contentKey(item.id, item.type)
+        fun isItem(entry: LibraryItem) = itemKey in allContentKeys(entry)
+        val entriesByList = state.entriesByList.toMutableMap()
+        failed.forEach { (listKey, added) ->
+            val entries = entriesByList[listKey].orEmpty()
+            // A later change of the same title already decided otherwise.
+            if (entries.any(::isItem) != added) return@forEach
+            if (added) {
+                entriesByList[listKey] = entries.filterNot(::isItem)
+            } else {
+                val previousEntries = previous.entriesByList[listKey].orEmpty()
+                val index = previousEntries.indexOfFirst(::isItem)
+                if (index >= 0) {
+                    entriesByList[listKey] = entries.toMutableList()
+                        .apply { add(index.coerceAtMost(size), previousEntries[index]) }
+                }
+            }
+        }
+        return rebuildUiState(state.listTabs, entriesByList)
+            .copy(isLoading = state.isLoading, errorMessage = state.errorMessage)
     }
 
     private fun applyOptimisticMembershipChanges(
@@ -334,11 +392,9 @@ object TraktLibraryRepository {
         val contentKey = contentKey(item.id, item.type)
         val currentMembership = state.membershipByContent[contentKey].orEmpty()
         val updatedEntriesByList = state.entriesByList.toMutableMap()
-        val keys = (currentMembership + desiredMembership.keys).distinct()
 
-        keys.forEach { listKey ->
+        desiredMembership.forEach { (listKey, after) ->
             val before = currentMembership.contains(listKey)
-            val after = desiredMembership[listKey] == true
             if (before == after) return@forEach
 
             if (after) {
@@ -713,7 +769,7 @@ object TraktLibraryRepository {
         body: String,
         headers: Map<String, String>,
     ): RawHttpResponse {
-        val response = httpRequestRaw(
+        val response = http.send(
             method = "POST",
             url = url,
             headers = mapOf(
@@ -721,7 +777,6 @@ object TraktLibraryRepository {
                 "Content-Type" to "application/json",
             ) + headers,
             body = body,
-            followRedirects = true,
         )
         if (response.status !in 200..299) {
             throw IllegalStateException(errorMessageForStatus(response.status, localizedString(Res.string.trakt_error_request_failed)))

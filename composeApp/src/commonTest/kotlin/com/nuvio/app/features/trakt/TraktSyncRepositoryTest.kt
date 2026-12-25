@@ -73,7 +73,7 @@ class TraktSyncRepositoryTest {
         val saves = store.saves
         val paused = episodePlayback(7, sugar, 1, 8, 40f, "2026-12-09T10:00:00Z")
 
-        TraktSyncRepository.commit(TraktMutationReceipt.PlaybackPaused(paused))
+        TraktSyncRepository.commit(TraktMutationReceipt.PlaybackPaused(paused), TraktSyncRepository.session())
 
         assertEquals(saves, store.saves)
         assertEquals(1, store.playbackSaves)
@@ -86,13 +86,14 @@ class TraktSyncRepositoryTest {
     fun `playback stored for an older snapshot is ignored`() = runBlocking {
         val store = resetTraktSyncRepository(remote) { now }
         TraktSyncRepository.refresh(TrackingRefreshIntent.INVALIDATED)
-        TraktSyncRepository.commit(TraktMutationReceipt.PlaybackPaused(episodePlayback(7, sugar, 1, 8, 40f, "2026-12-09T10:00:00Z")))
+        TraktSyncRepository.commit(TraktMutationReceipt.PlaybackPaused(episodePlayback(7, sugar, 1, 8, 40f, "2026-12-09T10:00:00Z")), TraktSyncRepository.session())
         val stalePlayback = store.playback.getValue(1)
         TraktSyncRepository.commit(
             TraktMutationReceipt.HistoryAdded(
                 shows = listOf(TraktReceiptShow(sugar.media, listOf(2 to 1))),
                 watchedAtMs = now,
             ),
+            TraktSyncRepository.session(),
         )
         store.playback[1] = stalePlayback.replace("\"progress\":40.0", "\"progress\":75.0")
         assertTrue("\"progress\":75.0" in store.playback.getValue(1))
@@ -167,6 +168,7 @@ class TraktSyncRepositoryTest {
                 shows = listOf(TraktReceiptShow(sugar.media, listOf(2 to 1))),
                 watchedAtMs = now,
             ),
+            TraktSyncRepository.session(),
         )
 
         assertEquals(setOf(1 to 7, 1 to 8, 2 to 1), TraktSyncRepository.projection.value.watchedShowEpisodes["tt16418808"])

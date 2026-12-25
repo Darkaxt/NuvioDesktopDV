@@ -10,8 +10,12 @@ import com.nuvio.app.core.sync.ProfileSettingsSync
 import com.nuvio.app.core.sync.putSyncOriginClientId
 import com.nuvio.app.core.tracking.ensureTrackingProvidersRegistered
 import com.nuvio.app.features.addons.AddonRepository
+import com.nuvio.app.features.addons.AddonStorage
+import com.nuvio.app.features.cloud.CloudLibraryRepository
 import com.nuvio.app.features.collection.CollectionMobileSettingsRepository
 import com.nuvio.app.features.collection.CollectionRepository
+import com.nuvio.app.features.debrid.DebridSettingsRepository
+import com.nuvio.app.features.debrid.DebridSettingsStorage
 import com.nuvio.app.features.downloads.DownloadsRepository
 import com.nuvio.app.features.details.MetaScreenSettingsRepository
 import com.nuvio.app.features.home.HomeCatalogSettingsRepository
@@ -22,7 +26,9 @@ import com.nuvio.app.features.library.LibraryRepository
 import com.nuvio.app.features.catalog.CatalogFilterRepository
 import com.nuvio.app.features.library.LibraryDisplaySettingsRepository
 import com.nuvio.app.features.mdblist.MdbListSettingsRepository
+import com.nuvio.app.features.mdblist.MdbListSettingsStorage
 import com.nuvio.app.features.rpdb.RpdbSettingsRepository
+import com.nuvio.app.features.rpdb.RpdbSettingsStorage
 import com.nuvio.app.features.notifications.EpisodeReleaseNotificationsRepository
 import com.nuvio.app.features.p2p.P2pSettingsRepository
 import com.nuvio.app.features.player.PlayerSettingsRepository
@@ -35,6 +41,7 @@ import com.nuvio.app.features.streams.StreamBadgeSettingsRepository
 import com.nuvio.app.features.tracking.TrackingProviderRegistry
 import com.nuvio.app.features.tracking.TrackingSettingsRepository
 import com.nuvio.app.features.tmdb.TmdbSettingsRepository
+import com.nuvio.app.features.tmdb.TmdbSettingsStorage
 import com.nuvio.app.features.usenet.UsenetRepository
 import com.nuvio.app.features.watched.WatchedRepository
 import com.nuvio.app.features.watchprogress.ContinueWatchingPreferencesRepository
@@ -221,6 +228,8 @@ object ProfileRepository {
         com.nuvio.app.features.watchprogress.ContinueWatchingEnrichmentCache.onProfileChanged()
         EpisodeReleaseNotificationsRepository.onProfileChanged()
         TmdbSettingsRepository.onProfileChanged()
+        DebridSettingsRepository.onProfileChanged()
+        CloudLibraryRepository.onProfileChanged(profileIndex)
         MdbListSettingsRepository.onProfileChanged()
         RpdbSettingsRepository.onProfileChanged()
         SearchHistoryRepository.onProfileChanged()
@@ -347,9 +356,9 @@ object ProfileRepository {
     suspend fun deleteProfile(profileIndex: Int) {
         if (AuthRepository.state.value.isAnonymous) {
             val remaining = _state.value.profiles.filter { it.profileIndex != profileIndex }
+            val wasActive = profileIndex == activeProfileIndex
             ProfilePinCacheStorage.removePayload(profileIndex)
-            ServerRepository.removeProfile(profileIndex)
-            UsenetRepository.removeProfile(profileIndex)
+            removeStoredAccounts(profileIndex)
             _state.value = _state.value.copy(
                 profiles = remaining,
                 activeProfile = if (_state.value.activeProfile?.profileIndex == profileIndex) remaining.firstOrNull() else _state.value.activeProfile,
@@ -358,6 +367,7 @@ object ProfileRepository {
                 activeProfileIndex = _state.value.activeProfile!!.profileIndex
             }
             persist()
+            if (wasActive) reloadAccounts()
             return
         }
         try {
@@ -366,13 +376,39 @@ object ProfileRepository {
                 putSyncOriginClientId()
             }
             SupabaseProvider.client.postgrest.rpc("sync_delete_profile_data", params)
-            ServerRepository.removeProfile(profileIndex)
-            UsenetRepository.removeProfile(profileIndex)
+            val wasActive = profileIndex == activeProfileIndex
+            removeStoredAccounts(profileIndex)
             pullProfiles()
+            if (wasActive) reloadAccounts()
         } catch (e: Throwable) {
             if (AuthRepository.signOutIfSessionInvalid(e, "Profile delete")) return
             log.e(e) { "Failed to delete profile $profileIndex" }
         }
+    }
+
+    /** The next profile created takes the same number, so nothing that signs in may stay under it. */
+    private fun removeStoredAccounts(profileIndex: Int) {
+        ServerRepository.removeProfile(profileIndex)
+        UsenetRepository.removeProfile(profileIndex)
+        DebridSettingsStorage.removeProfile(profileIndex)
+        MdbListSettingsStorage.removeProfile(profileIndex)
+        RpdbSettingsStorage.removeProfile(profileIndex)
+        TmdbSettingsStorage.removeProfile(profileIndex)
+        AddonStorage.saveInstalledAddonUrls(profileIndex, emptyList())
+        AddonStorage.saveAddonEnabledStates(profileIndex, emptyMap())
+        ensureTrackingProvidersRegistered()
+        TrackingProviderRegistry.removeStoredProfiles(listOf(profileIndex))
+    }
+
+    /** After the active profile was deleted: what it had loaded must not serve the one that follows. */
+    private fun reloadAccounts() {
+        DebridSettingsRepository.onProfileChanged()
+        CloudLibraryRepository.clearLocalState()
+        MdbListSettingsRepository.onProfileChanged()
+        RpdbSettingsRepository.onProfileChanged()
+        TmdbSettingsRepository.onProfileChanged()
+        AddonRepository.onProfileChanged(activeProfileIndex)
+        TrackingProviderRegistry.onProfileChanged()
     }
 
     suspend fun verifyPin(profileIndex: Int, pin: String): PinVerifyResult {

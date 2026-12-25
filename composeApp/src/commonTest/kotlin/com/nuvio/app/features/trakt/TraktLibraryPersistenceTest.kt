@@ -1,11 +1,19 @@
 package com.nuvio.app.features.trakt
 
+import com.nuvio.app.features.addons.RawHttpResponse
+import com.nuvio.app.features.library.LibraryItem
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 
 class TraktLibraryPersistenceTest {
     private class MemoryLibraryStore(var payload: String? = null) : TraktLibraryPayloadStore {
@@ -20,6 +28,8 @@ class TraktLibraryPersistenceTest {
     }
 
     private lateinit var store: MemoryLibraryStore
+    private val defaultHttp = TraktLibraryRepository.http
+    private val defaultHeaders = TraktLibraryRepository.headers
 
     @BeforeTest
     fun setUp() {
@@ -31,6 +41,62 @@ class TraktLibraryPersistenceTest {
     fun tearDown() {
         store.payload = null
         TraktLibraryRepository.onProfileChanged()
+        TraktLibraryRepository.http = defaultHttp
+        TraktLibraryRepository.headers = defaultHeaders
+    }
+
+    private suspend fun change(id: String, vararg lists: Pair<String, Boolean>) = TraktLibraryRepository.applyMembershipChanges(
+        item = LibraryItem(id = id, type = "series", name = id, savedAtEpochMs = 1L),
+        changes = TraktMembershipChanges(lists.toMap()),
+    )
+
+    private fun lists(id: String) = TraktLibraryRepository.uiState.value.membershipByContent["series:$id"].orEmpty()
+
+    /** Trakt accepts everything except a change at [failedPath]. */
+    private fun answer(failedPath: String, beforeFailing: suspend () -> Unit = {}) {
+        TraktLibraryRepository.headers = { emptyMap() }
+        TraktLibraryRepository.http = TraktWriteHttp { _, url, _, _ ->
+            val fails = url.endsWith(failedPath)
+            if (fails) beforeFailing()
+            RawHttpResponse(if (fails) 500 else 200, "", url, if (fails) "" else """{"added":{"shows":1}}""", emptyMap())
+        }
+        store.payload = payload(version = 1)
+        TraktLibraryRepository.onProfileChanged()
+    }
+
+    @Test
+    fun aFailedSaveKeepsWhatAnotherOneSaved() = runBlocking {
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        answer("/users/me/lists/7/items") {
+            entered.complete(Unit)
+            release.await()
+        }
+        val failing = async(Dispatchers.Default) { runCatching { change("tt0000008", "trakt:list:7" to true) } }
+        withTimeout(5_000L) { entered.await() }
+        val saving = async(Dispatchers.Default) { change("tt0000009", "trakt:watchlist" to true) }
+        withTimeout(5_000L) { while (lists("tt0000009").isEmpty()) delay(10L) }
+        assertEquals(emptyList(), store.saves)
+
+        release.complete(Unit)
+
+        assertTrue(failing.await().isFailure)
+        saving.await()
+        TraktLibraryRepository.onProfileChanged()
+        assertEquals(emptySet(), lists("tt0000008"))
+        assertEquals(setOf("trakt:watchlist"), lists("tt0000009"))
+        assertEquals(setOf("trakt:watchlist", "trakt:list:7"), lists("tt0903747"))
+    }
+
+    @Test
+    fun onlyTheListThatFailedIsTakenBack() = runBlocking {
+        answer("/users/me/lists/7/items/remove")
+        val before = TraktLibraryRepository.uiState.value
+
+        assertTrue(runCatching { change("tt0903747", "trakt:watchlist" to false, "trakt:list:7" to false) }.isFailure)
+
+        assertEquals(setOf("trakt:list:7"), lists("tt0903747"))
+        assertEquals(1, before.entriesByList["trakt:watchlist"]?.size)
     }
 
     @Test

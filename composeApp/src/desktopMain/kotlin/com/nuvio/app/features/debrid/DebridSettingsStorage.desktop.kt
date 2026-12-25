@@ -82,6 +82,10 @@ internal actual object DebridSettingsStorage {
     private fun loadString(key: String): String? = store.getString(ProfileScopedKey.of(key))
     private fun saveString(key: String, value: String) = store.putString(ProfileScopedKey.of(key), value)
 
+    actual fun removeProfile(profileId: Int) {
+        store.removeAll((syncKeys() + DebridProviders.all().map { pendingDeviceAuthorizationKey(it.id) }).map { ProfileScopedKey.of(it, profileId) })
+    }
+
     actual fun exportToSyncPayload(): JsonObject = buildJsonObject {
         loadEnabled()?.let { put(enabledKey, encodeSyncBoolean(it)) }
         loadCloudLibraryEnabled()?.let { put(cloudLibraryEnabledKey, encodeSyncBoolean(it)) }

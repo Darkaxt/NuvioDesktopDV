@@ -32,6 +32,12 @@ internal actual object RpdbSettingsStorage {
         NSUserDefaults.standardUserDefaults.setObject(apiKey.trim(), forKey = ProfileScopedKey.of(apiKeyKey))
     }
 
+    actual fun removeProfile(profileId: Int) {
+        listOf(enabledKey, apiKeyKey).forEach { key ->
+            NSUserDefaults.standardUserDefaults.removeObjectForKey(ProfileScopedKey.of(key, profileId))
+        }
+    }
+
     actual fun exportToSyncPayload(): JsonObject = buildJsonObject {
         loadEnabled()?.let { put(enabledKey, encodeSyncBoolean(it)) }
     }

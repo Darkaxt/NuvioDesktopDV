@@ -143,6 +143,12 @@ actual object MdbListSettingsStorage {
             ?.apply()
     }
 
+    actual fun removeProfile(profileId: Int) {
+        preferences?.edit()?.apply {
+            syncKeys.forEach { remove(ProfileScopedKey.of(it, profileId)) }
+        }?.apply()
+    }
+
     actual fun exportToSyncPayload(): JsonObject = buildJsonObject {
         loadEnabled()?.let { put(enabledKey, encodeSyncBoolean(it)) }
         loadApiKey()?.let { put(apiKey, encodeSyncString(it)) }

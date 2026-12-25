@@ -33,4 +33,5 @@ internal expect object TmdbSettingsStorage {
     fun saveUseCollections(enabled: Boolean)
     fun exportToSyncPayload(): JsonObject
     fun replaceFromSyncPayload(payload: JsonObject)
+    fun removeProfile(profileId: Int)
 }
