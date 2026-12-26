@@ -178,6 +178,7 @@ import com.nuvio.app.features.simkl.SimklSyncRepository
 import com.nuvio.app.features.simkl.rewatchedCatalogueEpisodesOf
 import com.nuvio.app.features.tracking.TrackingLibraryTab
 import com.nuvio.app.features.tracking.TrackingMembershipApplyResult
+import com.nuvio.app.features.tracking.changedTrackingMembership
 import com.nuvio.app.features.tracking.toggleTrackingLibraryMembership
 import com.nuvio.app.features.tracking.TrackingSettingsRepository
 import com.nuvio.app.features.tracking.TrackingProviderId
@@ -324,6 +325,7 @@ fun MetaDetailsScreen(
     var showLibraryListPicker by remember(type, id) { mutableStateOf(false) }
     var pickerTabs by remember(type, id) { mutableStateOf<List<TrackingLibraryTab>>(emptyList()) }
     var pickerMembership by remember(type, id) { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
+    var pickerLoaded by remember(type, id) { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
     var pickerPending by remember(type, id) { mutableStateOf(false) }
     var pickerProfile by remember(type, id) { mutableStateOf<LibraryProfileToken?>(null) }
     var pickerError by remember(type, id) { mutableStateOf<String?>(null) }
@@ -588,6 +590,7 @@ fun MetaDetailsScreen(
                         pickerProfile = LibraryRepository.profileToken()
                         pickerTabs = LibraryRepository.libraryListTabs(libraryItem)
                         pickerMembership = pickerTabs.associate { it.key to false }
+                        pickerLoaded = emptyMap()
                         pickerPending = true
                         pickerError = null
                         showLibraryListPicker = true
@@ -599,6 +602,7 @@ fun MetaDetailsScreen(
                                 pickerMembership = tabs.associate { tab ->
                                     tab.key to (snapshot[tab.key] == true)
                                 }
+                                pickerLoaded = pickerMembership
                             }.onFailure { error ->
                                 pickerError = error.message ?: getString(Res.string.trakt_lists_load_failed)
                             }
@@ -609,8 +613,10 @@ fun MetaDetailsScreen(
                 }
                 val toggleSaved = remember(meta, trackingListsUpdateFailedMessage) {
                     {
+                        val token = LibraryRepository.profileToken()
                         detailsScope.launch {
                             toggleLibraryWithFeedback(
+                                token = token,
                                 item = meta.toLibraryItem(savedAtEpochMs = 0L),
                                 failureMessage = trackingListsUpdateFailedMessage,
                                 onRemovalConfirmation = { pending -> pendingTrackingRemoval = pending },
@@ -1978,7 +1984,7 @@ fun MetaDetailsScreen(
                                     pickerPending = true
                                     pickerError = null
                                     val item = meta.toLibraryItem(savedAtEpochMs = 0L)
-                                    val desiredMembership = pickerMembership.toMap()
+                                    val desiredMembership = changedTrackingMembership(pickerLoaded, pickerMembership)
                                     val applyMembership: suspend (Set<TrackingProviderId>) ->
                                         TrackingMembershipApplyResult = { confirmedProviders ->
                                         LibraryRepository.applyMembershipChanges(

@@ -634,7 +634,10 @@ object LibraryRepository {
         val currentMembership = if (isLocalList) {
             localLibraryMembership(localState.find(item.id, item.type)?.effectiveStatus)
         } else {
-            targetProvider?.membership(item).orEmpty()
+            // Lists that exclude each other are one choice; of the others only this one changes.
+            targetProvider?.takeIf { provider ->
+                provider.snapshot().tabs.any { tab -> tab.key == listKey && tab.selectionGroup != null }
+            }?.membership(item).orEmpty()
         }
         val desiredMembership = libraryMembershipWithRemovedList(
             currentMembership = currentMembership,

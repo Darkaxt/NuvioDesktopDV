@@ -13,11 +13,11 @@ import nuvio.composeapp.generated.resources.tracking_list_status_rewritten
 import org.jetbrains.compose.resources.getString
 
 internal suspend fun toggleLibraryWithFeedback(
+    token: LibraryProfileToken,
     item: LibraryItem,
     failureMessage: String,
     onRemovalConfirmation: (PendingTrackingMembershipRemoval) -> Unit,
 ) {
-    val token = LibraryRepository.profileToken()
     val wasSaved = LibraryRepository.isSaved(item.id, item.type)
     val toggle: suspend (Set<TrackingProviderId>) -> TrackingMembershipApplyResult = { confirmedProviders ->
         LibraryRepository.toggleSaved(item = item, confirmedRemovalProviders = confirmedProviders, token = token)

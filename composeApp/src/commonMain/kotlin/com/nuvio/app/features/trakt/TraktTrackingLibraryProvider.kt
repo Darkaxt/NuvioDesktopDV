@@ -95,9 +95,7 @@ object TraktTrackingLibraryProvider : TrackingLibraryProvider {
 internal fun toggledTraktWatchlistMembership(
     currentMembership: Map<String, Boolean>,
     watchlistKey: String,
-): Map<String, Boolean> = currentMembership.toMutableMap().apply {
-    this[watchlistKey] = currentMembership[watchlistKey] != true
-}
+): Map<String, Boolean> = mapOf(watchlistKey to (currentMembership[watchlistKey] != true))
 
 private fun TraktListTab.toTrackingLibraryTab(): TrackingLibraryTab =
     TrackingLibraryTab(

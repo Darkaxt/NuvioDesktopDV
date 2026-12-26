@@ -185,13 +185,10 @@ actual object PluginRepository {
                     scrapers = nextScrapers,
                 )
                 persist()
+                nextRepos.filter(PluginRepositoryItem::isRefreshing).forEach { repository ->
+                    refreshRepositoryInternal(repository.manifestUrl, pushAfterRefresh = false, ensureInitialized = false)
+                }
             }
-
-            nextRepos.filter(PluginRepositoryItem::isRefreshing).forEach { repository ->
-                refreshRepository(repository.manifestUrl, pushAfterRefresh = false)
-            }
-
-            initialized = true
         }.onFailure { error ->
             log.e(error) { "pullFromServer failed" }
         }

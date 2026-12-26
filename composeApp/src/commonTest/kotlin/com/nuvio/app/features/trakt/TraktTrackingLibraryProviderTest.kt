@@ -23,9 +23,7 @@ class TraktTrackingLibraryProviderTest {
         val added = toggledTraktWatchlistMembership(membership, "trakt:watchlist")
         val removed = toggledTraktWatchlistMembership(added, "trakt:watchlist")
 
-        assertEquals(true, added["trakt:watchlist"])
-        assertEquals(true, added["trakt:list:42"])
-        assertEquals(false, removed["trakt:watchlist"])
-        assertEquals(true, removed["trakt:list:42"])
+        assertEquals(mapOf("trakt:watchlist" to true), added)
+        assertEquals(mapOf("trakt:watchlist" to false), removed)
     }
 }

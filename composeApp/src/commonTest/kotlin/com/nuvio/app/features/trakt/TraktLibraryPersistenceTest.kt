@@ -4,6 +4,7 @@ import com.nuvio.app.features.addons.RawHttpResponse
 import com.nuvio.app.features.library.LibraryItem
 import com.nuvio.app.features.library.LibraryProfileToken
 import com.nuvio.app.features.library.LibraryRepository
+import com.nuvio.app.features.profiles.ProfileRepository
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -194,6 +195,30 @@ class TraktLibraryPersistenceTest {
 
         assertEquals(listOf("/users/me/lists/7/items/remove"), sent)
         assertEquals(emptyList(), store.saves)
+        release.complete(Unit)
+        withTimeout(5_000L) { refresh.await() }
+    }
+
+    @Test
+    fun leavingTheWatchlistKeepsTheListsNotReadYet() = runBlocking {
+        val sent = mutableListOf<String>()
+        val release = CompletableDeferred<Unit>()
+        remote("tt0000001", sent) { release.await(); 200 }
+        store.payload = null
+        TraktLibraryRepository.onProfileChanged()
+        val refresh = async(Dispatchers.Default) { TraktLibraryRepository.refreshNow() }
+        withTimeout(5_000L) { while (lists("tt0000001").isEmpty()) delay(10L) }
+
+        val item = LibraryItem(id = "tt0000001", type = "series", name = "Show", savedAtEpochMs = 1L)
+        val membership = TraktTrackingLibraryProvider.membership(item)
+        TraktTrackingLibraryProvider.applyMembership(
+            ProfileRepository.activeProfileId,
+            item,
+            TraktTrackingLibraryProvider.toggledDefaultMembership(membership),
+            false,
+        )
+
+        assertEquals(listOf("/sync/watchlist/remove"), sent)
         release.complete(Unit)
         withTimeout(5_000L) { refresh.await() }
     }

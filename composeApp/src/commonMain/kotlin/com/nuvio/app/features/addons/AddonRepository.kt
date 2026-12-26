@@ -74,11 +74,13 @@ object AddonRepository {
     private val activeRefreshJobs = AddonRefreshJobs()
     private val pushJobsByProfile = mutableMapOf<Int, Job>()
 
-    fun initialize() {
-        val effectiveProfileId = resolveEffectiveProfileId(ProfileRepository.activeProfileId)
+    fun initialize() = synchronized(profileLock) { initializeLocked() }
+
+    private fun initializeLocked() {
         if (initialized) return
+        val effectiveProfileId = resolveEffectiveProfileId(ProfileRepository.activeProfileId)
+        if (effectiveProfileId != currentProfileId) switchTo(effectiveProfileId)
         initialized = true
-        currentProfileId = effectiveProfileId
         log.d { "initialize() — loading local addons for profile $currentProfileId" }
 
         val storedUrls = dedupeManifestUrls(AddonStorage.loadInstalledAddonUrls(currentProfileId))
@@ -155,9 +157,9 @@ object AddonRepository {
             log.i { "pullFromServer() — server returned ${rows.size} addons" }
             urls.forEachIndexed { i, u -> log.d { "  server[$i]: $u" } }
 
-            val existingByUrl = synchronized(profileLock) {
+            synchronized(profileLock) {
                 // Another profile may be shown by now, and this one deleted.
-                if (generation != profileGeneration) return
+                if (generation != profileGeneration || owner != currentProfileId) return
                 val existingByUrl = _uiState.value.addons.associateBy(ManagedAddon::manifestUrl)
                 _uiState.value = AddonsUiState(
                     addons = urls.map { url ->
@@ -171,13 +173,12 @@ object AddonRepository {
                 )
                 persist()
                 initialized = true
-                existingByUrl
-            }
-            urls.forEach { url ->
-                val existing = existingByUrl[url]
-                val addon = _uiState.value.addons.firstOrNull { it.manifestUrl == url }
-                if (addon?.enabled == true && (existing == null || (addon.manifest == null && !addon.isRefreshing))) {
-                    refreshAddon(url)
+                urls.forEach { url ->
+                    val existing = existingByUrl[url]
+                    val addon = _uiState.value.addons.firstOrNull { it.manifestUrl == url }
+                    if (addon?.enabled == true && (existing == null || (addon.manifest == null && !addon.isRefreshing))) {
+                        refreshAddon(url)
+                    }
                 }
             }
             log.i { "pullFromServer() — applied ${urls.size} addons to state" }

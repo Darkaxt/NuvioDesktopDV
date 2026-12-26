@@ -8,6 +8,14 @@ import kotlin.test.assertTrue
 
 class TrackingReadsTest {
     @Test
+    fun onlyChangedListsAreSaved() {
+        val loaded = mapOf("trakt:watchlist" to true, "trakt:list:7" to false)
+
+        assertEquals(mapOf("trakt:watchlist" to false), changedTrackingMembership(loaded, loaded + ("trakt:watchlist" to false)))
+        assertEquals(emptyMap(), changedTrackingMembership(emptyMap(), mapOf("trakt:list:7" to false)))
+    }
+
+    @Test
     fun `selection group keeps one provider status selected`() {
         val tabs = listOf(
             tab("local", providerId = null),
