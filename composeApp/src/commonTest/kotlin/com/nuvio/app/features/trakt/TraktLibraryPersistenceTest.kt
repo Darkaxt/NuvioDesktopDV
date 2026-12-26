@@ -89,6 +89,37 @@ class TraktLibraryPersistenceTest {
     }
 
     @Test
+    fun aRefreshKeepsATitleAddedMeanwhile() = runBlocking {
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        var added = false
+        answer("/nothing")
+        TraktLibraryRepository.http = TraktWriteHttp { method, url, _, _ ->
+            val body = when {
+                method == "POST" -> """{"added":{"shows":1}}""".also { added = true }
+                "/watchlist/shows/" in url -> {
+                    val shows = if (added) """[{"type":"show","show":{"title":"New","ids":{"imdb":"tt0000009"}}}]""" else "[]"
+                    entered.complete(Unit)
+                    release.await()
+                    shows
+                }
+                else -> "[]"
+            }
+            RawHttpResponse(200, "", url, body, emptyMap())
+        }
+        val refresh = async(Dispatchers.Default) { TraktLibraryRepository.refreshNow() }
+        withTimeout(5_000L) { entered.await() }
+
+        // What the refresh is about to get was read before this change.
+        change("tt0000009", "trakt:watchlist" to true)
+        release.complete(Unit)
+        withTimeout(5_000L) { refresh.await() }
+
+        assertEquals(setOf("trakt:watchlist"), lists("tt0000009"))
+        assertFalse(TraktLibraryRepository.uiState.value.isLoading)
+    }
+
+    @Test
     fun onlyTheListThatFailedIsTakenBack() = runBlocking {
         answer("/users/me/lists/7/items/remove")
         val before = TraktLibraryRepository.uiState.value

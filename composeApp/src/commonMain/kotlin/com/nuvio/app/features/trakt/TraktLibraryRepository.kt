@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -77,7 +78,8 @@ object TraktLibraryRepository {
     private val refreshJobMutex = Mutex()
     private val refreshMutex = Mutex()
     private val membershipMutex = Mutex()
-    private var activeMutations = 0
+    private val activeMutations = MutableStateFlow(0)
+    private var mutationVersion = 0L
     private var refreshJob: Job? = null
     private var lastRefreshAtMs: Long = 0L
     private var lastListTabsRefreshAtMs: Long = 0L
@@ -142,7 +144,7 @@ object TraktLibraryRepository {
     fun clearCurrentProfile() {
         synchronized(storageLock) {
             profileGeneration += 1L
-            activeMutations = 0
+            activeMutations.value = 0
             storedContent = null
             storage.save("")
         }
@@ -155,7 +157,7 @@ object TraktLibraryRepository {
     private fun resetMemory() {
         synchronized(storageLock) {
             profileGeneration += 1L
-            activeMutations = 0
+            activeMutations.value = 0
             storedContent = null
         }
         hasLoaded = false
@@ -245,41 +247,64 @@ object TraktLibraryRepository {
                 return
             }
 
-            _uiState.value = current.copy(isLoading = true, errorMessage = null)
-
-            val result = runCatching {
-                fetchSnapshot(headers) { partialState ->
-                    if (!isCurrent(profileId, generation)) return@fetchSnapshot
-                    _uiState.value = partialState.copy(
-                        isLoading = true,
-                        hasLoaded = true,
-                        errorMessage = null,
-                    )
-                }
+            synchronized(storageLock) {
+                if (!isCurrent(profileId, generation)) return
+                _uiState.value = _uiState.value.copy(isLoading = true, errorMessage = null)
             }
+
+            val result = runCatching { fetchAndPublish(profileId, generation, headers) }
             result.exceptionOrNull()?.let { error ->
                 if (error is CancellationException) throw error
                 log.w(error) { "Failed to refresh Trakt library" }
-                if (!isCurrent(profileId, generation)) return
-                _uiState.value = _uiState.value.copy(
-                    isLoading = false,
-                    hasLoaded = true,
-                    errorMessage = traktLibraryLoadErrorMessage(error),
-                )
+                val message = traktLibraryLoadErrorMessage(error)
+                synchronized(storageLock) {
+                    if (!isCurrent(profileId, generation)) return
+                    _uiState.value = _uiState.value.copy(
+                        isLoading = false,
+                        hasLoaded = true,
+                        errorMessage = message,
+                    )
+                }
                 return
             }
 
-            val snapshot = result.getOrThrow()
-            if (!isCurrent(profileId, generation)) return
-            _uiState.value = snapshot.copy(
-                isLoading = false,
-                hasLoaded = true,
-                errorMessage = null,
-            )
-            persistSnapshot(profileId, generation, _uiState.value)
+            val snapshot = result.getOrThrow() ?: return
+            persistSnapshot(profileId, generation, snapshot)
             lastRefreshAtMs = now
         }
     }
+
+    /** Fetches again when a list change was made meanwhile: the answer may not have it. Null after a profile switch. */
+    private suspend fun fetchAndPublish(
+        profileId: Int,
+        generation: Long,
+        headers: Map<String, String>,
+    ): TraktLibraryUiState? {
+        while (true) {
+            activeMutations.first { it == 0 }
+            val version = synchronized(storageLock) {
+                if (!isCurrent(profileId, generation)) return null
+                mutationVersion
+            }
+            val snapshot = fetchSnapshot(headers) { partialState ->
+                synchronized(storageLock) {
+                    if (isCurrent(profileId, generation) && isUnmodifiedSince(version)) {
+                        _uiState.value = partialState.copy(isLoading = true, hasLoaded = true, errorMessage = null)
+                    }
+                }
+            }.copy(isLoading = false, hasLoaded = true, errorMessage = null)
+            synchronized(storageLock) {
+                if (!isCurrent(profileId, generation)) return null
+                if (isUnmodifiedSince(version)) {
+                    _uiState.value = snapshot
+                    return snapshot
+                }
+            }
+        }
+    }
+
+    private fun isUnmodifiedSince(version: Long): Boolean =
+        version == mutationVersion && activeMutations.value == 0
 
     suspend fun getMembershipSnapshot(item: LibraryItem): TraktMembershipSnapshot {
         ensureLoaded()
@@ -310,7 +335,8 @@ object TraktLibraryRepository {
                 item = item,
                 desiredMembership = desired,
             ).copy(isLoading = previousState.isLoading, errorMessage = previousState.errorMessage)
-            activeMutations += 1
+            mutationVersion += 1L
+            activeMutations.value += 1
             previousState
         }
 
@@ -336,8 +362,8 @@ object TraktLibraryRepository {
         } finally {
             // With another change on its way, the state holds what Trakt has not confirmed yet.
             val settledState = synchronized(storageLock) {
-                if (generation == profileGeneration) activeMutations -= 1
-                _uiState.value.takeIf { activeMutations == 0 && it.hasLoaded }
+                if (generation == profileGeneration) activeMutations.value -= 1
+                _uiState.value.takeIf { activeMutations.value == 0 && it.hasLoaded }
             }
             if (settledState != null) persistSnapshot(profileId, generation, settledState)
         }
@@ -748,12 +774,11 @@ object TraktLibraryRepository {
         headers: Map<String, String>,
         url: String,
     ): RawHttpResponse {
-        val response = httpRequestRaw(
+        val response = http.send(
             method = "GET",
             url = url,
             headers = mapOf("Accept" to "application/json") + headers,
             body = "",
-            followRedirects = true,
         )
         if (response.status !in 200..299) {
             throw IllegalStateException(errorMessageForStatus(response.status, localizedString(Res.string.trakt_error_request_failed)))
