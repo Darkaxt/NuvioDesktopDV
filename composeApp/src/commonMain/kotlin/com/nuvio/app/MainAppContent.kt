@@ -129,6 +129,7 @@ import com.nuvio.app.features.home.components.shouldBlurContinueWatchingArtwork
 import com.nuvio.app.features.library.LibraryItem
 import com.nuvio.app.features.library.LibraryMembershipLookup
 import com.nuvio.app.features.library.LocalLibraryMembershipLookup
+import com.nuvio.app.features.library.LibraryProfileToken
 import com.nuvio.app.features.library.LibraryRepository
 import com.nuvio.app.features.library.LibrarySection
 import com.nuvio.app.features.library.rememberLibrarySectionTitleResolver
@@ -334,6 +335,7 @@ internal fun MainAppContent(
         var requestedSettingsPageName by rememberSaveable { mutableStateOf<String?>(null) }
         var showLibraryListPicker by remember { mutableStateOf(false) }
         var pickerItem by remember { mutableStateOf<LibraryItem?>(null) }
+        var pickerProfile by remember { mutableStateOf<LibraryProfileToken?>(null) }
         var pickerTitle by remember { mutableStateOf("") }
         var pickerTabs by remember { mutableStateOf<List<TrackingLibraryTab>>(emptyList()) }
         var pickerMembership by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
@@ -2048,6 +2050,7 @@ internal fun MainAppContent(
                                         val animationKey = posterActionTarget.libraryListKey
                                             ?.let { listKey -> librarySectionItemKey(listKey, libraryItem) }
                                         if (isRemoteLibrarySource) {
+                                            val token = LibraryRepository.profileToken()
                                             coroutineScope.launch {
                                                 val listKey = posterActionTarget.libraryListKey
                                                 val removeMembership: suspend (Set<TrackingProviderId>) ->
@@ -2055,12 +2058,14 @@ internal fun MainAppContent(
                                                     if (listKey.isNullOrBlank()) {
                                                         val currentMembership = LibraryRepository.getMembershipSnapshot(libraryItem)
                                                         LibraryRepository.applyMembershipChanges(
+                                                            token = token,
                                                             item = libraryItem,
                                                             desiredMembership = currentMembership.mapValues { false },
                                                             confirmedRemovalProviders = confirmedProviders,
                                                         )
                                                     } else {
                                                         LibraryRepository.removeFromList(
+                                                            token = token,
                                                             item = libraryItem,
                                                             listKey = listKey,
                                                             confirmedRemovalProviders = confirmedProviders,
@@ -2133,6 +2138,7 @@ internal fun MainAppContent(
                                 label = stringResource(Res.string.library_manage_lists),
                                 onSelected = {
                                     pickerItem = libraryItem
+                                    pickerProfile = LibraryRepository.profileToken()
                                     pickerTitle = preview.name
                                     pickerTabs = LibraryRepository.libraryListTabs(libraryItem)
                                     pickerMembership = pickerTabs.associate { it.key to false }
@@ -2330,6 +2336,7 @@ internal fun MainAppContent(
                 },
                 onSave = {
                     val item = pickerItem ?: return@TrackingListPickerDialog
+                    val token = pickerProfile ?: return@TrackingListPickerDialog
                     coroutineScope.launch {
                         pickerPending = true
                         pickerError = null
@@ -2337,6 +2344,7 @@ internal fun MainAppContent(
                         val applyMembership: suspend (Set<TrackingProviderId>) ->
                             TrackingMembershipApplyResult = { confirmedProviders ->
                             LibraryRepository.applyMembershipChanges(
+                                token = token,
                                 item = item,
                                 desiredMembership = desiredMembership,
                                 confirmedRemovalProviders = confirmedProviders,

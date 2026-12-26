@@ -9,6 +9,8 @@ import com.nuvio.app.features.profiles.ProfileRepository
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Order
 import io.github.jan.supabase.postgrest.rpc
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -67,6 +69,8 @@ object AddonRepository {
 
     private var initialized = false
     private var currentProfileId: Int = 1
+    private val profileLock = SynchronizedObject()
+    private var profileGeneration = 0L
     private val activeRefreshJobs = AddonRefreshJobs()
     private val pushJobsByProfile = mutableMapOf<Int, Job>()
 
@@ -104,29 +108,37 @@ object AddonRepository {
     fun onProfileChanged(profileId: Int) {
         val effectiveProfileId = resolveEffectiveProfileId(profileId)
         if (effectiveProfileId == currentProfileId && initialized) return
-        activeRefreshJobs.cancelAll()
-        currentProfileId = effectiveProfileId
-        initialized = false
-        _uiState.value = AddonsUiState()
+        switchTo(effectiveProfileId)
     }
 
     fun clearLocalState() {
-        activeRefreshJobs.cancelAll()
         pushJobsByProfile.values.forEach(Job::cancel)
         pushJobsByProfile.clear()
-        currentProfileId = 1
+        switchTo(1)
+    }
+
+    /** Ends every pull that still runs for the profile before it. */
+    private fun switchTo(profileId: Int) = synchronized(profileLock) {
+        profileGeneration += 1L
+        activeRefreshJobs.cancelAll()
+        currentProfileId = profileId
         initialized = false
         _uiState.value = AddonsUiState()
     }
 
     suspend fun pullFromServer(profileId: Int) {
-        currentProfileId = resolveEffectiveProfileId(profileId)
+        val owner = resolveEffectiveProfileId(profileId)
+        val generation = synchronized(profileLock) {
+            if (profileId != ProfileRepository.activeProfileId) return
+            if (owner != currentProfileId) switchTo(owner)
+            profileGeneration
+        }
         log.i { "pullFromServer() — profileId=$profileId, initialized=$initialized" }
         runCatching {
             val rows = SupabaseProvider.client.postgrest
                 .from("addons")
                 .select {
-                    filter { eq("profile_id", currentProfileId) }
+                    filter { eq("profile_id", owner) }
                     order("sort_order", Order.ASCENDING)
                 }
                 .decodeList<AddonRow>()
@@ -143,18 +155,24 @@ object AddonRepository {
             log.i { "pullFromServer() — server returned ${rows.size} addons" }
             urls.forEachIndexed { i, u -> log.d { "  server[$i]: $u" } }
 
-            val existingByUrl = _uiState.value.addons.associateBy(ManagedAddon::manifestUrl)
-            _uiState.value = AddonsUiState(
-                addons = urls.map { url ->
-                    val row = rowsByUrl[url]
-                    existingByUrl[url].toPendingAddon(
-                        manifestUrl = url,
-                        userSetName = row?.name?.takeIf { it.isNotBlank() },
-                        enabled = row?.enabled,
-                    )
-                },
-            )
-            persist()
+            val existingByUrl = synchronized(profileLock) {
+                // Another profile may be shown by now, and this one deleted.
+                if (generation != profileGeneration) return
+                val existingByUrl = _uiState.value.addons.associateBy(ManagedAddon::manifestUrl)
+                _uiState.value = AddonsUiState(
+                    addons = urls.map { url ->
+                        val row = rowsByUrl[url]
+                        existingByUrl[url].toPendingAddon(
+                            manifestUrl = url,
+                            userSetName = row?.name?.takeIf { it.isNotBlank() },
+                            enabled = row?.enabled,
+                        )
+                    },
+                )
+                persist()
+                initialized = true
+                existingByUrl
+            }
             urls.forEach { url ->
                 val existing = existingByUrl[url]
                 val addon = _uiState.value.addons.firstOrNull { it.manifestUrl == url }
@@ -162,7 +180,6 @@ object AddonRepository {
                     refreshAddon(url)
                 }
             }
-            initialized = true
             log.i { "pullFromServer() — applied ${urls.size} addons to state" }
         }.onFailure { e ->
             log.e(e) { "pullFromServer() — FAILED" }

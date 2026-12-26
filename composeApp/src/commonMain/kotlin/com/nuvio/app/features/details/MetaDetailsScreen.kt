@@ -149,6 +149,7 @@ import com.nuvio.app.features.details.components.TabletDetailHero
 import com.nuvio.app.features.details.components.TrailerPlayerPopup
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.mdblist.MdbListSettingsRepository
+import com.nuvio.app.features.library.LibraryProfileToken
 import com.nuvio.app.features.library.LibraryRepository
 import com.nuvio.app.features.library.PendingTrackingMembershipRemoval
 import com.nuvio.app.features.library.TrackingMembershipRemovalConfirmationHost
@@ -324,6 +325,7 @@ fun MetaDetailsScreen(
     var pickerTabs by remember(type, id) { mutableStateOf<List<TrackingLibraryTab>>(emptyList()) }
     var pickerMembership by remember(type, id) { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
     var pickerPending by remember(type, id) { mutableStateOf(false) }
+    var pickerProfile by remember(type, id) { mutableStateOf<LibraryProfileToken?>(null) }
     var pickerError by remember(type, id) { mutableStateOf<String?>(null) }
     var pendingTrackingRemoval by remember(type, id) {
         mutableStateOf<PendingTrackingMembershipRemoval?>(null)
@@ -583,6 +585,7 @@ fun MetaDetailsScreen(
                 val openLibraryListPicker = remember(meta) {
                     {
                         val libraryItem = meta.toLibraryItem(savedAtEpochMs = 0L)
+                        pickerProfile = LibraryRepository.profileToken()
                         pickerTabs = LibraryRepository.libraryListTabs(libraryItem)
                         pickerMembership = pickerTabs.associate { it.key to false }
                         pickerPending = true
@@ -1970,7 +1973,8 @@ fun MetaDetailsScreen(
                                 }
                             },
                             onSave = {
-                                detailsScope.launch {
+                                val token = pickerProfile
+                                if (token != null) detailsScope.launch {
                                     pickerPending = true
                                     pickerError = null
                                     val item = meta.toLibraryItem(savedAtEpochMs = 0L)
@@ -1978,6 +1982,7 @@ fun MetaDetailsScreen(
                                     val applyMembership: suspend (Set<TrackingProviderId>) ->
                                         TrackingMembershipApplyResult = { confirmedProviders ->
                                         LibraryRepository.applyMembershipChanges(
+                                            token = token,
                                             item = item,
                                             desiredMembership = desiredMembership,
                                             confirmedRemovalProviders = confirmedProviders,

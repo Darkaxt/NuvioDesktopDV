@@ -163,6 +163,9 @@ interface TrackingProgressProvider {
     suspend fun refresh(force: Boolean, sourceChanged: Boolean)
     fun snapshot(): TrackingProgressSnapshot
     suspend fun removeProgress(entries: Collection<WatchProgressEntry>)
+
+    /** The removal of [entries] from the account in use now. It never goes to another one, however late it runs. */
+    fun progressRemoval(entries: Collection<WatchProgressEntry>): suspend () -> Unit = { removeProgress(entries) }
     fun applyOptimisticRemoval(entries: Collection<WatchProgressEntry>) = Unit
     fun applyOptimisticProgress(entry: WatchProgressEntry) = Unit
     fun normalizeParentContentId(parentContentId: String, videoId: String?): String = parentContentId

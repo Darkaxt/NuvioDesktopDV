@@ -136,6 +136,28 @@ class PluginSyncTest {
     }
 
     @Test
+    fun aPullThatEndsAfterAProfileSwitchChangesNothing(): Unit = runBlocking {
+        val url = server.url("/late/manifest.json").toString()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                // The profile was deleted meanwhile, so the first one is shown again.
+                AddonRepository.clearLocalState()
+                PluginRepository.clearLocalState()
+                return MockResponse().setHeader("Content-Type", "application/json").setBody("""[{"url":"$url"}]""")
+            }
+        }
+
+        AddonRepository.pullFromServer(1)
+        PluginRepository.pullFromServer(1)
+
+        assertEquals(2, server.requestCount)
+        assertTrue(AddonRepository.uiState.value.addons.isEmpty())
+        assertTrue(AddonStorage.loadInstalledAddonUrls(1).isEmpty())
+        assertTrue(PluginRepository.uiState.value.repositories.isEmpty())
+        assertNull(PluginStorage.loadState(1))
+    }
+
+    @Test
     fun explicitRemovalStillUploadsTheUpdatedPlugins(): Unit = runBlocking {
         seedPlugins()
         respond("{}")

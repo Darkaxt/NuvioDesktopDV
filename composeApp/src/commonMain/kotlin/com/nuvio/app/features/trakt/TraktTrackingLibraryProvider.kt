@@ -86,6 +86,7 @@ object TraktTrackingLibraryProvider : TrackingLibraryProvider {
         TraktLibraryRepository.applyMembershipChanges(
             item = item,
             changes = TraktMembershipChanges(desiredMembership = desiredMembership),
+            profileId = profileId,
         )
         return null
     }

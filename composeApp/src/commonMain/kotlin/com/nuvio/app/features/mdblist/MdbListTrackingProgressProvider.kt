@@ -77,8 +77,14 @@ class MdbListTrackingProgressProvider(
         }
     }
 
-    override suspend fun removeProgress(entries: Collection<WatchProgressEntry>) {
+    override suspend fun removeProgress(entries: Collection<WatchProgressEntry>) = progressRemoval(entries)()
+
+    override fun progressRemoval(entries: Collection<WatchProgressEntry>): suspend () -> Unit {
         val scope = sync.currentScope()
+        return { removeProgress(scope, entries) }
+    }
+
+    private suspend fun removeProgress(scope: MdbListAuthScope, entries: Collection<WatchProgressEntry>) {
         entries.distinctBy { Triple(it.parentMetaId, it.seasonNumber, it.episodeNumber) }.forEach { entry ->
             val season = entry.seasonNumber
             val episode = entry.episodeNumber

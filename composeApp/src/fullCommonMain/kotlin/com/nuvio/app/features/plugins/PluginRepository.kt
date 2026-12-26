@@ -132,13 +132,15 @@ actual object PluginRepository {
     }
 
     actual suspend fun pullFromServer(profileId: Int) {
+        if (profileId != ProfileRepository.activeProfileId) return
         val effectiveProfileId = resolveEffectiveProfileId(profileId)
         ensureStateLoadedForProfile(effectiveProfileId)
+        val session = synchronized(refreshLock) { refreshSession }
         runCatching {
             val rows = SupabaseProvider.client.postgrest
                 .from("plugins")
                 .select {
-                    filter { eq("profile_id", currentProfileId) }
+                    filter { eq("profile_id", effectiveProfileId) }
                     order("sort_order", Order.ASCENDING)
                 }
                 .decodeList<PluginRow>()
@@ -171,13 +173,17 @@ actual object PluginRepository {
                 urls.contains(scraper.repositoryUrl)
             }
 
-            _uiState.value = PluginsUiState(
-                pluginsEnabled = _uiState.value.pluginsEnabled,
-                groupStreamsByRepository = _uiState.value.groupStreamsByRepository,
-                repositories = nextRepos,
-                scrapers = nextScrapers,
-            )
-            persist()
+            synchronized(refreshLock) {
+                // Another profile may be shown by now, and this one deleted.
+                if (session != refreshSession || currentProfileId != effectiveProfileId) return
+                _uiState.value = PluginsUiState(
+                    pluginsEnabled = _uiState.value.pluginsEnabled,
+                    groupStreamsByRepository = _uiState.value.groupStreamsByRepository,
+                    repositories = nextRepos,
+                    scrapers = nextScrapers,
+                )
+                persist()
+            }
 
             nextRepos.filter(PluginRepositoryItem::isRefreshing).forEach { repository ->
                 refreshRepository(repository.manifestUrl, pushAfterRefresh = false)

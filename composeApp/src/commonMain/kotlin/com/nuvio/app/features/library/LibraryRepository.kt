@@ -300,18 +300,28 @@ object LibraryRepository {
     private fun isActiveOperation(token: LibraryProfileToken): Boolean =
         localState.isCurrent(token) && ProfileRepository.activeProfileId == token.profileId
 
-    suspend fun toggleSaved(
+    /** The profile a change is for. Take it when the user acts, before the first wait; a change is refused once another one is active. */
+    internal fun profileToken(): LibraryProfileToken {
+        ensureLoaded()
+        return localState.snapshot().token
+    }
+
+    private fun checkActive(token: LibraryProfileToken) = check(isActiveOperation(token)) { "Library account changed" }
+
+    internal suspend fun toggleSaved(
         item: LibraryItem,
         confirmedRemovalProviders: Set<TrackingProviderId> = emptySet(),
+        token: LibraryProfileToken = profileToken(),
     ): TrackingMembershipApplyResult = withAddonLibraryEvent(item.id, item.type) {
-        toggleSavedInternal(item, confirmedRemovalProviders)
+        toggleSavedInternal(item, confirmedRemovalProviders, token)
     }
 
     private suspend fun toggleSavedInternal(
         item: LibraryItem,
         confirmedRemovalProviders: Set<TrackingProviderId>,
+        token: LibraryProfileToken,
     ): TrackingMembershipApplyResult {
-        ensureLoaded()
+        checkActive(token)
 
         activeLibraryProvider()?.let { provider ->
             if (item.isServerItem) throw IllegalStateException(getString(Res.string.library_server_title_unsupported))
@@ -319,9 +329,10 @@ object LibraryRepository {
             val desiredMembership = provider.toggledDefaultMembership(providerMembership)
             log.i {
                 "toggleSaved routed to ${provider.providerId.storageId} library source " +
-                    "item=${item.id} type=${item.type} profile=${localState.snapshot().token.profileId}"
+                    "item=${item.id} type=${item.type} profile=${token.profileId}"
             }
             return applyMembershipChanges(
+                token = token,
                 item = item,
                 desiredMembership = desiredMembership,
                 confirmedRemovalProviders = confirmedRemovalProviders,
@@ -466,12 +477,15 @@ object LibraryRepository {
         return libraryMembershipWithLocal(localStatus = localStatus, providerMembership = memberships)
     }
 
-    suspend fun applyMembershipChanges(
+    /** [token] is the profile [desiredMembership] was read from. */
+    internal suspend fun applyMembershipChanges(
+        token: LibraryProfileToken,
         item: LibraryItem,
         desiredMembership: Map<String, Boolean>,
         confirmedRemovalProviders: Set<TrackingProviderId> = emptySet(),
     ): TrackingMembershipApplyResult = withAddonLibraryEvent(item.id, item.type) {
         applyMembershipChanges(
+            token = token,
             item = item,
             desiredMembership = desiredMembership,
             confirmedRemovalProviders = confirmedRemovalProviders,
@@ -496,16 +510,17 @@ object LibraryRepository {
     }
 
     private suspend fun applyMembershipChanges(
+        token: LibraryProfileToken,
         item: LibraryItem,
         desiredMembership: Map<String, Boolean>,
         confirmedRemovalProviders: Set<TrackingProviderId>,
         targetProviderIds: Set<TrackingProviderId>?,
         updateLocal: Boolean,
     ): TrackingMembershipApplyResult {
-        ensureLoaded()
+        checkActive(token)
         val localDesired = selectedLocalLibraryStatus(desiredMembership)
         val currentLocalStatus = localState.find(item.id, item.type)?.effectiveStatus
-        val profileId = localState.snapshot().token.profileId
+        val profileId = token.profileId
         val requestedChanges = TrackingProviderRegistry.connectedLibraryProviders()
             .filter { provider -> targetProviderIds == null || provider.providerId in targetProviderIds }
             .mapNotNull { provider ->
@@ -540,6 +555,7 @@ object LibraryRepository {
         var firstFailure: Throwable? = null
         val resolutions = mutableListOf<TrackingMembershipResolution>()
         providerChanges.forEach { (provider, providerMembership) ->
+            checkActive(token)
             try {
                 provider.applyMembership(
                     profileId = profileId,
@@ -596,20 +612,22 @@ object LibraryRepository {
         return true
     }
 
-    suspend fun removeFromList(
+    internal suspend fun removeFromList(
+        token: LibraryProfileToken,
         item: LibraryItem,
         listKey: String,
         confirmedRemovalProviders: Set<TrackingProviderId> = emptySet(),
     ): TrackingMembershipApplyResult = withAddonLibraryEvent(item.id, item.type) {
-        removeFromListInternal(item, listKey, confirmedRemovalProviders)
+        removeFromListInternal(token, item, listKey, confirmedRemovalProviders)
     }
 
     private suspend fun removeFromListInternal(
+        token: LibraryProfileToken,
         item: LibraryItem,
         listKey: String,
         confirmedRemovalProviders: Set<TrackingProviderId>,
     ): TrackingMembershipApplyResult {
-        ensureLoaded()
+        checkActive(token)
         val targetProvider = TrackingProviderRegistry.connectedLibraryProviders()
             .firstOrNull { provider -> provider.snapshot().tabs.any { tab -> tab.key == listKey } }
         val isLocalList = isLocalLibraryStatusKey(listKey)
@@ -623,6 +641,7 @@ object LibraryRepository {
             listKey = listKey,
         )
         return applyMembershipChanges(
+            token = token,
             item = item,
             desiredMembership = desiredMembership,
             confirmedRemovalProviders = confirmedRemovalProviders,

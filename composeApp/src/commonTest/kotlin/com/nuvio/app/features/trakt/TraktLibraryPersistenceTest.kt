@@ -2,6 +2,8 @@ package com.nuvio.app.features.trakt
 
 import com.nuvio.app.features.addons.RawHttpResponse
 import com.nuvio.app.features.library.LibraryItem
+import com.nuvio.app.features.library.LibraryProfileToken
+import com.nuvio.app.features.library.LibraryRepository
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -58,7 +60,7 @@ class TraktLibraryPersistenceTest {
         TraktLibraryRepository.http = TraktWriteHttp { _, url, _, _ ->
             val fails = url.endsWith(failedPath)
             if (fails) beforeFailing()
-            RawHttpResponse(if (fails) 500 else 200, "", url, if (fails) "" else """{"added":{"shows":1}}""", emptyMap())
+            RawHttpResponse(if (fails) 500 else 200, "", url, if (fails) "" else """{"added":{"shows":1},"deleted":{"shows":1}}""", emptyMap())
         }
         store.payload = payload(version = 1)
         TraktLibraryRepository.onProfileChanged()
@@ -159,6 +161,98 @@ class TraktLibraryPersistenceTest {
 
         assertEquals(setOf("trakt:watchlist"), lists("tt0000009"))
         assertFalse(TraktLibraryRepository.uiState.value.isLoading)
+    }
+
+    /** Trakt has [id] on the watchlist and on list 7, whose titles [listSeven] answers for. */
+    private fun remote(id: String, sent: MutableList<String> = mutableListOf(), deleted: Int = 1, listSeven: suspend () -> Int = { 200 }) {
+        val shows = """[{"type":"show","show":{"title":"Show","ids":{"imdb":"$id"}}}]"""
+        TraktLibraryRepository.headers = { emptyMap() }
+        TraktLibraryRepository.http = TraktWriteHttp { method, url, _, _ ->
+            if (method == "POST") sent += url.substringAfter("trakt.tv")
+            val status = if ("/lists/7/items/show?" in url) listSeven() else 200
+            val body = when {
+                method == "POST" -> """{"added":{"shows":1},"deleted":{"shows":$deleted}}"""
+                url.endsWith("/users/me/lists") -> """[{"name":"Favourites","type":"personal","ids":{"trakt":7}}]"""
+                "/watchlist/shows/" in url || "/lists/7/items/show?" in url -> shows
+                else -> "[]"
+            }
+            RawHttpResponse(status, "", url, if (status == 200) body else "", emptyMap())
+        }
+    }
+
+    @Test
+    fun aListNotReadYetIsNotTakenForAnEmptyOne() = runBlocking {
+        val sent = mutableListOf<String>()
+        val release = CompletableDeferred<Unit>()
+        remote("tt0000001", sent) { release.await(); 200 }
+        store.payload = null
+        TraktLibraryRepository.onProfileChanged()
+        val refresh = async(Dispatchers.Default) { TraktLibraryRepository.refreshNow() }
+        withTimeout(5_000L) { while (lists("tt0000001").isEmpty()) delay(10L) }
+
+        change("tt0000001", "trakt:list:7" to false)
+
+        assertEquals(listOf("/users/me/lists/7/items/remove"), sent)
+        assertEquals(emptyList(), store.saves)
+        release.complete(Unit)
+        withTimeout(5_000L) { refresh.await() }
+    }
+
+    @Test
+    fun aRefreshThatFailsHalfwayKeepsTheOtherLists() = runBlocking {
+        remote("tt0903747") { 500 }
+        store.payload = payload(version = 1)
+        TraktLibraryRepository.onProfileChanged()
+
+        TraktLibraryRepository.refreshNow()
+        assertEquals(setOf("trakt:watchlist", "trakt:list:7"), lists("tt0903747"))
+        change("tt0000009", "trakt:watchlist" to true)
+
+        TraktLibraryRepository.onProfileChanged()
+        assertEquals(setOf("trakt:watchlist", "trakt:list:7"), lists("tt0903747"))
+        assertEquals(setOf("trakt:watchlist"), lists("tt0000009"))
+    }
+
+    @Test
+    fun aRemovalThatDeletedNothingOnlyCountsWhenTheTitleIsGone() = runBlocking {
+        for (isStillThere in listOf(true, false)) {
+            remote(if (isStillThere) "tt0903747" else "tt0000001", deleted = 0)
+            store.payload = payload(version = 1)
+            TraktLibraryRepository.onProfileChanged()
+
+            val result = runCatching { change("tt0903747", "trakt:list:7" to false) }
+
+            assertEquals(isStillThere, result.isFailure)
+            assertEquals(isStillThere, "trakt:list:7" in lists("tt0903747"))
+        }
+    }
+
+    @Test
+    fun theNextProfilesRefreshDoesNotJoinTheOldOne() = runBlocking {
+        val entered = CompletableDeferred<Unit>()
+        remote("tt0000001") { if (entered.complete(Unit)) CompletableDeferred<Unit>().await(); 200 }
+        store.payload = null
+        TraktLibraryRepository.onProfileChanged()
+        val oldRefresh = async(Dispatchers.Default) { TraktLibraryRepository.refreshNow() }
+        withTimeout(5_000L) { entered.await() }
+
+        TraktLibraryRepository.onProfileChanged()
+        withTimeout(5_000L) { TraktLibraryRepository.refreshNow() }
+
+        assertEquals(setOf("trakt:watchlist", "trakt:list:7"), lists("tt0000001"))
+        withTimeout(5_000L) { oldRefresh.await() }
+    }
+
+    @Test
+    fun aChangeForAnotherProfileIsNotSent() = runBlocking {
+        val sent = mutableListOf<String>()
+        remote("tt0000001", sent)
+        val item = LibraryItem(id = "tt0000001", type = "series", name = "Show", savedAtEpochMs = 1L)
+
+        TraktTrackingLibraryProvider.applyMembership(99, item, mapOf("trakt:watchlist" to true), false)
+
+        assertEquals(emptyList(), sent)
+        assertTrue(runCatching { LibraryRepository.toggleSaved(item, token = LibraryProfileToken(99, 0L)) }.isFailure)
     }
 
     @Test

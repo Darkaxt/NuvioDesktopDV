@@ -20,6 +20,8 @@ internal fun interface TraktWriteHttp {
     suspend fun send(method: String, url: String, headers: Map<String, String>, body: String): RawHttpResponse
 }
 
+internal data class TraktPlaybackTarget(val contentId: String, val season: Int?, val episode: Int?)
+
 internal object TraktHistoryService {
     private val log = Logger.withTag("TraktHistory")
     private val json = Json {
@@ -75,8 +77,8 @@ internal object TraktHistoryService {
         }
     }
 
-    private suspend fun currentAccount(): Account? {
-        val session = TraktSyncRepository.session()
+    private suspend fun currentAccount(session: TraktSyncRepository.Session = TraktSyncRepository.session()): Account? {
+        if (!TraktSyncRepository.isCurrent(session)) return null
         TraktSyncRepository.awaitLoaded()
         val snapshot = TraktSyncRepository.state.value.snapshot
         val projection = TraktSyncRepository.projection.value
@@ -136,8 +138,25 @@ internal object TraktHistoryService {
         )
     }
 
-    suspend fun removePlayback(contentId: String, season: Int?, episode: Int?) {
-        val account = currentAccount() ?: return
+    /** All of [targets] go to the account of [session], also when the profile switches meanwhile. */
+    suspend fun removePlayback(
+        targets: Collection<TraktPlaybackTarget>,
+        session: TraktSyncRepository.Session = TraktSyncRepository.session(),
+    ) {
+        if (targets.isEmpty()) return
+        val account = currentAccount(session) ?: return
+        targets.forEach { target ->
+            try {
+                removePlayback(account, target.contentId, target.season, target.episode)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                log.e(error) { "Failed to remove Trakt progress for ${target.contentId}" }
+            }
+        }
+    }
+
+    private suspend fun removePlayback(account: Account, contentId: String, season: Int?, episode: Int?) {
         account.refresh(TrackingRefreshIntent.INVALIDATED)
         val target = parseTraktContentIds(contentId).toSyncIds() ?: return
         val canonical = traktCanonicalContentId(contentId)

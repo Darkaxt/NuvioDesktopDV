@@ -2,6 +2,7 @@ package com.nuvio.app.features.trakt
 
 import com.nuvio.app.features.addons.RawHttpResponse
 import com.nuvio.app.features.watched.WatchedItem
+import com.nuvio.app.features.watchprogress.WatchProgressEntry
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
@@ -177,7 +178,7 @@ class TraktHistoryServiceTest {
         )
         respond = { response("", status = 204) }
 
-        TraktHistoryService.removePlayback("tmdb:1399", null, null)
+        TraktHistoryService.removePlayback(listOf(TraktPlaybackTarget("tmdb:1399", null, null)))
 
         assertEquals(listOf("DELETE /sync/playback/11"), requests.map { "${it.method} ${it.url.substringAfter("api.trakt.tv")}" })
         assertEquals(listOf(22L), TraktSyncRepository.state.value.snapshot.playback.map { it.id })
@@ -188,7 +189,7 @@ class TraktHistoryServiceTest {
         seed(syncedSnapshot().copy(playback = listOf(episodePlayback(22, sugar, 2, 1, 40f, "2026-12-02T00:00:00Z"))))
         respond = { response("", status = 404) }
 
-        TraktHistoryService.removePlayback("tt16418808", 2, 1)
+        TraktHistoryService.removePlayback(listOf(TraktPlaybackTarget("tt16418808", 2, 1)))
 
         assertTrue(TraktSyncRepository.state.value.snapshot.playback.isEmpty())
     }
@@ -199,6 +200,57 @@ class TraktHistoryServiceTest {
         TraktSyncRepository.onProfileChanged()
         runBlocking { TraktSyncRepository.awaitLoaded() }
     }
+
+    @Test
+    fun aProfileSwitchWhileRemovingPlaybackKeepsToTheFirstAccount() = runBlocking {
+        val playback = listOf(episodePlayback(21, sugar, 1, 7, 40f, "2026-12-02T00:00:00Z"), episodePlayback(22, sugar, 2, 1, 40f, "2026-12-02T00:00:00Z"))
+        store.seed(syncedSnapshot().copy(playback = playback), profileId = 2)
+        seed(syncedSnapshot().copy(playback = playback))
+        resetEngineTo(playback)
+        val sentAs = mutableListOf<String?>()
+        TraktHistoryService.headers = { mapOf("Authorization" to "Bearer ${store.profile}") }
+        TraktHistoryService.http = TraktWriteHttp { _, _, headers, _ ->
+            sentAs += headers["Authorization"]
+            if (store.profile == 1) switchToProfile2()
+            response("", status = 204)
+        }
+        val entries = listOf(progress(1, 7), progress(2, 1))
+
+        TraktTrackingProgressProvider.progressRemoval(entries)()
+
+        assertEquals(listOf<String?>("Bearer 1", "Bearer 1"), sentAs)
+        assertEquals(listOf(21L, 22L), TraktSyncRepository.state.value.snapshot.playback.map { it.id })
+    }
+
+    @Test
+    fun aPlaybackRemovalThatStartsAfterAProfileSwitchIsNotSent() = runBlocking {
+        val playback = listOf(episodePlayback(21, sugar, 1, 7, 40f, "2026-12-02T00:00:00Z"))
+        store.seed(syncedSnapshot().copy(playback = playback), profileId = 2)
+        seed(syncedSnapshot().copy(playback = playback))
+        val removal = TraktTrackingProgressProvider.progressRemoval(listOf(progress(1, 7)))
+
+        switchToProfile2()
+        removal()
+
+        assertEquals(emptyList(), requests)
+    }
+
+    private fun resetEngineTo(playback: List<TraktSyncPlayback>) {
+        TraktSyncRepository.engine = TraktSyncEngine(FakeTraktSyncRemote().also { it.playback = playback }) { now }
+    }
+
+    private fun progress(season: Int, episode: Int) = WatchProgressEntry(
+        contentType = "series",
+        parentMetaId = "tt16418808",
+        parentMetaType = "series",
+        videoId = "tt16418808:$season:$episode",
+        title = "Sugar",
+        seasonNumber = season,
+        episodeNumber = episode,
+        lastPositionMs = 1L,
+        durationMs = 2L,
+        lastUpdatedEpochMs = 1L,
+    )
 
     private suspend fun removeSwitchingProfile(switchWhen: String) {
         store.seed(syncedSnapshot(movies = listOf(shawshank)), profileId = 2)

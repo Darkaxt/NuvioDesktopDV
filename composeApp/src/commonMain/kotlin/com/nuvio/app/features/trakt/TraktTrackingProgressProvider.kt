@@ -132,23 +132,15 @@ object TraktTrackingProgressProvider : TrackingProgressProvider {
         )
     }
 
-    override suspend fun removeProgress(entries: Collection<WatchProgressEntry>) {
-        entries
+    override suspend fun removeProgress(entries: Collection<WatchProgressEntry>) = progressRemoval(entries)()
+
+    override fun progressRemoval(entries: Collection<WatchProgressEntry>): suspend () -> Unit {
+        val session = TraktSyncRepository.session()
+        val targets = entries
             .filter { entry -> isTraktCompatibleId(entry.parentMetaId) }
-            .distinctBy { entry -> Triple(entry.parentMetaId, entry.seasonNumber, entry.episodeNumber) }
-            .forEach { entry ->
-                try {
-                    TraktHistoryService.removePlayback(
-                        contentId = entry.parentMetaId,
-                        season = entry.seasonNumber,
-                        episode = entry.episodeNumber,
-                    )
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: Throwable) {
-                    log.e(error) { "Failed to remove Trakt progress for ${entry.parentMetaId}" }
-                }
-            }
+            .map { entry -> TraktPlaybackTarget(entry.parentMetaId, entry.seasonNumber, entry.episodeNumber) }
+            .distinct()
+        return { TraktHistoryService.removePlayback(targets, session) }
     }
 
     override fun applyOptimisticRemoval(entries: Collection<WatchProgressEntry>) {

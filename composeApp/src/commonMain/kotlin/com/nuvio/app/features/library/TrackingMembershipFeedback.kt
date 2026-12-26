@@ -17,9 +17,10 @@ internal suspend fun toggleLibraryWithFeedback(
     failureMessage: String,
     onRemovalConfirmation: (PendingTrackingMembershipRemoval) -> Unit,
 ) {
+    val token = LibraryRepository.profileToken()
     val wasSaved = LibraryRepository.isSaved(item.id, item.type)
     val toggle: suspend (Set<TrackingProviderId>) -> TrackingMembershipApplyResult = { confirmedProviders ->
-        LibraryRepository.toggleSaved(item = item, confirmedRemovalProviders = confirmedProviders)
+        LibraryRepository.toggleSaved(item = item, confirmedRemovalProviders = confirmedProviders, token = token)
     }
     val showFailure: suspend (Throwable) -> Unit = { error ->
         NuvioToastController.show(error.message ?: failureMessage)

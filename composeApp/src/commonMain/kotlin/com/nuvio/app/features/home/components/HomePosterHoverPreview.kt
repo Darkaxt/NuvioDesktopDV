@@ -296,12 +296,14 @@ private fun HomePosterHoverPreviewActiveHost(
     }
     val onSaveClick = remember(libraryItem, trackingListsUpdateFailedMessage) {
         {
+            val token = LibraryRepository.profileToken()
             actionScope.launch {
                 val toggleMembership: suspend (Set<TrackingProviderId>) -> TrackingMembershipApplyResult =
                     { confirmedProviders ->
                         LibraryRepository.toggleSaved(
                             item = libraryItem,
                             confirmedRemovalProviders = confirmedProviders,
+                            token = token,
                         )
                     }
                 val completeUpdate: suspend (TrackingMembershipApplyResult) -> Unit = { result ->

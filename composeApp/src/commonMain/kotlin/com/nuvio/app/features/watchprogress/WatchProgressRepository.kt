@@ -567,18 +567,22 @@ object WatchProgressRepository {
         TrackingProviderRegistry.progressProvider(providerId) != null &&
             TrackingProviderRegistry.isAuthenticated(providerId)
 
-    private suspend fun removeProviderProgress(
+    private fun removeProviderProgress(
         provider: TrackingProgressProvider,
         entries: Collection<WatchProgressEntry>,
         reason: String,
     ) {
-        try {
-            provider.removeProgress(entries)
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: Throwable) {
-            log.e(error) {
-                "Failed to $reason from ${provider.providerId.storageId}"
+        // Bound to the account here: the profile may have changed by the time it runs.
+        val removal = provider.progressRemoval(entries)
+        syncScope.launch {
+            try {
+                removal()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                log.e(error) {
+                    "Failed to $reason from ${provider.providerId.storageId}"
+                }
             }
         }
     }
@@ -1254,9 +1258,7 @@ object WatchProgressRepository {
             if (locallyRemovedEntries.isNotEmpty()) persist()
             publish()
             if (entriesToRemove.isNotEmpty()) {
-                syncScope.launch {
-                    removeProviderProgress(provider, entriesToRemove, "clear playback progress")
-                }
+                removeProviderProgress(provider, entriesToRemove, "clear playback progress")
             }
             return
         }
@@ -1297,9 +1299,7 @@ object WatchProgressRepository {
             provider.applyOptimisticRemoval(entriesToRemove)
             if (locallyRemovedEntries.isNotEmpty()) persist()
             publish()
-            syncScope.launch {
-                removeProviderProgress(provider, entriesToRemove, "remove playback progress")
-            }
+            removeProviderProgress(provider, entriesToRemove, "remove playback progress")
             return
         }
 
