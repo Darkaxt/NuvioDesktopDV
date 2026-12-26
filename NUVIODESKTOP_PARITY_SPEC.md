@@ -1,6 +1,13 @@
 # NuvioDesktop Personal Fork Parity Specification
 
 
+## 2026-12-26 Accounts, lists and add-ons stay with their profile -> 0.1.45-nuviodv.55
+- Ported from NuvioMobileDV and extended by the audit (#83 to #94): debrid accounts, Trakt changes, library changes, add-on and plugin syncs stay with the profile they started on; deleting a profile removes its stored accounts.
+- Trakt lists: TraktLibraryLedger.kt holds what Trakt confirmed, which lists it really sent, and the changes on their way. An unread list is never taken for an empty one. A list picker sends only what was changed, and sends a list again after its save failed.
+- Tests: GitHub run 51875673910 at 0b11e6087 3054/0 (16 skipped); 12 contract tests OK at bb0759fc1, no script changed since. The picker wiring, the click-time profile token and #87, #89, #93 were only read. No app run.
+- Audited by Astra at 0b11e6087: AUTHORIZE after four rounds (12 findings fixed, 0 declined).
+- Bump e97361404 (0.1.45-nuviodv.55, VERSION_CODE 105). Publish run 51876427845 (Windows only) success; normal Latest release targeting e97361404; MSI sha256 5edf76f17258ce6f8126d87d85acd0f21717b9319a9c9e972edd118113a7d1ff matches SHA256SUMS. Packaged AppVersionConfig 0.1.45-nuviodv.55, five config classes present, updater references NuvioDesktopDV.
+
 ## 2026-12-26 Next-episode card and filter-row drags -> 0.1.45-nuviodv.54
 - c312ca951 and 344b03f9f: one press owns a drag; a cancelled, secondary or unrelated contact does nothing; a release beyond the tap slop counts as a drag (#80, #81, #82). The gesture code is in player-ui/pointer-gestures.js.
 - Tests: 19 gesture tests at 344b03f9f; GitHub run 51864131612 at c312ca951 3036/0 (16 skipped), and only the gesture code and its tests changed after it. No app run.
