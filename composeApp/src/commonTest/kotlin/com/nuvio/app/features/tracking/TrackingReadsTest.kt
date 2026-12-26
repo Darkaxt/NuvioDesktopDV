@@ -12,7 +12,18 @@ class TrackingReadsTest {
         val loaded = mapOf("trakt:watchlist" to true, "trakt:list:7" to false)
 
         assertEquals(mapOf("trakt:watchlist" to false), changedTrackingMembership(loaded, loaded + ("trakt:watchlist" to false)))
-        assertEquals(emptyMap(), changedTrackingMembership(emptyMap(), mapOf("trakt:list:7" to false)))
+        assertEquals(emptyMap(), changedTrackingMembership(loaded, loaded))
+    }
+
+    @Test
+    fun aListWhoseSaveFailedIsSavedAgainWithItsLatestValue() {
+        val opened = mapOf("trakt:watchlist" to true, "trakt:list:7" to true, "trakt:list:8" to false)
+        val attempted = changedTrackingMembership(opened, opened + mapOf("trakt:watchlist" to false, "trakt:list:7" to false))
+
+        // The watchlist was left, list 7 failed, and the user wants the watchlist back.
+        val again = changedTrackingMembership(opened - attempted.keys, opened + ("trakt:list:7" to false))
+
+        assertEquals(mapOf("trakt:watchlist" to true, "trakt:list:7" to false), again)
     }
 
     @Test

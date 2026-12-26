@@ -590,7 +590,7 @@ fun MetaDetailsScreen(
                         pickerProfile = LibraryRepository.profileToken()
                         pickerTabs = LibraryRepository.libraryListTabs(libraryItem)
                         pickerMembership = pickerTabs.associate { it.key to false }
-                        pickerLoaded = emptyMap()
+                        pickerLoaded = pickerMembership
                         pickerPending = true
                         pickerError = null
                         showLibraryListPicker = true
@@ -1985,6 +1985,7 @@ fun MetaDetailsScreen(
                                     pickerError = null
                                     val item = meta.toLibraryItem(savedAtEpochMs = 0L)
                                     val desiredMembership = changedTrackingMembership(pickerLoaded, pickerMembership)
+                                    pickerLoaded = pickerLoaded - desiredMembership.keys
                                     val applyMembership: suspend (Set<TrackingProviderId>) ->
                                         TrackingMembershipApplyResult = { confirmedProviders ->
                                         LibraryRepository.applyMembershipChanges(
