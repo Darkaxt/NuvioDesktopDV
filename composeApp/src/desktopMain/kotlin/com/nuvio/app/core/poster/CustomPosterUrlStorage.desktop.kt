@@ -6,6 +6,12 @@ import com.nuvio.app.core.storage.ProfileScopedKey
 internal actual object CustomPosterUrlStorage {
     private val store = DesktopStorage.store("nuvio_custom_poster_url")
 
+    actual fun removeProfile(profileId: Int) {
+        store.removeAll(
+            listOf("custom_poster_url_pattern", "custom_poster_enabled_screens").map { ProfileScopedKey.of(it, profileId) },
+        )
+    }
+
     actual fun loadPattern(): String? =
         store.getString(ProfileScopedKey.of("custom_poster_url_pattern"))
 

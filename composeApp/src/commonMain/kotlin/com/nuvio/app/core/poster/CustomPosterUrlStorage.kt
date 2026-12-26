@@ -5,4 +5,5 @@ internal expect object CustomPosterUrlStorage {
     fun savePattern(pattern: String?)
     fun loadEnabledScreens(): Set<String>?
     fun saveEnabledScreens(keys: Set<String>?)
+    fun removeProfile(profileId: Int)
 }

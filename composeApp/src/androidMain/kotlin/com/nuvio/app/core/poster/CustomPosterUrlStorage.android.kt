@@ -15,6 +15,12 @@ actual object CustomPosterUrlStorage {
         preferences = context.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
     }
 
+    actual fun removeProfile(profileId: Int) {
+        preferences?.edit()?.apply {
+            listOf(patternKey, enabledScreensKey).forEach { remove(ProfileScopedKey.of(it, profileId)) }
+        }?.apply()
+    }
+
     actual fun loadPattern(): String? =
         preferences?.getString(ProfileScopedKey.of(patternKey), null)
 

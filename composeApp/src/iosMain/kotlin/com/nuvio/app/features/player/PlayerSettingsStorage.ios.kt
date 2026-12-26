@@ -1085,6 +1085,12 @@ actual object PlayerSettingsStorage {
         NSUserDefaults.standardUserDefaults.setObject(clientId, forKey = ProfileScopedKey.of(animeSkipClientIdKey))
     }
 
+    actual fun removeAccounts(profileId: Int) {
+        listOf(animeSkipClientIdKey, introDbApiKeyKey).forEach { key ->
+            NSUserDefaults.standardUserDefaults.removeObjectForKey(ProfileScopedKey.of(key, profileId))
+        }
+    }
+
     actual fun loadIntroDbApiKey(): String? {
         val defaults = NSUserDefaults.standardUserDefaults
         val key = ProfileScopedKey.of(introDbApiKeyKey)

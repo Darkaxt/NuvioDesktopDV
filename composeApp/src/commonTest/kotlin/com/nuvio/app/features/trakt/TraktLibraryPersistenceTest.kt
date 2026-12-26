@@ -89,6 +89,48 @@ class TraktLibraryPersistenceTest {
     }
 
     @Test
+    fun aSecondSaveOfTheSameTitleSendsWhatTheFailedOneDidNot() = runBlocking {
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        answer("/nothing")
+        TraktLibraryRepository.http = TraktWriteHttp { _, url, _, _ ->
+            val fails = url.endsWith("/users/me/lists/7/items") && entered.complete(Unit)
+            if (fails) release.await()
+            RawHttpResponse(if (fails) 500 else 200, "", url, if (fails) "" else """{"added":{"shows":1}}""", emptyMap())
+        }
+        val failing = async(Dispatchers.Default) { runCatching { change("tt0000009", "trakt:list:7" to true) } }
+        withTimeout(5_000L) { entered.await() }
+        val saving = async(Dispatchers.Default) { change("tt0000009", "trakt:list:7" to true, "trakt:watchlist" to true) }
+        withTimeout(5_000L) { while ("trakt:watchlist" !in lists("tt0000009")) delay(10L) }
+        release.complete(Unit)
+
+        assertTrue(failing.await().isFailure)
+        saving.await()
+
+        assertEquals(setOf("trakt:watchlist", "trakt:list:7"), lists("tt0000009"))
+    }
+
+    @Test
+    fun anAddAndARemovalThatFollowsAFailedAddLeaveNothingBehind() = runBlocking {
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        answer("/users/me/lists/7/items") {
+            entered.complete(Unit)
+            release.await()
+        }
+        val adding = async(Dispatchers.Default) { runCatching { change("tt0000009", "trakt:list:7" to true) } }
+        withTimeout(5_000L) { entered.await() }
+        val removing = async(Dispatchers.Default) { change("tt0000009", "trakt:list:7" to false) }
+        withTimeout(5_000L) { while (lists("tt0000009").isNotEmpty()) delay(10L) }
+        release.complete(Unit)
+
+        assertTrue(adding.await().isFailure)
+        removing.await()
+
+        assertEquals(emptySet(), lists("tt0000009"))
+    }
+
+    @Test
     fun aRefreshKeepsATitleAddedMeanwhile() = runBlocking {
         val entered = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()

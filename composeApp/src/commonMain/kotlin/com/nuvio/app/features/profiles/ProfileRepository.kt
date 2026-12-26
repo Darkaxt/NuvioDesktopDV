@@ -6,6 +6,7 @@ import com.nuvio.app.core.auth.AuthState
 import com.nuvio.app.core.auth.isAnonymous
 import com.nuvio.app.core.network.SupabaseProvider
 import com.nuvio.app.core.poster.CustomPosterUrlRepository
+import com.nuvio.app.core.poster.CustomPosterUrlStorage
 import com.nuvio.app.core.sync.ProfileSettingsSync
 import com.nuvio.app.core.sync.putSyncOriginClientId
 import com.nuvio.app.core.tracking.ensureTrackingProvidersRegistered
@@ -32,6 +33,7 @@ import com.nuvio.app.features.rpdb.RpdbSettingsStorage
 import com.nuvio.app.features.notifications.EpisodeReleaseNotificationsRepository
 import com.nuvio.app.features.p2p.P2pSettingsRepository
 import com.nuvio.app.features.player.PlayerSettingsRepository
+import com.nuvio.app.features.player.PlayerSettingsStorage
 import com.nuvio.app.features.plugins.PluginRepository
 import com.nuvio.app.features.search.SearchHistoryRepository
 import com.nuvio.app.features.search.SearchRepository
@@ -51,6 +53,7 @@ import io.github.jan.supabase.postgrest.rpc
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -150,16 +153,9 @@ object ProfileRepository {
             val result = SupabaseProvider.client.postgrest.rpc("sync_pull_profiles")
             val profiles = result.decodeList<NuvioProfile>().sortedBy { it.profileIndex }
             if (AuthRepository.state.value != authState) return null
-            _state.value = _state.value.copy(
-                profiles = profiles,
-                isLoaded = true,
-                activeProfile = profiles.find { it.profileIndex == activeProfileIndex }
-                    ?: profiles.firstOrNull(),
-            )
-            if (_state.value.activeProfile != null) {
-                activeProfileIndex = _state.value.activeProfile!!.profileIndex
-            }
-            persist()
+            val left = profiles.map { it.profileIndex }
+            val deleted = if (left.isEmpty()) emptyList() else _state.value.profiles.map { it.profileIndex } - left.toSet()
+            applyProfiles(profiles, deleted)
             profiles
         } catch (e: CancellationException) {
             throw e
@@ -172,6 +168,22 @@ object ProfileRepository {
             }
             null
         }
+    }
+
+    /**
+     * Shows the [profiles] that are left. A [deleted] one, here or on another device, is switched away from
+     * first: whatever still runs for it then has no profile to write to, and its accounts can go.
+     */
+    private suspend fun applyProfiles(profiles: List<NuvioProfile>, deleted: List<Int>) = withContext(NonCancellable) {
+        val hasEverSelectedProfile = _state.value.hasEverSelectedProfile
+        val active = profiles.find { it.profileIndex == activeProfileIndex } ?: profiles.firstOrNull()
+        _state.value = _state.value.copy(profiles = profiles, isLoaded = true, activeProfile = active)
+        if (active != null && active.profileIndex != activeProfileIndex) {
+            switchToProfile(active.profileIndex)
+            _state.value = _state.value.copy(hasEverSelectedProfile = hasEverSelectedProfile)
+        }
+        deleted.forEach(::removeStoredAccounts)
+        persist()
     }
 
     suspend fun preload(profileIndex: Int) {
@@ -356,18 +368,7 @@ object ProfileRepository {
     suspend fun deleteProfile(profileIndex: Int) {
         if (AuthRepository.state.value.isAnonymous) {
             val remaining = _state.value.profiles.filter { it.profileIndex != profileIndex }
-            val wasActive = profileIndex == activeProfileIndex
-            ProfilePinCacheStorage.removePayload(profileIndex)
-            removeStoredAccounts(profileIndex)
-            _state.value = _state.value.copy(
-                profiles = remaining,
-                activeProfile = if (_state.value.activeProfile?.profileIndex == profileIndex) remaining.firstOrNull() else _state.value.activeProfile,
-            )
-            if (_state.value.activeProfile != null) {
-                activeProfileIndex = _state.value.activeProfile!!.profileIndex
-            }
-            persist()
-            if (wasActive) reloadAccounts()
+            applyProfiles(remaining, listOf(profileIndex))
             return
         }
         try {
@@ -376,10 +377,8 @@ object ProfileRepository {
                 putSyncOriginClientId()
             }
             SupabaseProvider.client.postgrest.rpc("sync_delete_profile_data", params)
-            val wasActive = profileIndex == activeProfileIndex
-            removeStoredAccounts(profileIndex)
+            applyProfiles(_state.value.profiles.filter { it.profileIndex != profileIndex }, listOf(profileIndex))
             pullProfiles()
-            if (wasActive) reloadAccounts()
         } catch (e: Throwable) {
             if (AuthRepository.signOutIfSessionInvalid(e, "Profile delete")) return
             log.e(e) { "Failed to delete profile $profileIndex" }
@@ -388,6 +387,9 @@ object ProfileRepository {
 
     /** The next profile created takes the same number, so nothing that signs in may stay under it. */
     private fun removeStoredAccounts(profileIndex: Int) {
+        ProfilePinCacheStorage.removePayload(profileIndex)
+        CustomPosterUrlStorage.removeProfile(profileIndex)
+        PlayerSettingsStorage.removeAccounts(profileIndex)
         ServerRepository.removeProfile(profileIndex)
         UsenetRepository.removeProfile(profileIndex)
         DebridSettingsStorage.removeProfile(profileIndex)
@@ -398,17 +400,6 @@ object ProfileRepository {
         AddonStorage.saveAddonEnabledStates(profileIndex, emptyMap())
         ensureTrackingProvidersRegistered()
         TrackingProviderRegistry.removeStoredProfiles(listOf(profileIndex))
-    }
-
-    /** After the active profile was deleted: what it had loaded must not serve the one that follows. */
-    private fun reloadAccounts() {
-        DebridSettingsRepository.onProfileChanged()
-        CloudLibraryRepository.clearLocalState()
-        MdbListSettingsRepository.onProfileChanged()
-        RpdbSettingsRepository.onProfileChanged()
-        TmdbSettingsRepository.onProfileChanged()
-        AddonRepository.onProfileChanged(activeProfileIndex)
-        TrackingProviderRegistry.onProfileChanged()
     }
 
     suspend fun verifyPin(profileIndex: Int, pin: String): PinVerifyResult {

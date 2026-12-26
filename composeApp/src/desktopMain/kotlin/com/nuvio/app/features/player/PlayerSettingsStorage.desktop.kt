@@ -422,6 +422,9 @@ internal actual object PlayerSettingsStorage {
     actual fun saveAnimeSkipClientId(clientId: String) = saveString(animeSkipClientIdKey, clientId)
     actual fun loadIntroDbApiKey(): String? = loadString(introDbApiKeyKey)
     actual fun saveIntroDbApiKey(apiKey: String) = saveString(introDbApiKeyKey, apiKey)
+    actual fun removeAccounts(profileId: Int) {
+        store.removeAll(listOf(animeSkipClientIdKey, introDbApiKeyKey).map { ProfileScopedKey.of(it, profileId) })
+    }
     actual fun loadIntroSubmitEnabled(): Boolean? = loadBoolean(introSubmitEnabledKey)
     actual fun saveIntroSubmitEnabled(enabled: Boolean) = saveBoolean(introSubmitEnabledKey, enabled)
     actual fun loadStreamAutoPlayNextEpisodeEnabled(): Boolean? = loadBoolean(streamAutoPlayNextEpisodeEnabledKey)

@@ -7,6 +7,12 @@ actual object CustomPosterUrlStorage {
     private const val patternKey = "custom_poster_url_pattern"
     private const val enabledScreensKey = "custom_poster_enabled_screens"
 
+    actual fun removeProfile(profileId: Int) {
+        listOf(patternKey, enabledScreensKey).forEach { key ->
+            NSUserDefaults.standardUserDefaults.removeObjectForKey(ProfileScopedKey.of(key, profileId))
+        }
+    }
+
     actual fun loadPattern(): String? =
         NSUserDefaults.standardUserDefaults.stringForKey(ProfileScopedKey.of(patternKey))
 
