@@ -2194,9 +2194,6 @@ Therefore, duplicate the values-he directory as values-iw. Keep both directories
     <string name="player_ios_preset_custom_desc">שימוש בערכים המתקדמים שלך למטה.</string>
     <string name="player_ios_hardware_decoder_off">כבוי</string>
     <!-- Playback settings Windows NVIDIA RTX Video -->
-    <string name="settings_playback_nvidia_rtx_video_section">NVIDIA RTX Video</string>
-    <string name="settings_playback_nvidia_rtx_super_resolution">RTX Video Super Resolution</string>
-    <string name="settings_playback_nvidia_rtx_super_resolution_desc">הגדלת וידאו ברזולוציה נמוכה באמצעות NVIDIA RTX AI Super Resolution.</string>
     <!-- Playback settings iOS video output -->
     <string name="settings_playback_ios_video_output">פלט וידאו ב-iOS</string>
     <string name="settings_playback_ios_hardware_decoder">מפענח חומרה</string>

@@ -12,17 +12,14 @@ class AnimeJaNaiPlannerTest {
         softwareDecoding = false,
         unavailableReason = null,
         installing = false,
-        titleKnown = true,
     )
 
     @Test
     fun startSkipsOnlyWhileTheRuntimeInstalls() {
-        // RTX VSR/HDR are not start facts: AnimeJaNai takes priority and the player turns them off.
         assertNull(AnimeJaNaiPlanner.startSkipReason(start))
         assertEquals("The AnimeJaNai runtime is being installed", AnimeJaNaiPlanner.startSkipReason(start.copy(installing = true)))
         assertEquals("Software decoding is selected", AnimeJaNaiPlanner.startSkipReason(start.copy(softwareDecoding = true)))
         assertEquals("TensorRT missing", AnimeJaNaiPlanner.startSkipReason(start.copy(unavailableReason = "TensorRT missing")))
-        assertEquals("Title is unknown", AnimeJaNaiPlanner.startSkipReason(start.copy(titleKnown = false)))
     }
 
     private val engines = listOf(EngineFile("aji.engine", 100, 1))
@@ -55,7 +52,7 @@ class AnimeJaNaiPlannerTest {
         val small = assertIs<AjnStreamDecision.Skip>(decide(width = 1920, height = 1080, output = 1280 to 720))
         assertTrue(small.forOutput)
         assertIs<AjnStreamDecision.AwaitOutput>(decide(output = 0 to 0))
-        assertEquals("Animation is Off", assertIs<AjnStreamDecision.Skip>(decide(animation = false)).reason)
+        assertEquals("Turned off", assertIs<AjnStreamDecision.Skip>(decide(animation = false)).reason)
     }
 
     @Test

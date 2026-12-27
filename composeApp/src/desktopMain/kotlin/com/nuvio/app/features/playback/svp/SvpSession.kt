@@ -3,18 +3,12 @@ package com.nuvio.app.features.playback.svp
 import co.touchlab.kermit.Logger
 import com.nuvio.app.features.playback.animejanai.AnimeJaNaiBudgets
 import com.nuvio.app.features.playback.animejanai.EnhancementStatus
-import com.nuvio.app.features.playback.animejanai.InterpolationSwitch
 import com.nuvio.app.features.playback.animejanai.LiveBudgetMonitor
 import com.nuvio.app.features.playback.animejanai.isPresenting
-import com.nuvio.app.features.playback.classification.AnimationToggleState
-import com.nuvio.app.features.playback.classification.playbackToggleState
-import com.nuvio.app.features.player.ActivePlaybackTitle
 import com.nuvio.app.features.player.InterpolationBackend
 import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.features.player.PlayerSettingsUiState
-import com.nuvio.app.features.player.SvpMode
 import com.nuvio.app.features.player.desktop.NativePlayerBridge
-import com.nuvio.app.features.profiles.ProfileRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -32,7 +26,6 @@ import java.util.concurrent.atomic.AtomicReference
 /** Start-time SVP decision; the options make the stream able to host the filter. */
 internal data class SvpStartPlan(
     val startOptions: List<String>,
-    val toggleState: StateFlow<AnimationToggleState>,
     val backend: InterpolationBackend = InterpolationBackend.Svp,
     /** Keep a metrics record for this stream (Settings > Playback > Interpolation metrics, #15). */
     val collectMetrics: Boolean = false,
@@ -51,7 +44,7 @@ internal class SvpSession(
     private val scriptDir: Path = defaultScriptDir(),
     private val manager: SvpManagerLifecycle = SvpManagerLifecycle.shared,
     private val metricsLog: InterpolationMetricsLog = InterpolationMetricsLog.shared,
-) : InterpolationSwitch {
+) {
     private val log = Logger.withTag("SVP")
     private val worker = ThreadPoolExecutor(0, 1, 30L, TimeUnit.SECONDS, LinkedBlockingQueue()) { runnable ->
         Thread(runnable, "nuvio-svp").apply { isDaemon = true }
@@ -72,9 +65,11 @@ internal class SvpSession(
 
     private val _enabled = MutableStateFlow<Boolean?>(null)
     /** The user's per-video switch: on at each new stream with a plan, null without one. */
-    override val enabled: StateFlow<Boolean?> = _enabled.asStateFlow()
+    val enabled: StateFlow<Boolean?> = _enabled.asStateFlow()
     /** The switch was turned off by a failure, not by the user (worker thread). */
     @Volatile private var switchOffByFailure = false
+    /** Turned off by [set], not by a failure. */
+    val offByUser: Boolean get() = _enabled.value == false && !switchOffByFailure
     /** The latest live breach text, shown in the warning when the lowest target still falls behind. */
     @Volatile private var lastBreach: String? = null
 
@@ -89,7 +84,6 @@ internal class SvpSession(
     @Volatile private var restoreVideoSync: String? = null
     /** Consecutive steady ticks in which the filtered rate stayed below the target. */
     @Volatile private var lowFpsTicks = 0
-    @Volatile private var svpEligible = true
     @Volatile private var bufferedFrames = SvpPlanner.INITIAL_BUFFERED_FRAMES
     @Volatile private var bufferIncreaseRequested = false
     @Volatile private var displayWaitStartMillis = 0L
@@ -107,53 +101,30 @@ internal class SvpSession(
     /** [PlayerSettingsRepository.interpolationMetricsOptOuts] when the current record started. */
     private var metricsOptOuts = 0
 
-    /** Toggle state of a stream that started without SVP only because of its classification. */
-    @Volatile var deferredToggleState: StateFlow<AnimationToggleState>? = null
-        private set
+    /** Why [backend] cannot run on this computer or with this decoder choice; null when it can. */
+    fun unavailableReason(backend: InterpolationBackend, decoderPriority: Int): String? = when (backend) {
+        InterpolationBackend.Svp -> (runtime.availability() as? SvpRuntime.Availability.Unavailable)?.reason
+        InterpolationBackend.FrucVulkan -> when {
+            // The filter takes Vulkan frames only; software decoding is the user's explicit choice.
+            decoderPriority == SvpRuntime.SOFTWARE_DECODING -> "Needs hardware decoding; the decoder is set to software"
+            !SvpRuntime.vulkanLoaderPresent() -> "Needs Vulkan, which this machine's graphics driver does not provide"
+            else -> null
+        }
+    }
 
-    suspend fun planStart(settings: PlayerSettingsUiState): SvpStartPlan? {
-        deferredToggleState = null
-        if (settings.svpMode != SvpMode.Automatic) {
+    /** The plan for a stream that interpolates with [backend]; null when the stream has no interpolation. */
+    fun planStart(settings: PlayerSettingsUiState, backend: InterpolationBackend?): SvpStartPlan? {
+        if (backend == null) {
             _status.value = EnhancementStatus.Off
             return null
         }
-        fun skip(reason: String): SvpStartPlan? {
-            _status.value = EnhancementStatus(EnhancementStatus.Kind.Skipped, reason)
-            return null
-        }
-        // Interpolation takes priority over RTX VSR/HDR: the player turns them off for streams it runs on.
-        val backend = settings.interpolationBackend
-        when (backend) {
-            InterpolationBackend.Svp -> {
-                val availability = runtime.availability()
-                if (availability is SvpRuntime.Availability.Unavailable) return skip(availability.reason)
-            }
-            InterpolationBackend.FrucVulkan -> {
-                // The filter takes Vulkan frames only; software decoding is the user's explicit choice.
-                if (settings.decoderPriority == SvpRuntime.SOFTWARE_DECODING) {
-                    return skip("fruc_vulkan needs hardware decoding; the decoder is set to software")
-                }
-                if (!SvpRuntime.vulkanLoaderPresent()) {
-                    return skip("fruc_vulkan needs Vulkan, which this machine's graphics driver does not provide")
-                }
-            }
-        }
-        val title = ActivePlaybackTitle.current ?: return skip("Title is unknown")
-        val profileId = ProfileRepository.activeProfileId.toString()
-        val toggleState = runCatching { playbackToggleState(profileId, title) }.getOrElse { error -> return skip("Animation toggle unavailable: ${error.message}") }
-        val state = toggleState.value
-        if (!state.eligibility.svp) {
-            deferredToggleState = toggleState
-            return skip(ineligibleReason(state))
-        }
-        svpEligible = true
         val collectMetrics = settings.interpolationMetricsEnabled
         if (backend == InterpolationBackend.FrucVulkan) {
-            return SvpStartPlan(SvpRuntime.frucStartOptions(), toggleState, backend, collectMetrics)
+            return SvpStartPlan(SvpRuntime.frucStartOptions(), backend, collectMetrics)
         }
         // Started before playback so Manager is up by the time the filter is inserted.
         worker.execute { holdManager() }
-        return SvpStartPlan(runtime.playerStartOptions(settings.decoderPriority), toggleState, backend, collectMetrics)
+        return SvpStartPlan(runtime.playerStartOptions(settings.decoderPriority), backend, collectMetrics)
     }
 
     fun beginStream(startPlan: SvpStartPlan?) {
@@ -271,8 +242,8 @@ internal class SvpSession(
     }
 
     private fun observeSettings(record: InterpolationStreamMetrics) {
-        val settings = PlayerSettingsRepository.uiState.value
-        record.onSettings(settings.interpolationBackend.storageValue, settings.svpMode == SvpMode.Automatic)
+        val backend = plan?.backend ?: return
+        record.onSettings(backend.storageValue, _enabled.value == true)
     }
 
     private fun metricsEnvironment(backend: InterpolationBackend): Triple<String, String, String?> {
@@ -333,25 +304,8 @@ internal class SvpSession(
         bufferIncreaseRequested = true
     }
 
-    /** Live Animation toggle change: Animation On removes SVP; Off inserts it on an SVP-capable stream. */
-    fun applyAnimationToggle(eligible: Boolean) {
-        worker.execute {
-            if (plan == null) {
-                _status.value = EnhancementStatus(
-                    EnhancementStatus.Kind.Pending,
-                    if (eligible) "SVP applies at the next stream start" else "Animation is On",
-                )
-                return@execute
-            }
-            svpEligible = eligible
-            metrics?.onAnimationToggle()
-            if (!eligible) removeFilter() else decidedKey = null // re-evaluated on the next tick
-            showSwitchState()
-        }
-    }
-
     /** The in-video switch: off removes interpolation from this video; on tries it again, even after a failure. */
-    override fun set(enabled: Boolean) {
+    fun set(enabled: Boolean) {
         worker.execute {
             if (plan == null || _enabled.value == null || _enabled.value == enabled) return@execute
             switchOffByFailure = false
@@ -366,34 +320,21 @@ internal class SvpSession(
         }
     }
 
-    /**
-     * The status after the per-video switch or the Animation toggle changed: one place decides from both,
-     * so neither leaves the other's text behind (worker thread).
-     */
+    /** The status after the switch changed (worker thread). */
     private fun showSwitchState() {
         val current = _status.value
         _status.value = when {
             // A failure keeps its reason until the user acts on the switch.
             disabledForStream && (switchOffByFailure || _enabled.value != false) -> current
             _enabled.value == false -> current.copy(kind = EnhancementStatus.Kind.Skipped, reason = TURNED_OFF, outputFps = null, warning = null)
-            !svpEligible -> current.copy(kind = EnhancementStatus.Kind.Skipped, reason = "Animation is On", outputFps = null, warning = null)
             inserted != null -> current
             else -> EnhancementStatus(EnhancementStatus.Kind.Pending, "Turning on")
         }
     }
 
-    suspend fun observeToggle(toggleState: StateFlow<AnimationToggleState>) {
-        var last: Boolean? = null
-        toggleState.collect { state ->
-            val eligible = state.eligibility.svp
-            if (last != null && last != eligible) applyAnimationToggle(eligible)
-            last = eligible
-        }
-    }
-
     private fun evaluate() {
         val backend = (plan ?: return).backend
-        if (!svpEligible || disabledForStream || _enabled.value == false) return
+        if (disabledForStream || _enabled.value == false) return
         val width = intProperty("video-dec-params/w") ?: return
         val height = intProperty("video-dec-params/h") ?: return
         if (width <= 0 || height <= 0) return
@@ -655,7 +596,7 @@ internal class SvpSession(
 
     private fun fellBehindWarning(targetFps: Double): String {
         val evidence = lastBreach?.let { " ($it)" } ?: " on an earlier video"
-        return "Fell behind at %.2f fps%s. Turn Interpolation off for this video if motion stutters.".format(targetFps, evidence)
+        return "Fell behind at %.2f fps%s. Turn it off if motion stutters.".format(targetFps, evidence)
     }
 
     private fun removeFilter() {
@@ -703,7 +644,7 @@ internal class SvpSession(
         stringProperty(name).trim().toDoubleOrNull()?.takeIf { it > 0 }
 
     companion object {
-        private const val TURNED_OFF = "Turned off for this video"
+        private const val TURNED_OFF = "Turned off"
         /** Latest playback timing counters of the active SVP filter, for logs and the debug status. */
         @Volatile
         internal var lastTiming: String? = null
@@ -745,12 +686,6 @@ internal class SvpSession(
             val base = System.getenv("LOCALAPPDATA")?.takeIf { it.isNotBlank() }
                 ?: Paths.get(System.getProperty("user.home"), "AppData", "Local").toString()
             return Paths.get(base, "NuvioDV", "SVP", "scripts")
-        }
-
-        internal fun ineligibleReason(state: AnimationToggleState): String = when {
-            state.explicitValue == true -> "Animation is On"
-            state.classification.animationEvidence == true -> "Title is classified as animation"
-            else -> "Content type is unknown"
         }
 
         private fun sha256(text: String): String =

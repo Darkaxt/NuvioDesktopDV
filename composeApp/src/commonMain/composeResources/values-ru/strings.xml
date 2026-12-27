@@ -2227,11 +2227,6 @@
     <string name="player_ios_preset_custom_label">Пользовательский</string>
     <string name="player_ios_preset_custom_desc">Использовать расширенные параметры ниже.</string>
     <string name="player_ios_hardware_decoder_off">Выкл.</string>
-    <string name="settings_playback_nvidia_rtx_video_section">NVIDIA RTX Video</string>
-    <string name="settings_playback_nvidia_rtx_super_resolution">RTX Video Super Resolution</string>
-    <string name="settings_playback_nvidia_rtx_super_resolution_desc">Повышать разрешение видео низкого качества с помощью NVIDIA RTX AI Super Resolution.</string>
-    <string name="settings_playback_nvidia_rtx_hdr">RTX Video HDR</string>
-    <string name="settings_playback_nvidia_rtx_hdr_desc">Преобразует видео SDR в HDR с помощью NVIDIA RTX AI для лучшего контраста, цветов и яркости. Требуется включённый HDR в Windows и дисплей с поддержкой HDR.</string>
     <!-- Playback settings iOS video output -->
     <string name="settings_playback_ios_video_output">ВИДЕОВЫВОД iOS</string>
     <string name="settings_playback_ios_hardware_decoder">Аппаратный декодер</string>

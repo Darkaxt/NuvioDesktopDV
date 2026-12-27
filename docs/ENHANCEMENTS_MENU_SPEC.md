@@ -1,0 +1,75 @@
+# Player Enhancements menu (Windows)
+
+Agreed with the owner on 27 December 2026 (issues #109, #110, #111). Status lives in the issues. It replaces, in
+WINDOWS_PLAYBACK_ENHANCEMENTS_SPEC.md, the parts that tie activation to the Animation choice (P2, P5) and that leave RTX
+Video Super Resolution out (P4). The technical rules there for scripts, budgets, engines and SVP Manager stay.
+
+## Requirements
+
+- **E1 Independent choices.** Each feature has its own Auto / On / Off, changeable while watching. SVP Off with
+  FSRCNNX On works, as does every other combination without a conflict listed in E4.
+- **E2 Explicit choices win.** On and Off are always obeyed. No recommendation, learned limit, title classification or
+  live measurement overrides them. If a feature the user turned On cannot run, its row says why.
+- **E3 Auto.** Auto runs what is recommended for this video on this computer, and may step down after measured frame
+  loss. The Animation choice of a title only informs Auto; it never blocks an On.
+- **E4 Conflicts.** Only real ones exclude each other: one motion engine at a time, one upscaler at a time, and pairs
+  that need different graphics paths. Turning one On returns a conflicting On to Auto; the row that yields says to what.
+- **E5 Everything in the video.** No visit to Settings and no manual restart. When a feature needs another graphics path,
+  the player reopens the stream itself and keeps position, pause state, speed, audio and subtitle selection.
+- **E6 Quiet.** Status, recommendation, cost and warnings appear only in the feature's own row. No pop-up, toast, sound or
+  opening of the menu.
+- **E7 Recommendation.** A star marks what is recommended for this video. It follows live performance: a feature that was
+  measured as too expensive in this video loses its star.
+- **E8 Live performance.** The menu shows dropped and late frames of the last seconds and the graphics time per frame
+  against the time available.
+- **E9 Original.** Holding "Show original" shows the picture without image processing; releasing it restores everything.
+- **E10 One state.** The choices are remembered on this computer until changed, because they depend on its hardware, and
+  Settings shows and edits the same ones. The values of the earlier switches are taken over once. RTX stays On only where
+  neither SVP nor AnimeJaNai was automatic, because they kept it off for their videos and an On would now win.
+- **E11 No regression.** Without a choice of the user, a video looks and starts as before, except that Auto
+  picks the upscaler with anti-ringing, and debands animation only (before: every video). Playback never fails because of an enhancement.
+
+## Features
+
+| Group | Feature | Auto runs it when |
+| --- | --- | --- |
+| Motion | SVP 4 | live-action title, SVP installed |
+| Motion | NVIDIA Optical Flow | never by itself |
+| Upscaling | EWA Lanczos Sharp | the picture is enlarged and AnimeJaNai does not run |
+| Upscaling | FSRCNNX | never by itself |
+| Upscaling | NVIDIA RTX VSR | never by itself |
+| Upscaling | AnimeJaNai | animation title, SDR, below 4K, enlarged |
+| Image | Anti-ringing | with EWA Lanczos Sharp or FSRCNNX |
+| Image | Debanding | animation title |
+| Image | Sharpening | never by itself |
+| Image | RTX HDR | never by itself |
+
+## Measurements
+
+Shipped player library, RTX 4090 Laptop, 1920x800 to 3440x1440 at 165 frames per second (6.06 ms per frame), Direct3D 11.
+
+| Drawing | Graphics time per frame |
+| --- | --- |
+| before (spline36, debanding) | 1.39 ms |
+| EWA Lanczos Sharp, anti-ringing | 1.90 ms |
+| the same with FSRCNNX 8-0-4-1 | 2.49 ms |
+| the same with FSRCNNX 16-0-4-1 | 4.71 ms |
+
+FSRCNNX 8 fits beside SVP and is the one shipped. At 24 frames per second the same shaders take about 18 ms, because the
+graphics card lowers its clock: drawing time alone says nothing, so advice needs lost frames for a whole ten seconds and
+drawing time of at least 60% of the time available.
+
+## Stages
+
+1. Measure the scalers with the shipped player library, alone and with SVP (E3, E7 defaults).
+2. Choices, takeover of the old switches, resolver (pure, tested), live scaler options, own reopening (E1-E5, E10, E11).
+3. Menu and Settings rows (E5, E6, E9, E10); live measurement and advice (E7, E8).
+4. Host tests, contract tests, audit, release; the owner's installed copy confirms the picture.
+
+## Review focus
+
+- The menu is used before the first frame, during buffering, or twice quickly: only the last choice counts, one reopening.
+- Reopening while paused, near the end, on a live channel, with an external subtitle, or with playback without audio.
+- A source with the same size as the window, 4K on a smaller screen, HDR or Dolby Vision, a window resized while playing.
+- SVP or AnimeJaNai missing, no NVIDIA card, or an integrated graphics processor that uses the fast profile.
+- Choices from an older version, and an enhancement whose player refuses to start.

@@ -51,7 +51,6 @@ class NativePlayerControllerTeardownTest {
             playWhenReady = true,
             initialPositionMs = 0L,
             decoderPriority = 0,
-            nvidiaRtxSuperResolutionEnabled = false,
             onError = {},
         )
 
@@ -115,7 +114,6 @@ class NativePlayerControllerTeardownTest {
             initialPositionMs = 0L,
             initialProgressFraction = 0.4f,
             decoderPriority = 0,
-            nvidiaRtxSuperResolutionEnabled = false,
             onError = {},
         )
         assertTrue(createAStarted.await(2, TimeUnit.SECONDS))
@@ -128,7 +126,6 @@ class NativePlayerControllerTeardownTest {
             initialPositionMs = 20_000L,
             initialProgressFraction = 0.75f,
             decoderPriority = 0,
-            nvidiaRtxSuperResolutionEnabled = false,
             onError = {},
         )
 
@@ -178,7 +175,6 @@ class NativePlayerControllerTeardownTest {
             playWhenReady = true,
             initialPositionMs = 0L,
             decoderPriority = 0,
-            nvidiaRtxSuperResolutionEnabled = false,
             onError = { errors.incrementAndGet() },
         )
         SwingUtilities.invokeAndWait {}
@@ -238,7 +234,6 @@ class NativePlayerControllerTeardownTest {
             playWhenReady = true,
             initialPositionMs = 0L,
             decoderPriority = 0,
-            nvidiaRtxSuperResolutionEnabled = false,
             onError = {},
         )
         SwingUtilities.invokeAndWait {}
@@ -255,7 +250,6 @@ class NativePlayerControllerTeardownTest {
             playWhenReady = true,
             initialPositionMs = 0L,
             decoderPriority = 0,
-            nvidiaRtxSuperResolutionEnabled = false,
             onError = { replacementErrors.incrementAndGet() },
         )
         allowEdt.countDown()
@@ -297,7 +291,6 @@ class NativePlayerControllerTeardownTest {
             playWhenReady = true,
             initialPositionMs = 0L,
             decoderPriority = 0,
-            nvidiaRtxSuperResolutionEnabled = false,
             onError = { errors.incrementAndGet() },
         )
         SwingUtilities.invokeAndWait {}
@@ -334,7 +327,6 @@ class NativePlayerControllerTeardownTest {
             playWhenReady = true,
             initialPositionMs = 0L,
             decoderPriority = 0,
-            nvidiaRtxSuperResolutionEnabled = false,
             onError = { errors.incrementAndGet() },
         )
 
@@ -360,7 +352,6 @@ class NativePlayerControllerTeardownTest {
             playWhenReady = true,
             initialPositionMs = 0L,
             decoderPriority = 0,
-            nvidiaRtxSuperResolutionEnabled = false,
             onError = {},
         )
 
@@ -429,7 +420,6 @@ class NativePlayerControllerTeardownTest {
             playWhenReady = true,
             initialPositionMs = 0L,
             decoderPriority = 0,
-            nvidiaRtxSuperResolutionEnabled = false,
             onError = { retryError.countDown() },
         )
         controller.startTrackedDisposeForTest(42L)
@@ -475,7 +465,6 @@ class NativePlayerControllerTeardownTest {
             playWhenReady = true,
             initialPositionMs = 0L,
             decoderPriority = 0,
-            nvidiaRtxSuperResolutionEnabled = false,
             onError = { replacementError.countDown() },
         )
         SwingUtilities.invokeAndWait {}

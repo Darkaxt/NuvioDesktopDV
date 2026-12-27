@@ -1,7 +1,9 @@
 package com.nuvio.app.features.playback.animejanai
 
 import co.touchlab.kermit.Logger
-import com.nuvio.app.features.player.AnimeJaNaiMode
+import com.nuvio.app.features.playback.enhancements.EnhancementChoice
+import com.nuvio.app.features.playback.enhancements.EnhancementFeature
+import com.nuvio.app.features.playback.enhancements.platformEnhancementChoices
 import com.nuvio.app.features.player.AnimeJaNaiProfile
 import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.features.player.desktop.NativePlayerBridge
@@ -9,8 +11,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.nio.file.Files
 import java.nio.file.Path
@@ -135,22 +137,24 @@ internal object AnimeJaNaiPreparationController {
     private val attempted = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     private val automaticMode: Boolean
-        get() = PlayerSettingsRepository.uiState.value.animeJaNaiMode == AnimeJaNaiMode.Automatic
+        get() = choices?.choices?.value?.uses(EnhancementFeature.AnimeJaNai) == true
+
+    private val choices get() = platformEnhancementChoices()
 
     /**
-     * Zero-touch AnimeJaNai (Windows, called once at app start): turning Automatic on installs the
-     * runtime when missing, a finished install turns Automatic on, and whenever the runtime is ready
+     * Zero-touch AnimeJaNai (Windows, called once at app start): choosing Auto or On installs the
+     * runtime when missing, a finished install turns Off into Auto, and whenever the runtime is ready
      * and no video plays, the advance shapes and any engine a closed playback needed are prepared
      * one at a time in the background.
      */
     fun startAutomaticPreparation() {
         if (!automaticStarted.compareAndSet(false, true)) return
         scope.launch {
-            PlayerSettingsRepository.uiState
-                .map { it.animeJaNaiMode to it.animeJaNaiProfile }
+            val chosen = choices?.choices ?: return@launch
+            combine(chosen, PlayerSettingsRepository.uiState) { all, settings -> all.uses(EnhancementFeature.AnimeJaNai) to settings.animeJaNaiProfile }
                 .distinctUntilChanged()
-                .collect { (mode, _) ->
-                    if (mode != AnimeJaNaiMode.Automatic) return@collect
+                .collect { (used, _) ->
+                    if (!used) return@collect
                     if (runtime.availability() is AnimeJaNaiRuntime.Availability.Unavailable) {
                         if (!installer.isInstalling && !hasActivePlayback) {
                             installer.install()?.let { refusal -> log.i { "automatic install not started: $refusal" } }
@@ -163,7 +167,7 @@ internal object AnimeJaNaiPreparationController {
         scope.launch {
             installer.state.collect { state ->
                 if (state is AnimeJaNaiInstallState.Installed) {
-                    if (!automaticMode) PlayerSettingsRepository.setAnimeJaNaiMode(AnimeJaNaiMode.Automatic)
+                    if (!automaticMode) choices?.choose(EnhancementFeature.AnimeJaNai, EnhancementChoice.Auto)
                     continueAutomatic()
                 }
             }

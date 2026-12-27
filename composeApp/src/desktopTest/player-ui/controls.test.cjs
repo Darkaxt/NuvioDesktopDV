@@ -211,3 +211,53 @@ test("a source row that grows after a late badge font pushes the rows below it d
   assert.ok(Math.abs(second.top - before1.top - 40) <= 1, JSON.stringify([before0, before1, first, second]));
   assert.ok(Math.abs((second.top - first.top - first.height) - (before1.top - before0.top - before0.height)) <= 1);
 });
+
+const enhancement = (overrides = {}) => ({
+  visible: true, panelTitle: "Enhancements", picture: "1920×1080 SDR → 3440×1440", performance: "Last 10 s: 0 dropped, 0 late",
+  recommendedLabel: "Recommended for this video", choiceLabels: ["Auto", "Off", "On"], originalLabel: "Hold to show the original",
+  groups: [
+    { title: "Motion", rows: [{ id: "svp", label: "SVP 4", choice: 1, running: false, recommended: true, detail: "", warning: "" }] },
+    { title: "Upscaling", rows: [
+      { id: "ewa_lanczos", label: "EWA Lanczos Sharp", choice: 0, running: false, recommended: true, detail: "FSRCNNX is used", warning: "" },
+      { id: "fsrcnnx", label: "FSRCNNX", choice: 2, running: true, recommended: false, detail: "", warning: "" },
+    ] },
+  ],
+  animationAvailable: true, animationLabel: "Animation", animationDescription: "", animationChecked: false, animationError: "",
+  ...overrides,
+});
+const showEnhancements = (page, model) => page.evaluate(value => window.playerControls({ enhancement: value }), model);
+
+test("each enhancement has its own choice, and live figures keep the focus", async t => {
+  const page = await player(t);
+  await showEnhancements(page, enhancement());
+  await page.waitForSelector("#enhancementModal .enhancement-row");
+  const choice = (id, index) => page.locator(`[data-feature="${id}"] .enhancement-choice`).nth(index);
+  assert.equal(await choice("svp", 1).getAttribute("aria-pressed"), "true");
+  assert.equal(await choice("fsrcnnx", 2).getAttribute("aria-pressed"), "true");
+  await page.evaluate(() => { window.events.length = 0; });
+  await choice("svp", 2).click();
+  await choice("fsrcnnx", 1).click();
+  const sent = await page.evaluate(() => window.events.filter(e => e.type.startsWith("enhancement")));
+  assert.deepEqual(sent, [{ type: "enhancement:svp", value: 2 }, { type: "enhancement:fsrcnnx", value: 1 }]);
+  await choice("fsrcnnx", 1).focus();
+  await showEnhancements(page, enhancement({ performance: "Last 10 s: 9 dropped, 0 late" }));
+  assert.equal(await page.locator("#enhancementPerformance").textContent(), "Last 10 s: 9 dropped, 0 late");
+  assert.equal(await choice("fsrcnnx", 1).evaluate(el => el === document.activeElement), true);
+});
+
+test("the original picture shows only while its button is held", async t => {
+  const page = await player(t);
+  await showEnhancements(page, enhancement());
+  const original = () => page.evaluate(() => window.events.splice(0).filter(e => e.type === "enhancementOriginal").map(e => e.value));
+  await page.locator("#enhancementOriginalButton").scrollIntoViewIfNeeded();
+  await page.locator("#enhancementOriginalButton").hover();
+  await page.mouse.down();
+  assert.deepEqual(await original(), [1]);
+  await page.mouse.move(5, 5);
+  await page.mouse.up();
+  assert.deepEqual(await original(), [0]);
+  await page.locator("#enhancementOriginalButton").focus();
+  await page.keyboard.down("Space");
+  await page.keyboard.up("Space");
+  assert.deepEqual(await original(), [1, 0]);
+});

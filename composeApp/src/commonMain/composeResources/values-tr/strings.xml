@@ -1967,11 +1967,6 @@
     <string name="player_ios_preset_custom_label">Özel</string>
     <string name="player_ios_preset_custom_desc">Aşağıdaki gelişmiş değerlerinizi kullanın.</string>
     <string name="player_ios_hardware_decoder_off">Kapalı</string>
-    <string name="settings_playback_nvidia_rtx_video_section">NVIDIA RTX Video</string>
-    <string name="settings_playback_nvidia_rtx_super_resolution">RTX Video Super Resolution</string>
-    <string name="settings_playback_nvidia_rtx_super_resolution_desc">NVIDIA RTX AI Super Resolution kullanarak düşük çözünürlüklü videoları yükselt.</string>
-    <string name="settings_playback_nvidia_rtx_hdr">RTX Video HDR</string>
-    <string name="settings_playback_nvidia_rtx_hdr_desc">Daha iyi kontrast, renk ve parlaklık için NVIDIA RTX AI kullanarak SDR videoyu HDR çıkışına dönüştürür. Windows HDR özelliğinin açık olması ve HDR destekli bir ekran gerekir.</string>
     <!-- Playback settings iOS video output -->
     <string name="settings_playback_ios_video_output">iOS VİDEO ÇIKIŞI</string>
     <string name="settings_playback_ios_hardware_decoder">Donanım kodu çözücü</string>

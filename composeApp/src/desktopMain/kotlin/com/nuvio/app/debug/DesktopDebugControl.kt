@@ -1,7 +1,8 @@
 package com.nuvio.app.debug
 
 import co.touchlab.kermit.Logger
-import com.nuvio.app.features.playback.animejanai.ActivePlaybackEnhancement
+import com.nuvio.app.features.playback.enhancements.ActiveEnhancementMenu
+import com.nuvio.app.features.playback.enhancements.EnhancementFeature
 import com.nuvio.app.features.playback.animejanai.AnimeJaNaiPreparationController
 import com.nuvio.app.features.playback.animejanai.platformAnimeJaNaiRuntimeControls
 import com.sun.net.httpserver.HttpExchange
@@ -73,12 +74,13 @@ object DesktopDebugControl {
     )
     private val allowedPlayerEvents = setOf(
         "cursorActivity", "toggleChrome", "toggle", "seekBack", "seekForward", "back",
-        "videoSettings", "sources", "audio", "subtitles", "enhancementAnimationToggle", "enhancementInterpolationToggle", "enhancementDismissed",
+        "videoSettings", "sources", "audio", "subtitles", "enhancementAnimationToggle", "enhancementDismissed",
         "playNextEpisode",
     )
 
     /** List-selection events whose value is the row index (`index` parameter, 0..999). */
-    private val indexedPlayerEvents = setOf("selectSource", "selectEpisode", "selectEpisodeStream")
+    private val indexedPlayerEvents = setOf("selectSource", "selectEpisode", "selectEpisodeStream", "enhancementOriginal") +
+        EnhancementFeature.entries.map { "enhancement:${it.id}" }
 
     fun startIfEnabled() {
         val dir = System.getenv("NUVIO_DEBUG_CONTROL_DIR")?.takeIf { it.isNotBlank() }?.let(::File) ?: return
@@ -430,29 +432,17 @@ object DesktopDebugControl {
     }
 
     private fun status(): JsonElement = buildJsonObject {
-        val enhancement = ActivePlaybackEnhancement.status.value?.value
-        put("enhancement", enhancement?.let {
+        val menu = ActiveEnhancementMenu.controller.value?.menu?.value
+        put("enhancements", menu?.let {
             buildJsonObject {
-                put("kind", it.kind.name)
-                put("reason", it.reason)
-                put("slot", it.slot)
-                if (it.inputWidth != null) put("input", "${it.inputWidth}x${it.inputHeight}")
-                if (it.outputWidth != null) put("output", "${it.outputWidth}x${it.outputHeight}")
+                put("picture", it.picture)
+                put("performance", it.performance?.toString())
+                it.rows.forEach { row ->
+                    put(row.feature.id, "${row.choice} running=${row.running} recommended=${row.recommended} ${row.detail} ${row.warning}".trim())
+                }
             }
         } ?: JsonNull)
-        val svp = ActivePlaybackEnhancement.svpStatus.value?.value
-        put("svp", svp?.let {
-            buildJsonObject {
-                put("kind", it.kind.name)
-                put("reason", it.reason)
-                put("warning", it.warning)
-                put("enabled", ActivePlaybackEnhancement.interpolationSwitch.value?.enabled?.value)
-                if (it.inputWidth != null) put("input", "${it.inputWidth}x${it.inputHeight}")
-                put("sourceFps", it.sourceFps)
-                put("outputFps", it.outputFps)
-                put("timing", com.nuvio.app.features.playback.svp.SvpSession.lastTiming)
-            }
-        } ?: JsonNull)
+        put("svpTiming", com.nuvio.app.features.playback.svp.SvpSession.lastTiming)
         val runtime = platformAnimeJaNaiRuntimeControls()?.state?.value
         put("runtime", runtime?.let {
             buildJsonObject {

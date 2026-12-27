@@ -16,9 +16,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.features.player.AndroidLibmpvVideoOutput
-import com.nuvio.app.features.player.AnimeJaNaiMode
-import com.nuvio.app.features.player.InterpolationBackend
-import com.nuvio.app.features.player.SvpMode
 import com.nuvio.app.features.player.platformForgetLearnedLimits
 import com.nuvio.app.features.player.platformSvpInstallationSummary
 import com.nuvio.app.features.player.AnimeJaNaiProfile
@@ -118,49 +115,15 @@ internal fun PlaybackVideoSettings(
                 }
             }
             if (isWindows) {
-                SettingsSection(
-                    title = stringResource(Res.string.settings_playback_nvidia_rtx_video_section),
-                    isTablet = isTablet,
-                ) {
-                    SettingsGroup(isTablet = isTablet) {
-                        SettingsSwitchRow(
-                            title = stringResource(Res.string.settings_playback_nvidia_rtx_super_resolution),
-                            description = stringResource(Res.string.settings_playback_nvidia_rtx_super_resolution_desc),
-                            checked = settings.nvidiaRtxSuperResolutionEnabled,
-                            isTablet = isTablet,
-                            onCheckedChange = PlayerSettingsRepository::setNvidiaRtxSuperResolutionEnabled,
-                        )
-                        SettingsGroupDivider(isTablet = isTablet)
-                        SettingsSwitchRow(
-                            title = stringResource(Res.string.settings_playback_nvidia_rtx_hdr),
-                            description = stringResource(Res.string.settings_playback_nvidia_rtx_hdr_desc),
-                            checked = settings.nvidiaRtxHdrEnabled,
-                            isTablet = isTablet,
-                            onCheckedChange = PlayerSettingsRepository::setNvidiaRtxHdrEnabled,
-                        )
-                    }
-                }
+                EnhancementChoiceSection(isTablet = isTablet)
                 SettingsSection(
                     title = stringResource(Res.string.settings_playback_animejanai_section),
                     isTablet = isTablet,
                 ) {
                     SettingsGroup(isTablet = isTablet) {
-                        SettingsSwitchRow(
-                            title = stringResource(Res.string.settings_playback_animejanai_automatic),
-                            description = stringResource(Res.string.settings_playback_animejanai_automatic_desc),
-                            checked = settings.animeJaNaiMode == AnimeJaNaiMode.Automatic,
-                            isTablet = isTablet,
-                            onCheckedChange = { enabled ->
-                                PlayerSettingsRepository.setAnimeJaNaiMode(
-                                    if (enabled) AnimeJaNaiMode.Automatic else AnimeJaNaiMode.Off,
-                                )
-                            },
-                        )
-                        SettingsGroupDivider(isTablet = isTablet)
                         SettingsNavigationRow(
                             title = stringResource(Res.string.settings_playback_animejanai_profile),
                             description = settings.animeJaNaiProfile.label,
-                            enabled = settings.animeJaNaiMode == AnimeJaNaiMode.Automatic,
                             isTablet = isTablet,
                             onClick = {
                                 val profiles = AnimeJaNaiProfile.entries
@@ -178,32 +141,9 @@ internal fun PlaybackVideoSettings(
                     val svpSummary = remember { platformSvpInstallationSummary() }
                     SettingsGroup(isTablet = isTablet) {
                         SettingsSwitchRow(
-                            title = stringResource(Res.string.settings_playback_svp_automatic),
-                            description = stringResource(Res.string.settings_playback_svp_automatic_desc),
-                            checked = settings.svpMode == SvpMode.Automatic,
-                            isTablet = isTablet,
-                            onCheckedChange = { enabled ->
-                                PlayerSettingsRepository.setSvpMode(if (enabled) SvpMode.Automatic else SvpMode.Off)
-                            },
-                        )
-                        SettingsGroupDivider(isTablet = isTablet)
-                        SettingsNavigationRow(
-                            title = stringResource(Res.string.settings_playback_interpolation_backend),
-                            description = settings.interpolationBackend.label,
-                            enabled = settings.svpMode == SvpMode.Automatic,
-                            isTablet = isTablet,
-                            onClick = {
-                                val backends = InterpolationBackend.entries
-                                val next = backends[(backends.indexOf(settings.interpolationBackend) + 1) % backends.size]
-                                PlayerSettingsRepository.setInterpolationBackend(next)
-                            },
-                        )
-                        SettingsGroupDivider(isTablet = isTablet)
-                        SettingsSwitchRow(
                             title = stringResource(Res.string.settings_playback_interpolation_metrics),
                             description = stringResource(Res.string.settings_playback_interpolation_metrics_desc),
                             checked = settings.interpolationMetricsEnabled,
-                            enabled = settings.svpMode == SvpMode.Automatic,
                             isTablet = isTablet,
                             onCheckedChange = PlayerSettingsRepository::setInterpolationMetricsEnabled,
                         )

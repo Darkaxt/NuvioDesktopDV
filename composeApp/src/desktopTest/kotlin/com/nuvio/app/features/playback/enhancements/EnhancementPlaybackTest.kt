@@ -1,0 +1,92 @@
+package com.nuvio.app.features.playback.enhancements
+
+import com.nuvio.app.features.playback.enhancements.EnhancementFeature.*
+import com.nuvio.app.features.player.PlayerPlaybackSnapshot
+import com.nuvio.app.features.player.desktop.ReopenedStream
+import com.nuvio.app.features.player.desktop.resumeOptions
+import com.nuvio.app.features.player.desktop.resumePositionMs
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class EnhancementPlaybackTest {
+    private val base = BaseImageOptions("spline36", "yes")
+    private fun options(running: Set<EnhancementFeature>, original: Boolean = false) =
+        ImageOptions.of(running, base, { it.id }, original)
+
+    @Test
+    fun imageOptionsReturnToThePlayersOwnWhenEverythingIsOff() {
+        assertEquals("spline36", options(emptySet())["scale"])
+        assertEquals("", options(emptySet())["glsl-shaders"])
+        val all = options(setOf(Fsrcnnx, AntiRinging, Sharpening, Debanding))
+        assertEquals("ewa_lanczossharp", all["scale"])
+        assertEquals("fsrcnnx;sharpening", all["glsl-shaders"])
+        assertEquals("yes", all["deband"])
+        assertEquals(options(emptySet()), options(setOf(EwaLanczos, Debanding), original = true))
+    }
+
+    @Test
+    fun onlyAnotherKindOfPlayerNeedsReopening() {
+        val svpPlayer = EnhancementStartPlan(path = GraphicsPath.CopyBack)
+        assertFalse(svpPlayer.needsReopenFor(setOf(Svp, Fsrcnnx)))
+        assertFalse(svpPlayer.needsReopenFor(setOf(Fsrcnnx)), "turning SVP off is live")
+        assertTrue(svpPlayer.needsReopenFor(setOf(AnimeJaNai)))
+        assertTrue(EnhancementStartPlan().needsReopenFor(setOf(Svp)))
+        val rtx = EnhancementStartPlan(path = GraphicsPath.Rtx, rtxVsr = true)
+        assertTrue(rtx.needsReopenFor(emptySet()))
+        assertTrue(rtx.needsReopenFor(setOf(RtxVsr, RtxHdr)))
+    }
+
+    private fun PerformanceWindow.play(seconds: Int, lostPerSecond: Int, gpu: Double): PerformanceReport? {
+        var report: PerformanceReport? = null
+        for (second in 0..seconds) {
+            report = add(PerformanceSample(second * 1000L, second.toLong() * lostPerSecond, 0, 165.0, gpu))
+        }
+        return report
+    }
+
+    @Test
+    fun adviceNeedsLostFramesAndABusyGraphicsCard() {
+        fun judged(seconds: Int, lost: Int, gpu: Double) = PerformanceWindow().run { drawingIsTooSlow(assertNotNull(play(seconds, lost, gpu))) }
+        assertTrue(judged(12, 20, 5.0))
+        assertFalse(judged(12, 0, 5.0), "a long frame time without losses")
+        assertFalse(judged(12, 20, 1.0), "losses the drawing did not cause")
+        assertFalse(judged(4, 20, 5.0), "too short to judge")
+    }
+
+    @Test
+    fun aRestartedCounterStartsTheWindowAgain() {
+        val window = PerformanceWindow()
+        window.play(12, 20, 5.0)
+        assertNull(window.add(PerformanceSample(13_000, 0, 0, 165.0, 5.0)))
+    }
+
+    @Test
+    fun drawingTimeComesFromTheNewFramesPasses() {
+        assertEquals(2.5, PerformanceWindow.gpuMillis("""{"fresh":[{"avg":1000000},{"avg":1500000}],"redraw":[{"avg":9000000}]}"""))
+        assertNull(PerformanceWindow.gpuMillis(""))
+    }
+
+    @Test
+    fun aReopenedVideoKeepsItsPlaceUntilTheNewPlayerHasLoadedIt() {
+        val before = PlayerPlaybackSnapshot(isLoading = false, isPlaying = true, durationMs = 100_000, positionMs = 40_000)
+        val reopened = ReopenedStream(before)
+        val oldPlayer = before.copy(positionMs = 40_250)
+        assertEquals(40_000, assertNotNull(reopened.heldSnapshot(oldPlayer)).positionMs)
+        reopened.attached = true
+        val loading = assertNotNull(reopened.heldSnapshot(PlayerPlaybackSnapshot(isLoading = true)))
+        assertTrue(loading.isLoading && !loading.isPlaying)
+        assertNull(reopened.heldSnapshot(before))
+        assertEquals(0L, resumePositionMs(before.copy(durationMs = 0)))
+    }
+
+    @Test
+    fun tracksAndSpeedAreKept() {
+        val properties = mapOf("aid" to "2", "sid" to "auto", "speed" to "1.250000", "sub-visibility" to "yes")
+        assertEquals(listOf("aid=2", "speed=1.250000", "sub-visibility=yes"), resumeOptions(false, properties::getValue))
+        assertTrue("sid=no" in resumeOptions(true, properties::getValue))
+    }
+}

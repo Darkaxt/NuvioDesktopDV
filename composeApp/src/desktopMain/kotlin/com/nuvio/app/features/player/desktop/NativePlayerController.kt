@@ -2,14 +2,13 @@ package com.nuvio.app.features.player.desktop
 
 import androidx.compose.ui.graphics.Color
 import co.touchlab.kermit.Logger
-import com.nuvio.app.features.playback.animejanai.AnimeJaNaiSession
-import com.nuvio.app.features.playback.animejanai.AnimeJaNaiStartPlan
-import com.nuvio.app.features.playback.svp.SvpSession
-import com.nuvio.app.features.player.InterpolationBackend
-import com.nuvio.app.features.playback.svp.SvpStartPlan
+import com.nuvio.app.features.playback.enhancements.EnhancementStartPlan
+import com.nuvio.app.features.playback.enhancements.PlayerEnhancements
+import com.nuvio.app.features.playback.enhancements.platformEnhancementChoices
 import com.nuvio.app.features.playback.animejanai.PreparationSource
 import com.nuvio.app.features.player.PlayerControlAddonSubtitleItem
 import com.nuvio.app.features.player.PlayerControlBadgeLook
+import com.nuvio.app.features.player.PlayerControlEnhancementState
 import com.nuvio.app.features.player.PlayerControlEpisodeItem
 import com.nuvio.app.features.player.PlayerControlFilterItem
 import com.nuvio.app.features.player.PlayerControlPartyState
@@ -113,11 +112,16 @@ internal class NativePlayerController(
         val onFailed: (String) -> Unit,
     )
 
-    /** AnimeJaNai integration for this player (Windows; inert unless a start plan is supplied). */
-    val animeJaNai = AnimeJaNaiSession()
+    /** The Enhancements menu's features for this player (Windows; inert elsewhere). */
+    val enhancements = PlayerEnhancements(platformEnhancementChoices(), ::reopen)
+    private val animeJaNai get() = enhancements.animeJaNai
+    private val svp get() = enhancements.svp
 
-    /** SVP interpolation for this player (Windows; inert unless a start plan is supplied). */
-    val svp = SvpSession()
+    /** Set while the same video is opened again for other enhancements. */
+    @Volatile
+    private var reopened: ReopenedStream? = null
+    @Volatile
+    private var externalSubtitleUrl: String? = null
 
     private val lifecycleLock = Any()
     private val stateReadLock = Any()
@@ -173,7 +177,7 @@ internal class NativePlayerController(
                 SwingUtilities.invokeLater {
                     if (errorMessage != null) {
                         if (value.toInt() == MPV_ERROR_VO_INIT_FAILED &&
-                            restartWithoutFruc(source, mpvErrorText(MPV_ERROR_VO_INIT_FAILED))
+                            restartWithoutEnhancement(source, mpvErrorText(MPV_ERROR_VO_INIT_FAILED))
                         ) return@invokeLater
                         if (!releaseRequested && pendingSource === source &&
                             !retryWithOtherUserAgent(source, mpvHttpStatusCode(logLine))
@@ -202,13 +206,10 @@ internal class NativePlayerController(
         initialPositionMs: Long,
         initialProgressFraction: Float? = null,
         decoderPriority: Int,
-        nvidiaRtxSuperResolutionEnabled: Boolean,
-        nvidiaRtxHdrEnabled: Boolean = false,
         disableAudio: Boolean = false,
         sourceAudioUrl: String? = null,
         onError: (String?) -> Unit,
-        animeJaNaiPlan: AnimeJaNaiStartPlan? = null,
-        svpPlan: SvpStartPlan? = null,
+        plan: EnhancementStartPlan = EnhancementStartPlan(),
         // YouTube (trailers): fetch in bounded ranges; one open-ended request is throttled to about real time.
         chunkedRequests: Boolean = false,
     ) {
@@ -220,6 +221,8 @@ internal class NativePlayerController(
             requestedHeaders
         }
         fallbackUserAgentHostToRemember = null
+        reopened = null
+        externalSubtitleUrl = null
         attachSource(
             PendingSource(
                 sourceUrl = sourceUrl,
@@ -233,31 +236,44 @@ internal class NativePlayerController(
                 initialPositionMs = initialPositionMs.coerceAtLeast(0L),
                 initialProgressFraction = initialProgressFraction,
                 decoderPriority = decoderPriority,
-                nvidiaRtxSuperResolutionEnabled = nvidiaRtxSuperResolutionEnabled,
-                nvidiaRtxHdrEnabled = nvidiaRtxHdrEnabled,
                 disableAudio = disableAudio,
                 onError = onError,
-                animeJaNaiPlan = animeJaNaiPlan,
-                // The two enhancements are exclusive per title (Animation decides); AnimeJaNai wins.
-                svpPlan = svpPlan.takeIf { animeJaNaiPlan == null },
+                plan = plan,
                 chunkedRequests = chunkedRequests,
             )
         )
     }
 
     /**
-     * fruc_vulkan's Vulkan options must never cost a stream its playback. When the player refuses them
-     * (native create fails, or the video output fails to start), the same stream starts once more
-     * without interpolation and the reason shows in its status. False when [source] is not the current
-     * fruc_vulkan stream, so other failures keep their usual handling. On the EDT.
+     * An enhancement's start options must never cost a video its playback: when the player refuses them, the
+     * same video starts once more without them and the menu shows why. On the EDT.
      */
-    private fun restartWithoutFruc(source: PendingSource, detail: String): Boolean {
+    private fun restartWithoutEnhancement(source: PendingSource, detail: String): Boolean {
         if (releaseRequested || pendingSource !== source) return false
-        if (source.svpPlan?.backend != InterpolationBackend.FrucVulkan) return false
-        log.w { "fruc_vulkan refused ($detail); starting source=${source.sourceUrl.toPlaybackLogKey()} without it" }
-        svp.reportStartRefused("fruc_vulkan could not start the Vulkan player ($detail); playing without interpolation")
-        attachSource(source.copy(svpPlan = null))
+        val plan = enhancements.planAfterRefusal(source.plan, detail) ?: return false
+        attachSource(source.copy(plan = plan))
         return true
+    }
+
+    /** Opens the playing video again where it is, for enhancements that need another kind of player. */
+    private fun reopen(plan: EnhancementStartPlan) {
+        val pending = pendingSource ?: return
+        val again = reopened != null
+        val before = snapshot()
+        val next = when {
+            again -> pending
+            before.isLoading && before.durationMs <= 0 -> pending // not started yet
+            else -> readState(pending) { current ->
+                pending.resumedAt(before, NativePlayerBridge.isPaused(current), externalSubtitleUrl != null) {
+                    NativePlayerBridge.stringProperty(current, it)
+                }
+            }
+        }.copy(plan = plan)
+        SwingUtilities.invokeLater {
+            if (releaseRequested || pendingSource !== pending) return@invokeLater
+            if (again || next.resumeOptions.isNotEmpty()) reopened = ReopenedStream(reopened?.before ?: before)
+            attachSource(next)
+        }
     }
 
     private fun retryWithOtherUserAgent(source: PendingSource, httpStatus: Int?): Boolean {
@@ -293,8 +309,7 @@ internal class NativePlayerController(
 
     private fun attachSource(pending: PendingSource) {
         // Every new native player (first attach or User-Agent retry) starts a fresh enhancement stream.
-        animeJaNai.beginStream(pending.animeJaNaiPlan)
-        svp.beginStream(pending.svpPlan)
+        enhancements.beginStream(pending.plan)
         var terminalFailure: String? = null
         val accepted = synchronized(lifecycleLock) {
             when {
@@ -454,9 +469,9 @@ internal class NativePlayerController(
             try {
                 runCatching {
                     val startOptions = (
-                        pending.animeJaNaiPlan?.startOptions
-                            ?: pending.svpPlan?.startOptions.orEmpty()
-                        ) + if (pending.chunkedRequests) listOf(CHUNKED_REQUESTS_OPTION) else emptyList()
+                        pending.plan.animeJaNai?.startOptions
+                            ?: pending.plan.svp?.startOptions.orEmpty()
+                        ) + pending.resumeOptions + if (pending.chunkedRequests) listOf(CHUNKED_REQUESTS_OPTION) else emptyList()
                     val eventSink = eventSinkFor(pending)
                     val initialProgressFraction =
                         pending.initialProgressFraction.resumeStartFraction(pending.initialPositionMs) ?: 0f
@@ -471,8 +486,8 @@ internal class NativePlayerController(
                             initialProgressFraction,
                             NativePlayerBridge.controlsPageUrl,
                             pending.decoderPriority,
-                            pending.nvidiaRtxSuperResolutionEnabled,
-                            pending.nvidiaRtxHdrEnabled,
+                            pending.plan.rtxVsr,
+                            pending.plan.rtxHdr,
                             eventSink,
                         )
                     } else {
@@ -487,8 +502,8 @@ internal class NativePlayerController(
                                 initialProgressFraction = initialProgressFraction,
                                 controlsPageUrl = NativePlayerBridge.controlsPageUrl,
                                 decoderPriority = pending.decoderPriority,
-                                nvidiaRtxSuperResolutionEnabled = pending.nvidiaRtxSuperResolutionEnabled,
-                                nvidiaRtxHdrEnabled = pending.nvidiaRtxHdrEnabled,
+                                nvidiaRtxSuperResolutionEnabled = pending.plan.rtxVsr,
+                                nvidiaRtxHdrEnabled = pending.plan.rtxHdr,
                                 eventSink = eventSink,
                                 startOptions = startOptions.toTypedArray(),
                             ),
@@ -498,8 +513,8 @@ internal class NativePlayerController(
                     val accepted = synchronized(lifecycleLock) {
                         if (!releaseRequested && terminalReleaseFailure == null && pendingSource === pending) {
                             handle = created
-                            animeJaNai.attachHandle(created)
-                            svp.attachHandle(created)
+                            enhancements.attachHandle(created)
+                            reopened?.attached = true
                             NativePlayerDebugHooks.activeControlsEvent = ::handlePlayerEvent
                             if (pending.disableAudio) {
                                 runCatching { NativePlayerBridge.selectAudioTrack(created, -1) }
@@ -545,7 +560,7 @@ internal class NativePlayerController(
                     log.w(error) { "attach failed source=${pending.sourceUrl.toPlaybackLogKey()}" }
                     SwingUtilities.invokeLater {
                         if (releaseRequested || pendingSource !== pending) return@invokeLater
-                        if (!restartWithoutFruc(pending, error.message ?: "unknown error")) pending.onError(error.message)
+                        if (!restartWithoutEnhancement(pending, error.message ?: "unknown error")) pending.onError(error.message)
                     }
                 }
             } finally {
@@ -914,7 +929,16 @@ internal class NativePlayerController(
         NativePlayerBridge.setSpeed(current, next)
     }
 
-    fun snapshot(): PlayerPlaybackSnapshot = readState(PlayerPlaybackSnapshot(isLoading = true)) { current ->
+    fun snapshot(): PlayerPlaybackSnapshot {
+        val current = readSnapshot()
+        val opening = reopened ?: return current
+        opening.heldSnapshot(current)?.let { return it }
+        reopened = null
+        externalSubtitleUrl?.let { url -> readState(Unit) { NativePlayerBridge.addSubtitleUrl(it, url) } }
+        return current
+    }
+
+    private fun readSnapshot(): PlayerPlaybackSnapshot = readState(PlayerPlaybackSnapshot(isLoading = true)) { current ->
         val isLoading = NativePlayerBridge.isLoading(current)
         val isEnded = NativePlayerBridge.isEnded(current)
         val mediaInfo = mpvMediaInfo { name ->
@@ -1160,8 +1184,7 @@ internal class NativePlayerController(
      * AnimeJaNai playback registration.
      */
     private fun detachEnhancements(current: Long) {
-        animeJaNai.detachHandle(current)
-        svp.detachHandle(current)
+        enhancements.detachHandle(current)
         NativePlayerDebugHooks.activeControlsEvent = null
     }
 
@@ -1247,12 +1270,9 @@ internal class NativePlayerController(
             initialPositionMs = positionMs.coerceAtLeast(0L),
             initialProgressFraction = pending.initialProgressFraction,
             decoderPriority = pending.decoderPriority,
-            nvidiaRtxSuperResolutionEnabled = pending.nvidiaRtxSuperResolutionEnabled,
-            nvidiaRtxHdrEnabled = pending.nvidiaRtxHdrEnabled,
             disableAudio = true,
             onError = pending.onError,
-            animeJaNaiPlan = pending.animeJaNaiPlan,
-            svpPlan = pending.svpPlan,
+            plan = pending.plan,
             chunkedRequests = pending.chunkedRequests,
         )
     }
@@ -1268,11 +1288,8 @@ internal class NativePlayerController(
             initialPositionMs = pending.initialPositionMs,
             initialProgressFraction = pending.initialProgressFraction,
             decoderPriority = pending.decoderPriority,
-            nvidiaRtxSuperResolutionEnabled = pending.nvidiaRtxSuperResolutionEnabled,
-            nvidiaRtxHdrEnabled = pending.nvidiaRtxHdrEnabled,
             onError = pending.onError,
-            animeJaNaiPlan = pending.animeJaNaiPlan,
-            svpPlan = pending.svpPlan,
+            plan = pending.plan,
             chunkedRequests = pending.chunkedRequests,
         )
     }
@@ -1386,6 +1403,7 @@ internal class NativePlayerController(
 
     override fun setSubtitleUri(url: String) {
         log.d { "setSubtitleUri ${url.toPlaybackLogKey()} handle=$handle" }
+        externalSubtitleUrl = url
         handle.takeIf { it != 0L }?.let { current ->
             NativePlayerBridge.clearExternalSubtitles(current)
             NativePlayerBridge.addSubtitleUrl(current, url)
@@ -1394,6 +1412,7 @@ internal class NativePlayerController(
 
     override fun clearExternalSubtitle() {
         log.d { "clearExternalSubtitle handle=$handle" }
+        externalSubtitleUrl = null
         handle.takeIf { it != 0L }?.let(NativePlayerBridge::clearExternalSubtitles)
     }
 
@@ -1409,6 +1428,7 @@ internal class NativePlayerController(
             }
         }
         log.d { "clearExternalSubtitleAndSelect trackIndex=$trackIndex trackId=$trackId handle=$current" }
+        externalSubtitleUrl = null
         NativePlayerBridge.clearExternalSubtitlesAndSelect(current, trackId)
         applyPendingSubtitleSettings()
     }
@@ -1594,14 +1614,20 @@ private data class PendingSource(
     val initialPositionMs: Long,
     val initialProgressFraction: Float?,
     val decoderPriority: Int,
-    val nvidiaRtxSuperResolutionEnabled: Boolean,
-    val nvidiaRtxHdrEnabled: Boolean,
     val disableAudio: Boolean = false,
     val onError: (String?) -> Unit,
-    val animeJaNaiPlan: AnimeJaNaiStartPlan? = null,
-    val svpPlan: SvpStartPlan? = null,
+    val plan: EnhancementStartPlan = EnhancementStartPlan(),
+    /** The playing video's own choices, when it is opened again. */
+    val resumeOptions: List<String> = emptyList(),
     val chunkedRequests: Boolean = false,
-)
+) {
+    fun resumedAt(before: PlayerPlaybackSnapshot, paused: Boolean, externalSubtitle: Boolean, property: (String) -> String) = copy(
+        playWhenReady = !paused,
+        initialPositionMs = resumePositionMs(before),
+        initialProgressFraction = null,
+        resumeOptions = resumeOptions(externalSubtitle, property),
+    )
+}
 
 private const val MPV_LOG_EVENT_PREFIX = "mpvLog:"
 
@@ -2148,41 +2174,7 @@ private fun PlayerControlsState.toControlsJson(isFullscreen: Boolean, onImageRea
             }
             append("]}")
         }
-        append(",\"enhancement\":{")
-        appendJsonField("visible", enhancement.visible)
-        append(',')
-        appendJsonField("panelTitle", enhancement.panelTitle)
-        append(',')
-        appendJsonField("statusHeadline", enhancement.statusHeadline)
-        append(',')
-        appendJsonField("statusReason", enhancement.statusReason)
-        append(',')
-        appendJsonField("statusNote", enhancement.statusNote)
-        append(',')
-        appendJsonField("svpHeadline", enhancement.svpHeadline)
-        append(',')
-        appendJsonField("svpReason", enhancement.svpReason)
-        append(',')
-        appendJsonField("svpWarning", enhancement.svpWarning)
-        append(',')
-        appendJsonField("interpolationAvailable", enhancement.interpolationAvailable)
-        append(',')
-        appendJsonField("interpolationLabel", enhancement.interpolationLabel)
-        append(',')
-        appendJsonField("interpolationDescription", enhancement.interpolationDescription)
-        append(',')
-        appendJsonField("interpolationChecked", enhancement.interpolationChecked)
-        append(',')
-        appendJsonField("animationAvailable", enhancement.animationAvailable)
-        append(',')
-        appendJsonField("animationLabel", enhancement.animationLabel)
-        append(',')
-        appendJsonField("animationDescription", enhancement.animationDescription)
-        append(',')
-        appendJsonField("animationChecked", enhancement.animationChecked)
-        append(',')
-        appendJsonField("animationError", enhancement.animationError)
-        append('}')
+        append(",\"enhancement\":").append(partyJson.encodeToString(PlayerControlEnhancementState.serializer(), enhancement))
         append(",\"party\":")
         append(partyJson.encodeToString(PlayerControlPartyState.serializer(), party.withWebviewImages(onImageReady)))
         append('}')

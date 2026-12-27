@@ -33,7 +33,8 @@ import com.nuvio.app.core.ui.AppPresenceState
 import com.nuvio.app.core.ui.LocalNuvioPlatformDensity
 import com.nuvio.app.core.ui.PresenceSnapshot
 import com.nuvio.app.features.player.desktop.DesktopHostOs
-import com.nuvio.app.features.playback.animejanai.ActivePlaybackEnhancement
+import com.nuvio.app.features.playback.enhancements.ActiveEnhancementMenu
+import com.nuvio.app.features.playback.enhancements.EnhancementStartPlan
 import com.nuvio.app.features.player.desktop.DesktopPlayerPictureInPicture
 import com.nuvio.app.features.player.desktop.NativePlayerController
 import com.nuvio.app.features.player.desktop.NativePlayerHost
@@ -190,8 +191,6 @@ private fun NativePlayerSurface(
     val latestOnError = rememberUpdatedState(onError)
     val playerSettings by PlayerSettingsRepository.uiState.collectAsState()
     val decoderPriority = playerSettings.decoderPriority
-    val nvidiaRtxSuperResolutionEnabled = playerSettings.nvidiaRtxSuperResolutionEnabled
-    val nvidiaRtxHdrEnabled = playerSettings.nvidiaRtxHdrEnabled
 
     SideEffect {
         onControllerReady(readyController)
@@ -230,17 +229,9 @@ private fun NativePlayerSurface(
     }
 
     DisposableEffect(controller) {
-        val status = controller.animeJaNai.status
-        val svpStatus = controller.svp.status
-        ActivePlaybackEnhancement.status.value = status
-        ActivePlaybackEnhancement.svpStatus.value = svpStatus
-        val interpolationSwitch = controller.svp
-        ActivePlaybackEnhancement.interpolationSwitch.value = interpolationSwitch
-        onDispose {
-            ActivePlaybackEnhancement.status.compareAndSet(status, null)
-            ActivePlaybackEnhancement.svpStatus.compareAndSet(svpStatus, null)
-            ActivePlaybackEnhancement.interpolationSwitch.compareAndSet(interpolationSwitch, null)
-        }
+        val menu = controller.enhancements.takeIf { enhancementPanelSupported }
+        ActiveEnhancementMenu.controller.value = menu
+        onDispose { if (menu != null) ActiveEnhancementMenu.controller.compareAndSet(menu, null) }
     }
 
     DisposableEffect(controller, sourceAvailable, sourceUrl, sourceAudioUrl, playbackHeaders, clearKeys) {
@@ -268,8 +259,6 @@ private fun NativePlayerSurface(
         playbackHeaders,
         clearKeys,
         decoderPriority,
-        nvidiaRtxSuperResolutionEnabled,
-        nvidiaRtxHdrEnabled,
         hostFirstFullSizePaintComplete.value,
         initialPositionMs,
         initialProgressFraction,
@@ -279,17 +268,12 @@ private fun NativePlayerSurface(
             return@LaunchedEffect
         }
         delay(16L)
-        // AnimeJaNai (Windows): decided once per stream start; settings changes apply at the next start.
         val isWindows = DesktopHostOs.current == DesktopHostOs.WINDOWS
-        val animeJaNaiPlan = if (isWindows) {
-            controller.animeJaNai.planStart(PlayerSettingsRepository.uiState.value)
+        val plan = if (isWindows) {
+            controller.enhancements.planStart(sourceUrl)
         } else {
-            null
+            EnhancementStartPlan(rtxVsr = playerSettings.nvidiaRtxSuperResolutionEnabled, rtxHdr = playerSettings.nvidiaRtxHdrEnabled)
         }
-        // SVP (Windows): live-action titles only; exclusive with AnimeJaNai by the Animation toggle.
-        val svpPlan = if (isWindows) controller.svp.planStart(PlayerSettingsRepository.uiState.value) else null
-        // A dedicated enhancement that runs for this stream takes priority over RTX VSR/HDR.
-        val dedicatedEnhancement = animeJaNaiPlan != null || svpPlan != null
         controller.attach(
             sourceUrl = sourceUrl,
             sourceAudioUrl = sourceAudioUrl,
@@ -299,19 +283,10 @@ private fun NativePlayerSurface(
             initialPositionMs = initialPositionMs,
             initialProgressFraction = initialProgressFraction,
             decoderPriority = decoderPriority,
-            nvidiaRtxSuperResolutionEnabled = nvidiaRtxSuperResolutionEnabled && !dedicatedEnhancement,
-            nvidiaRtxHdrEnabled = nvidiaRtxHdrEnabled && !dedicatedEnhancement,
             onError = { message -> latestOnError.value(message) },
-            animeJaNaiPlan = animeJaNaiPlan,
-            svpPlan = svpPlan,
+            plan = plan,
             chunkedRequests = useYoutubeChunkedPlayback && isWindows,
         )
-        (svpPlan?.toggleState ?: controller.svp.deferredToggleState)?.let { toggleState ->
-            launch { controller.svp.observeToggle(toggleState) }
-        }
-        (animeJaNaiPlan?.toggleState ?: controller.animeJaNai.deferredToggleState)?.let { toggleState ->
-            launch { controller.animeJaNai.observeToggle(toggleState) }
-        }
         initialPositionRequestKey?.let { key ->
             latestOnInitialPositionHandled.value(key, initialPositionMs > 0L || initialProgressFraction != null)
         }
@@ -385,8 +360,7 @@ private fun NativePlayerSurface(
                 }
                 onSnapshot(snapshot)
                 mprisPlayer?.setPlaying(!paused)
-                controller.animeJaNai.onTick()
-                controller.svp.onTick()
+                if (enhancementPanelSupported) controller.enhancements.onTick()
             }
             delay(250L)
         }

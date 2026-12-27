@@ -147,7 +147,6 @@ internal class InterpolationStreamMetrics(
     private var cpuPeak: Double? = null
     private var memoryPeak: Long? = null
     private var ticksSinceResourceSample = 0
-    private var toggleChanges = 0
     private var lastBackendSetting: String? = null
     private var lastSwitchSetting: Boolean? = null
     private var backendChanges = 0
@@ -259,10 +258,6 @@ internal class InterpolationStreamMetrics(
 
     fun onFallback(reason: String) = onFailure(reason)
 
-    fun onAnimationToggle() {
-        toggleChanges++
-    }
-
     /** Settings seen at a tick; changes while the stream plays are counted. */
     fun onSettings(backendSetting: String, interpolationOn: Boolean) {
         lastBackendSetting?.let { if (it != backendSetting) backendChanges++ }
@@ -307,7 +302,7 @@ internal class InterpolationStreamMetrics(
                 peakCommittedMemoryMib = memoryPeak,
             ),
             user = InterpolationStreamRecord.UserActions(
-                animationToggleChanges = toggleChanges,
+                animationToggleChanges = 0,
                 backendChanges = backendChanges,
                 interpolationSwitchChanges = switchChanges,
                 backendAtEnd = lastBackendSetting,

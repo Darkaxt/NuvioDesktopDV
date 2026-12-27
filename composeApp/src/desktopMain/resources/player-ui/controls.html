@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="stylesheet" href="controls.css">
   <link rel="stylesheet" href="party.css">
+  <link rel="stylesheet" href="enhancements.css">
 </head>
 <body>
   <svg width="0" height="0" aria-hidden="true" focusable="false" style="position:absolute">
@@ -496,23 +497,14 @@
               <button class="panel-button" id="enhancementCloseButton" type="button">Close</button>
             </div>
           </div>
-          <div class="enhancement-status" id="enhancementStatus">
-            <div class="enhancement-headline" id="enhancementHeadline"></div>
-            <div class="panel-context" id="enhancementReason"></div>
-            <div class="panel-context" id="enhancementNote"></div>
+          <div class="enhancement-body">
+          <div class="enhancement-status">
+            <div class="enhancement-picture" id="enhancementPicture"></div>
+            <div class="panel-context" id="enhancementPerformance"></div>
           </div>
-          <div class="enhancement-status" id="enhancementSvpStatus" hidden>
-            <div class="enhancement-headline" id="enhancementSvpHeadline"></div>
-            <div class="panel-context" id="enhancementSvpReason"></div>
-            <div class="panel-context enhancement-error" id="enhancementSvpWarning"></div>
-          </div>
-          <button class="enhancement-toggle-row" id="enhancementInterpolationRow" type="button" role="switch" aria-checked="false" hidden>
-            <span class="enhancement-toggle-text">
-              <span class="enhancement-toggle-label" id="enhancementInterpolationLabel">Interpolation</span>
-              <span class="panel-context" id="enhancementInterpolationDescription"></span>
-            </span>
-            <span class="enhancement-switch" aria-hidden="true"><span></span></span>
-          </button>
+          <div id="enhancementGroups"></div>
+          <div class="panel-context" id="enhancementLegend" hidden></div>
+          <button class="panel-button enhancement-original" id="enhancementOriginalButton" type="button" hidden></button>
           <button class="enhancement-toggle-row" id="enhancementAnimationRow" type="button" role="switch" aria-checked="false" hidden>
             <span class="enhancement-toggle-text">
               <span class="enhancement-toggle-label" id="enhancementAnimationLabel">Animation</span>
@@ -521,6 +513,7 @@
             </span>
             <span class="enhancement-switch" aria-hidden="true"><span></span></span>
           </button>
+          </div>
         </div>
       </section>
       <section class="modal-layer player-side-modal" id="chaptersModal" aria-label="Chapters" hidden>
@@ -663,6 +656,7 @@
 
   <script src="loading-indicator.js"></script>
   <script src="party.js"></script>
+  <script src="enhancements.js"></script>
   <script src="badge-template.js"></script>
   <script src="pointer-gestures.js"></script>
   <script src="controls.js"></script>

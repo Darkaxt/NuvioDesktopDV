@@ -352,27 +352,6 @@ data class PlayerControlsState(
     val presentationFullscreen: Boolean? = null,
 )
 
-/** Enhancement status and the title's Animation toggle, rendered by the native controls layer. */
-data class PlayerControlEnhancementState(
-    val visible: Boolean = false,
-    val panelTitle: String = "",
-    val statusHeadline: String = "",
-    val statusReason: String = "",
-    val statusNote: String = "",
-    val svpHeadline: String = "",
-    val svpReason: String = "",
-    val svpWarning: String = "",
-    val interpolationAvailable: Boolean = false,
-    val interpolationLabel: String = "",
-    val interpolationDescription: String = "",
-    val interpolationChecked: Boolean = false,
-    val animationAvailable: Boolean = false,
-    val animationLabel: String = "",
-    val animationDescription: String = "",
-    val animationChecked: Boolean = false,
-    val animationError: String = "",
-)
-
 data class PlayerControlFilterItem(
     val id: String = "",
     val label: String = "",

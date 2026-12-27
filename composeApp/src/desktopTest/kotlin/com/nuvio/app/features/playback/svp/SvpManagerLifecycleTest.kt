@@ -1,8 +1,6 @@
 package com.nuvio.app.features.playback.svp
 
-import com.nuvio.app.features.playback.classification.AnimationToggleState
 import com.nuvio.app.features.player.InterpolationBackend
-import kotlinx.coroutines.flow.MutableStateFlow
 import java.nio.file.Path
 import java.nio.file.Paths
 import kotlin.test.Test
@@ -115,7 +113,7 @@ class SvpManagerLifecycleTest {
     @Test
     fun sessionHoldsManagerAcrossNativeHandlesUntilTheStreamEnds() {
         val session = SvpSession(runtime = SvpRuntime(root), manager = lifecycle)
-        val plan = SvpStartPlan(emptyList(), MutableStateFlow(AnimationToggleState()))
+        val plan = SvpStartPlan(emptyList())
         session.beginStream(plan)
         session.attachHandle(1L)
         // retry / User-Agent retry / play without audio: same plan on a new native player
@@ -139,7 +137,7 @@ class SvpManagerLifecycleTest {
     @Test
     fun frucVulkanStreamDoesNotHoldManager() {
         val session = SvpSession(runtime = SvpRuntime(root), manager = lifecycle)
-        val svpPlan = SvpStartPlan(emptyList(), MutableStateFlow(AnimationToggleState()))
+        val svpPlan = SvpStartPlan(emptyList())
         session.beginStream(svpPlan)
         session.awaitIdle()
         assertEquals(1, host.started.size)

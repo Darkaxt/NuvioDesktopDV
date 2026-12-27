@@ -335,7 +335,6 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
     }
     SideEffect {
         enhancementAnimationToggle = enhancementControls?.toggleAnimation
-        enhancementInterpolationToggle = enhancementControls?.toggleInterpolation
     }
     val controlChapters = chapters.mapIndexed { index, chapter ->
         PlayerControlChapter(
@@ -1194,7 +1193,6 @@ internal fun PlayerScreenRuntime.handlePlayerControlsEvent(type: String, value: 
         }
         "streamInfo" -> refreshStreamInfo()
         "enhancementAnimationToggle" -> enhancementAnimationToggle?.invoke()
-        "enhancementInterpolationToggle" -> enhancementInterpolationToggle?.invoke()
         "enhancementDismissed" -> showEnhancementPanel = false
         "selectChapter" -> {
             selectChapter(value.toInt())
@@ -1427,7 +1425,7 @@ internal fun PlayerScreenRuntime.handlePlayerControlsEvent(type: String, value: 
         "parentalGuideComplete" -> {
             showParentalGuide = false
         }
-        else -> return handlePartyControlsEvent(type, value)
+        else -> return handleEnhancementEvent(type, value) || handlePartyControlsEvent(type, value)
     }
     return true
 }

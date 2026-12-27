@@ -132,10 +132,7 @@ data class PlayerSettingsUiState(
     val iosSaturation: Int = 0,
     val iosGamma: Int = 0,
     val nvidiaRtxSuperResolutionEnabled: Boolean = false,
-    val animeJaNaiMode: AnimeJaNaiMode = AnimeJaNaiMode.Off,
     val animeJaNaiProfile: AnimeJaNaiProfile = AnimeJaNaiProfile.Default,
-    val svpMode: SvpMode = SvpMode.Off,
-    val interpolationBackend: InterpolationBackend = InterpolationBackend.Default,
     val interpolationMetricsEnabled: Boolean = true,
     val nvidiaRtxHdrEnabled: Boolean = false,
 ) {
@@ -264,10 +261,7 @@ object PlayerSettingsRepository {
     private var iosSaturation = 0
     private var iosGamma = 0
     private var nvidiaRtxSuperResolutionEnabled = false
-    private var animeJaNaiMode = AnimeJaNaiMode.Off
     private var animeJaNaiProfile = AnimeJaNaiProfile.Default
-    private var svpMode = SvpMode.Off
-    private var interpolationBackend = InterpolationBackend.Default
     private var interpolationMetricsEnabled = true
     private var nvidiaRtxHdrEnabled = false
 
@@ -381,10 +375,7 @@ object PlayerSettingsRepository {
         iosSaturation = 0
         iosGamma = 0
         nvidiaRtxSuperResolutionEnabled = false
-        animeJaNaiMode = AnimeJaNaiMode.Off
         animeJaNaiProfile = AnimeJaNaiProfile.Default
-        svpMode = SvpMode.Off
-        interpolationBackend = InterpolationBackend.Default
         interpolationMetricsEnabled = true
         nvidiaRtxHdrEnabled = false
         publish()
@@ -601,10 +592,7 @@ object PlayerSettingsRepository {
         iosSaturation = PlayerSettingsStorage.loadIosSaturation() ?: 0
         iosGamma = PlayerSettingsStorage.loadIosGamma() ?: 0
         nvidiaRtxSuperResolutionEnabled = PlayerSettingsStorage.loadNvidiaRtxSuperResolutionEnabled() ?: false
-        animeJaNaiMode = AnimeJaNaiMode.fromStorage(PlayerSettingsStorage.loadAnimeJaNaiMode())
         animeJaNaiProfile = AnimeJaNaiProfile.fromStorage(PlayerSettingsStorage.loadAnimeJaNaiProfile())
-        svpMode = SvpMode.fromStorage(PlayerSettingsStorage.loadSvpMode())
-        interpolationBackend = InterpolationBackend.fromStorage(PlayerSettingsStorage.loadInterpolationBackend())
         interpolationMetricsEnabled = PlayerSettingsStorage.loadInterpolationMetricsEnabled() ?: true
         nvidiaRtxHdrEnabled = PlayerSettingsStorage.loadNvidiaRtxHdrEnabled() ?: false
         publish()
@@ -1353,29 +1341,8 @@ object PlayerSettingsRepository {
         PlayerSettingsStorage.saveNvidiaRtxSuperResolutionEnabled(enabled)
     }
 
-    fun setAnimeJaNaiMode(mode: AnimeJaNaiMode) {
-        ensureLoaded()
-        if (animeJaNaiMode == mode) return
-        animeJaNaiMode = mode
-        publish()
-        PlayerSettingsStorage.saveAnimeJaNaiMode(mode.storageValue)
-    }
 
-    fun setSvpMode(mode: SvpMode) {
-        ensureLoaded()
-        if (svpMode == mode) return
-        svpMode = mode
-        publish()
-        PlayerSettingsStorage.saveSvpMode(mode.storageValue)
-    }
 
-    fun setInterpolationBackend(backend: InterpolationBackend) {
-        ensureLoaded()
-        if (interpolationBackend == backend) return
-        interpolationBackend = backend
-        publish()
-        PlayerSettingsStorage.saveInterpolationBackend(backend.storageValue)
-    }
 
     /** Times interpolation metrics were turned off in this run; a playback that saw one keeps no record. */
     var interpolationMetricsOptOuts: Int = 0
@@ -1700,10 +1667,7 @@ object PlayerSettingsRepository {
             iosSaturation = iosSaturation,
             iosGamma = iosGamma,
             nvidiaRtxSuperResolutionEnabled = nvidiaRtxSuperResolutionEnabled,
-            animeJaNaiMode = animeJaNaiMode,
             animeJaNaiProfile = animeJaNaiProfile,
-            svpMode = svpMode,
-            interpolationBackend = interpolationBackend,
             interpolationMetricsEnabled = interpolationMetricsEnabled,
             nvidiaRtxHdrEnabled = nvidiaRtxHdrEnabled,
         )

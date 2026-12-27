@@ -1,13 +1,8 @@
 package com.nuvio.app.features.playback.animejanai
 
 import co.touchlab.kermit.Logger
-import com.nuvio.app.features.playback.classification.AnimationToggleState
-import com.nuvio.app.features.playback.classification.playbackToggleState
-import com.nuvio.app.features.player.ActivePlaybackTitle
-import com.nuvio.app.features.player.AnimeJaNaiMode
 import com.nuvio.app.features.player.PlayerSettingsUiState
 import com.nuvio.app.features.player.desktop.NativePlayerBridge
-import com.nuvio.app.features.profiles.ProfileRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,7 +15,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal data class AnimeJaNaiStartPlan(
     val startOptions: List<String>,
     val slot: Int,
-    val toggleState: StateFlow<AnimationToggleState>?,
+    /** The user turned it On: learned limits and frame drops advise, they never turn it off. */
+    val forced: Boolean = false,
 )
 
 /**
@@ -81,43 +77,26 @@ internal class AnimeJaNaiSession(
     /** An engine build ran during the last budget sample; its contended windows are discarded. */
     @Volatile private var sampledWhilePreparing = false
     private val liveMonitor = LiveBudgetMonitor()
+    /** The menu shows the unprocessed picture; the status keeps describing the running filter. */
+    @Volatile private var comparing = false
 
-    /**
-     * Toggle state of a stream that started without AnimeJaNai only because the title was not marked
-     * Animation; observing it reports a later On as pending for the next stream start.
-     */
-    @Volatile var deferredToggleState: StateFlow<AnimationToggleState>? = null
-        private set
+    /** Why AnimeJaNai cannot run on this computer or with this decoder choice; null when it can. */
+    fun unavailableReason(settings: PlayerSettingsUiState): String? = AnimeJaNaiPlanner.startSkipReason(
+        AjnStartFacts(
+            softwareDecoding = settings.decoderPriority == 2,
+            unavailableReason = (runtime.availability() as? AnimeJaNaiRuntime.Availability.Unavailable)?.reason,
+            installing = AnimeJaNaiPreparationController.installer.isInstalling,
+        ),
+    )
 
-    suspend fun planStart(settings: PlayerSettingsUiState): AnimeJaNaiStartPlan? {
-        deferredToggleState = null
-        if (settings.animeJaNaiMode != AnimeJaNaiMode.Automatic) {
+    /** The plan for a stream that runs AnimeJaNai; [forced] when the user turned it On (null = without it). */
+    fun planStart(settings: PlayerSettingsUiState, wanted: Boolean, forced: Boolean): AnimeJaNaiStartPlan? {
+        if (!wanted) {
             _status.value = EnhancementStatus.Off
             return null
         }
-        fun skip(reason: String): AnimeJaNaiStartPlan? {
-            _status.value = EnhancementStatus(EnhancementStatus.Kind.Skipped, reason)
-            return null
-        }
-        // AnimeJaNai takes priority over RTX VSR/HDR: the player turns them off for streams it runs on.
-        val title = ActivePlaybackTitle.current
-        AnimeJaNaiPlanner.startSkipReason(
-            AjnStartFacts(
-                softwareDecoding = settings.decoderPriority == 2,
-                unavailableReason = (runtime.availability() as? AnimeJaNaiRuntime.Availability.Unavailable)?.reason,
-                installing = AnimeJaNaiPreparationController.installer.isInstalling,
-                titleKnown = title != null,
-            ),
-        )?.let { reason -> return skip(reason) }
-        title!!
-        val profileId = ProfileRepository.activeProfileId.toString()
-        val toggleState = runCatching { playbackToggleState(profileId, title) }.getOrElse { error -> return skip("Animation toggle unavailable: ${error.message}") }
-        if (!toggleState.value.eligibility.animeJaNai) {
-            deferredToggleState = toggleState
-            return skip("Title is not marked Animation")
-        }
         animationEnabled = true
-        return AnimeJaNaiStartPlan(runtime.playerStartOptions(), settings.animeJaNaiProfile.slot, toggleState)
+        return AnimeJaNaiStartPlan(runtime.playerStartOptions(), settings.animeJaNaiProfile.slot, forced)
     }
 
     /** Called with the plan used for the native create (null = ordinary start). */
@@ -132,6 +111,7 @@ internal class AnimeJaNaiSession(
             withdrawLiveRequest()
             insertedEngines = null
             budgetDisabled = false
+            comparing = false
             liveMonitor.reset()
             if (startPlan != null) {
                 _status.value = EnhancementStatus(EnhancementStatus.Kind.Pending, "Waiting for video", slot = startPlan.slot)
@@ -208,25 +188,13 @@ internal class AnimeJaNaiSession(
         worker.execute { applyStreamStatus(parsed) }
     }
 
-    /**
-     * Live Animation toggle change (spec P2): switches the already-inserted, prepared filter with
-     * `vf-command aji slot 0|n`; otherwise the change is pending until the next stream start.
-     */
-    fun applyAnimationToggle(enabled: Boolean) {
+    /** Live switch of a stream that started on the AnimeJaNai path: `vf-command aji slot 0|n`, never a reload. */
+    fun setWanted(enabled: Boolean, forced: Boolean) {
         worker.execute {
-            val current = plan
-            if (current == null) {
-                // This stream did not start on the AnimeJaNai path (vulkan/nvdec); never reload it.
-                _status.value = EnhancementStatus(
-                    EnhancementStatus.Kind.Pending,
-                    "Animation ${if (enabled) "On" else "Off"} applies at the next stream start",
-                )
-                return@execute
-            }
-            if (budgetDisabled) {
-                _status.value = _status.value.copy(reason = "Off for this stream after sustained frame drops")
-                return@execute
-            }
+            val current = plan?.copy(forced = forced) ?: return@execute
+            plan = current
+            if (animationEnabled == enabled && !(budgetDisabled && enabled)) return@execute
+            budgetDisabled = false
             if (!filterInserted) {
                 animationEnabled = enabled
                 if (enabled) {
@@ -235,33 +203,36 @@ internal class AnimeJaNaiSession(
                 } else {
                     // No engine build for a stream that no longer wants AnimeJaNai.
                     withdrawLiveRequest()
-                    _status.value = _status.value.copy(kind = EnhancementStatus.Kind.Skipped, reason = "Animation is Off")
+                    _status.value = _status.value.copy(kind = EnhancementStatus.Kind.Skipped, reason = "Turned off")
                 }
                 return@execute
             }
             val slot = if (enabled) activeKey?.slot ?: current.slot else 0
             val result = command("vf-command", AnimeJaNaiRuntime.FILTER_LABEL, "slot", slot.toString())
             if (result < 0) {
-                _status.value = _status.value.copy(reason = "Live switch failed; applies at the next stream start")
+                _status.value = _status.value.copy(reason = "Live switch failed")
                 return@execute
             }
             animationEnabled = enabled
             liveMonitor.reset()
             if (!enabled) {
-                _status.value = _status.value.copy(kind = EnhancementStatus.Kind.Skipped, reason = "Animation is Off")
+                _status.value = _status.value.copy(kind = EnhancementStatus.Kind.Skipped, reason = "Turned off")
             } else {
                 _status.value = _status.value.copy(kind = EnhancementStatus.Kind.Pending, reason = "Re-enabling")
             }
         }
     }
 
-    /** Observes the title's Animation toggle and applies changes live (never reloads the stream). */
-    suspend fun observeToggle(toggleState: StateFlow<AnimationToggleState>) {
-        var last: Boolean? = null
-        toggleState.collect { state ->
-            val enabled = state.eligibility.animeJaNai
-            if (last != null && last != enabled) applyAnimationToggle(enabled)
-            last = enabled
+    /** Lets the original picture through while [show] is true, without changing what is wanted. */
+    fun showOriginal(show: Boolean) {
+        if (comparing == show) return
+        worker.execute {
+            val running = filterInserted && animationEnabled && !budgetDisabled
+            if (comparing == show || (show && !running)) return@execute
+            comparing = show
+            liveMonitor.reset()
+            val slot = if (show) 0 else activeKey?.slot ?: plan?.slot ?: 0
+            if (running) command("vf-command", AnimeJaNaiRuntime.FILTER_LABEL, "slot", slot.toString())
         }
     }
 
@@ -317,7 +288,7 @@ internal class AnimeJaNaiSession(
             outputHeight = intProperty("osd-height") ?: 0,
             animationEnabled = animationEnabled,
         )
-        val chosen = when (val decision = AnimeJaNaiPlanner.decide(selectionKeys, facts, engineIndex::find, budgets::breaches)) {
+        val chosen = when (val decision = AnimeJaNaiPlanner.decide(selectionKeys, facts, engineIndex::find, if (current.forced) { _, _ -> emptyMap() } else budgets::breaches)) {
             is AjnStreamDecision.Skip -> {
                 skippedForOutput = decision.forOutput
                 return skip(decision.reason)
@@ -365,7 +336,7 @@ internal class AnimeJaNaiSession(
      * after the player closes.
      */
     private fun monitorBudget() {
-        if (!filterInserted || budgetDisabled || !animationEnabled) return
+        if (!filterInserted || budgetDisabled || !animationEnabled || comparing) return
         if (_status.value.kind != EnhancementStatus.Kind.Active) return
         val frame = intProperty("estimated-frame-number")?.toLong() ?: return
         val drops = (intProperty("frame-drop-count") ?: 0) + (intProperty("decoder-frame-drop-count") ?: 0)
@@ -383,7 +354,9 @@ internal class AnimeJaNaiSession(
         if (!preparing) {
             insertedEngines?.let { budgets.recordLiveBreach(key, it, outputClass, breach) }
         }
-        val fallback = AnimeJaNaiPlanner.downgrade(selectionKeys, key, outputClass, engineIndex::find, budgets::breaches)
+        val fallback = AnimeJaNaiPlanner.downgrade(
+            selectionKeys, key, outputClass, engineIndex::find, if (plan?.forced == true) { _, _ -> emptyMap() } else budgets::breaches,
+        )
         if (fallback != null &&
             command("vf-command", AnimeJaNaiRuntime.FILTER_LABEL, "slot", fallback.key.slot.toString()) >= 0
         ) {
@@ -398,6 +371,11 @@ internal class AnimeJaNaiSession(
             )
             return
         }
+        if (plan?.forced == true) {
+            liveMonitor.reset()
+            _status.value = _status.value.copy(warning = "Fell behind ($breach). Turn it off if the video stutters.")
+            return
+        }
         command("vf-command", AnimeJaNaiRuntime.FILTER_LABEL, "slot", "0")
         budgetDisabled = true
         selectionKeys.drop(selectionKeys.indexOf(key) + 1).firstOrNull { engineIndex.find(it) == null }
@@ -409,7 +387,7 @@ internal class AnimeJaNaiSession(
     }
 
     private fun applyStreamStatus(status: AjnStreamStatus) {
-        if (plan == null) return
+        if (plan == null || (comparing && status.state == "bypass")) return
         val base = _status.value
         val kind: EnhancementStatus.Kind
         val reason: String?
@@ -417,10 +395,10 @@ internal class AnimeJaNaiSession(
             "active" -> { kind = EnhancementStatus.Kind.Active; reason = "${status.backend} active" }
             "bypass" -> {
                 kind = EnhancementStatus.Kind.Skipped
-                // Keep the reason of our own bypass (budget breach or Animation Off).
+                // Keep the reason of our own bypass (budget breach or turned off).
                 reason = when {
                     budgetDisabled -> base.reason
-                    !animationEnabled -> "Animation is Off"
+                    !animationEnabled -> "Turned off"
                     else -> "Bypassed"
                 }
             }

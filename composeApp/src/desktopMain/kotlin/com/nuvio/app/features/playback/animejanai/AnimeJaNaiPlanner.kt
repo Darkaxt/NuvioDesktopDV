@@ -5,7 +5,6 @@ internal data class AjnStartFacts(
     val softwareDecoding: Boolean,
     val unavailableReason: String?,
     val installing: Boolean,
-    val titleKnown: Boolean,
 )
 
 /** Measured stream facts the per-stream decision is derived from. */
@@ -34,14 +33,13 @@ internal sealed interface AjnStreamDecision {
 
 /** Pure AnimeJaNai decisions, kept separate from the native session for regression tests (spec P6). */
 internal object AnimeJaNaiPlanner {
-    /** Reason the stream must start without AnimeJaNai before any title check, or null. */
+    /** Reason the stream must start without AnimeJaNai, or null. */
     fun startSkipReason(facts: AjnStartFacts): String? = when {
         facts.softwareDecoding -> "Software decoding is selected"
         facts.unavailableReason != null -> facts.unavailableReason
         // A running preparation does not block the start: the stream inserts the filter live once
         // its engine is ready. Ordinary playback continues while the runtime installs.
         facts.installing -> "The AnimeJaNai runtime is being installed"
-        !facts.titleKnown -> "Title is unknown"
         else -> null
     }
 
@@ -66,7 +64,7 @@ internal object AnimeJaNaiPlanner {
         if (facts.outputWidth <= 0 || facts.outputHeight <= 0) return AjnStreamDecision.AwaitOutput
         val scale = minOf(facts.outputWidth.toDouble() / facts.width, facts.outputHeight.toDouble() / facts.height)
         if (scale <= 1.0) return AjnStreamDecision.Skip("Output is not larger than the source", forOutput = true)
-        if (!facts.animationEnabled) return AjnStreamDecision.Skip("Animation is Off")
+        if (!facts.animationEnabled) return AjnStreamDecision.Skip("Turned off")
         val outputClass = AnimeJaNaiBudgets.outputClass(facts.outputHeight)
         var preparation: AjnStreamDecision.PreparationRequired? = null
         var skipReason: String? = null

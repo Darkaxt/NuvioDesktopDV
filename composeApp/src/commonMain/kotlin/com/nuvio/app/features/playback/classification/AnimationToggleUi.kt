@@ -7,10 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import co.touchlab.kermit.Logger
 import com.nuvio.app.features.home.MetaPreview
-import com.nuvio.app.features.player.AnimeJaNaiMode
-import com.nuvio.app.features.player.PlayerSettingsRepository
-import com.nuvio.app.features.player.PlayerSettingsUiState
-import com.nuvio.app.features.player.SvpMode
+import com.nuvio.app.features.playback.enhancements.platformEnhancementChoices
 import com.nuvio.app.features.profiles.ProfileRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -54,9 +51,9 @@ internal fun rememberAnimationToggle(
 ): AnimationToggleBinding? {
     if (metaId.isNullOrBlank() || metaType == null || !isAnimationToggleTitleType(metaType)) return null
     val repository = remember { platformAnimationToggleRepository() } ?: return null
-    remember { PlayerSettingsRepository.ensureLoaded() }
-    val playerSettings by PlayerSettingsRepository.uiState.collectAsState()
-    if (!playerSettings.animationEnhancementsEnabled) return null
+    val enhancements = remember { platformEnhancementChoices() } ?: return null
+    val choices by enhancements.choices.collectAsState()
+    if (!choices.useAnimationChoice) return null
     val profileId = ProfileRepository.activeProfileId.toString()
     val title = remember(metaId, metaType) { CanonicalTitle.of(metaId, metaType) }
     val flow = remember(repository, profileId, title) { repository.state(profileId, title) }
@@ -123,10 +120,3 @@ internal fun continueWatchingTitleFacts(parentMetaId: String, parentMetaType: St
     } else {
         null
     }
-
-/**
- * NuvioDV: the Animation toggle only steers AnimeJaNai (animation) and SVP (live action). While
- * both are off in Settings it changes nothing, so it and the player's enhancement panel are hidden.
- */
-internal val PlayerSettingsUiState.animationEnhancementsEnabled: Boolean
-    get() = animeJaNaiMode == AnimeJaNaiMode.Automatic || svpMode == SvpMode.Automatic

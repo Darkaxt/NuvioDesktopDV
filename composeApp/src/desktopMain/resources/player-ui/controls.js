@@ -82,23 +82,6 @@ const chaptersLabel = document.getElementById("chaptersLabel");
 const chapterTitle = document.getElementById("chapterTitle");
 const chapterMarks = document.getElementById("chapterMarks");
 const chaptersModal = document.getElementById("chaptersModal");
-const enhancementModal = document.getElementById("enhancementModal");
-const enhancementPanelTitle = document.getElementById("enhancementPanelTitle");
-const enhancementCloseButton = document.getElementById("enhancementCloseButton");
-const enhancementHeadline = document.getElementById("enhancementHeadline");
-const enhancementReason = document.getElementById("enhancementReason");
-const enhancementNote = document.getElementById("enhancementNote");
-const enhancementSvpStatus = document.getElementById("enhancementSvpStatus");
-const enhancementSvpHeadline = document.getElementById("enhancementSvpHeadline");
-const enhancementSvpReason = document.getElementById("enhancementSvpReason");
-const enhancementSvpWarning = document.getElementById("enhancementSvpWarning");
-const enhancementInterpolationRow = document.getElementById("enhancementInterpolationRow");
-const enhancementInterpolationLabel = document.getElementById("enhancementInterpolationLabel");
-const enhancementInterpolationDescription = document.getElementById("enhancementInterpolationDescription");
-const enhancementAnimationRow = document.getElementById("enhancementAnimationRow");
-const enhancementAnimationLabel = document.getElementById("enhancementAnimationLabel");
-const enhancementAnimationDescription = document.getElementById("enhancementAnimationDescription");
-const enhancementAnimationError = document.getElementById("enhancementAnimationError");
 const streamInfoButton = document.getElementById("streamInfoButton");
 const streamInfoLabel = document.getElementById("streamInfoLabel");
 const streamInfoModal = document.getElementById("streamInfoModal");
@@ -2469,32 +2452,6 @@ const renderStreamInfoModal = () => {
   });
 };
 
-const renderEnhancementModal = () => {
-  const model = state.enhancement || {};
-  enhancementPanelTitle.textContent = model.panelTitle || "Enhancements";
-  enhancementCloseButton.textContent = state.panelCloseLabel || "Close";
-  enhancementHeadline.textContent = model.statusHeadline || "";
-  enhancementReason.textContent = model.statusReason || "";
-  enhancementNote.textContent = model.statusNote || "";
-  enhancementSvpStatus.hidden = !model.svpHeadline;
-  enhancementSvpHeadline.textContent = model.svpHeadline || "";
-  enhancementSvpReason.textContent = model.svpReason || "";
-  enhancementSvpWarning.textContent = model.svpWarning || "";
-  enhancementInterpolationRow.hidden = !model.interpolationAvailable;
-  const interpolationChecked = Boolean(model.interpolationChecked);
-  enhancementInterpolationRow.setAttribute("aria-checked", interpolationChecked ? "true" : "false");
-  enhancementInterpolationRow.classList.toggle("checked", interpolationChecked);
-  enhancementInterpolationLabel.textContent = model.interpolationLabel || "Interpolation";
-  enhancementInterpolationDescription.textContent = model.interpolationDescription || "";
-  enhancementAnimationRow.hidden = !model.animationAvailable;
-  const checked = Boolean(model.animationChecked);
-  enhancementAnimationRow.setAttribute("aria-checked", checked ? "true" : "false");
-  enhancementAnimationRow.classList.toggle("checked", checked);
-  enhancementAnimationLabel.textContent = model.animationLabel || "Animation";
-  enhancementAnimationDescription.textContent = model.animationDescription || "";
-  enhancementAnimationError.textContent = model.animationError || "";
-};
-
 const renderChaptersModal = (modalOpened = false) => {
   const chapters = Array.isArray(state.chapters) ? state.chapters : [];
   const durationMs = Math.max(0, Number(state.durationMs) || 0);
@@ -3577,21 +3534,6 @@ sourceList.addEventListener("scroll", () => {
     requestSourceVirtualRender();
   }
 }, { passive: true });
-enhancementCloseButton.addEventListener("click", event => {
-  event.stopPropagation();
-  closePlayerModal();
-});
-
-enhancementInterpolationRow.addEventListener("click", event => {
-  event.stopPropagation();
-  send("enhancementInterpolationToggle", 0);
-});
-
-enhancementAnimationRow.addEventListener("click", event => {
-  event.stopPropagation();
-  send("enhancementAnimationToggle", 0);
-});
-
 chaptersCloseButton.addEventListener("click", event => {
   event.stopPropagation();
   closePlayerModal();

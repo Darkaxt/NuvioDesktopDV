@@ -1,9 +1,7 @@
 package com.nuvio.app.features.playback.svp
 
-import com.nuvio.app.features.playback.classification.AnimationToggleState
 import com.nuvio.app.features.player.InterpolationBackend
 import com.nuvio.app.features.player.PlayerSettingsRepository
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -146,7 +144,7 @@ class InterpolationMetricsTest {
             val log = InterpolationMetricsLog(directory)
             val session = SvpSession(runtime = SvpRuntime(directory.resolve("svp")), metricsLog = log)
             PlayerSettingsRepository.setInterpolationMetricsEnabled(true)
-            val plan = SvpStartPlan(emptyList(), MutableStateFlow(AnimationToggleState()), InterpolationBackend.FrucVulkan, collectMetrics = true)
+            val plan = SvpStartPlan(emptyList(), InterpolationBackend.FrucVulkan, collectMetrics = true)
             session.beginStream(plan)
             session.awaitIdle()
             // Off and on again between ticks, then a retry of the same playback.

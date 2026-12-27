@@ -2029,11 +2029,6 @@
     <string name="trakt_device_authorization_failed">Nu s-a putut iniția autorizarea dispozitivului pe Trakt.</string>
     <string name="trakt_device_authorization_starting">Se inițiază autentificarea pe Trakt…</string>
     <string name="trakt_device_authorization_waiting">Se așteaptă aprobarea pe Trakt…</string>
-    <string name="settings_playback_nvidia_rtx_video_section">NVIDIA RTX Video</string>
-    <string name="settings_playback_nvidia_rtx_super_resolution">RTX Video Super Resolution</string>
-    <string name="settings_playback_nvidia_rtx_super_resolution_desc">Mărește rezoluția videoclipurilor de rezoluție mică folosind NVIDIA RTX AI Super Resolution.</string>
-    <string name="settings_playback_nvidia_rtx_hdr">RTX Video HDR</string>
-    <string name="settings_playback_nvidia_rtx_hdr_desc">Convertește videoclipurile SDR în HDR folosind NVIDIA RTX AI pentru a îmbunătăți contrastul, culorile și luminozitatea. Necesită activarea HDR în Windows și un ecran compatibil cu HDR.</string>
     <string name="updates_update_asset_missing">Nu s-a găsit niciun fișier de actualizare compatibil în această versiune</string>
     <string name="updates_channel_all_releases">Toate versiunile</string>
     <string name="updates_channel_all_releases_description">Toate versiunile publicate, inclusiv cele preliminare.</string>
