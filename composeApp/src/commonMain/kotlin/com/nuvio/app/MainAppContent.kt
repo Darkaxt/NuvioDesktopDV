@@ -15,7 +15,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Animation
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CheckCircleOutline
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -136,7 +135,6 @@ import com.nuvio.app.features.library.rememberLibrarySectionTitleResolver
 import com.nuvio.app.features.library.LibrarySortOption
 import com.nuvio.app.features.library.LibrarySourceMode
 import com.nuvio.app.features.library.LibraryStatusAutomation
-import com.nuvio.app.features.rpdb.rpdbPortraitSelection
 import com.nuvio.app.features.library.PendingTrackingMembershipRemoval
 import com.nuvio.app.features.library.TrackingMembershipRemovalConfirmationHost
 import com.nuvio.app.features.library.executeTrackingMembershipOperation
@@ -147,12 +145,7 @@ import com.nuvio.app.features.library.toggleLibraryWithFeedback
 import com.nuvio.app.features.library.toMetaPreview
 import com.nuvio.app.features.membership.MemberAccessRepository
 import com.nuvio.app.features.notifications.EpisodeReleaseNotificationsRepository
-import com.nuvio.app.features.playback.classification.AnimationToggleSurface
 import com.nuvio.app.features.playback.classification.PreloadAnimationToggles
-import com.nuvio.app.features.playback.classification.continueWatchingTitleFacts
-import com.nuvio.app.features.playback.classification.label
-import com.nuvio.app.features.playback.classification.rememberAnimationToggle
-import com.nuvio.app.features.playback.classification.toTitleFacts
 import com.nuvio.app.features.p2p.P2pSettingsRepository
 import com.nuvio.app.features.usenet.UsenetPlayback
 import com.nuvio.app.features.party.PartyEvent
@@ -2012,14 +2005,7 @@ internal fun MainAppContent(
                     val removesFromLibrary = isSaved
                     val libraryItem = posterActionTarget.libraryItem
                         ?: preview.toLibraryItem(savedAtEpochMs = 0L)
-                    val posterAnimationToggle = rememberAnimationToggle(
-                        metaId = preview.id,
-                        metaType = preview.type,
-                        displayTitle = preview.name,
-                        facts = remember(preview) { preview.toTitleFacts() },
-                        surface = AnimationToggleSurface.PosterSheet,
-                    )
-                    val posterAnimationToggleLabel = posterAnimationToggle?.label()
+                    val animationAction = rememberPosterAnimationAction(preview)
                     NuvioPosterZoomActionOverlay(
                         imageUrl = selectedPosterAnchor?.imageUrl ?: preview.poster,
                         title = preview.name,
@@ -2179,13 +2165,7 @@ internal fun MainAppContent(
                                     }
                                 },
                             ),
-                            posterAnimationToggle?.let { toggle ->
-                                PosterZoomOverlayAction(
-                                    icon = Icons.Default.Animation,
-                                    label = posterAnimationToggleLabel.orEmpty(),
-                                    onSelected = toggle::toggle,
-                                )
-                            },
+                            animationAction,
                         ),
                         hazeState = posterOverlayHazeState,
                         onDismissed = {
@@ -2201,21 +2181,7 @@ internal fun MainAppContent(
                     key(item.videoId, anchor) {
                         val showManualPlayOption = streamAutoPlayEnabled && canSelectContinueWatchingStreams(item)
                         val showDetailsOption = !item.isCloudLibraryContinueWatchingItem()
-                        // Episodes edit their series value (parentMetaId/parentMetaType).
-                        val cwAnimationToggle = if (showDetailsOption) {
-                            rememberAnimationToggle(
-                                metaId = item.parentMetaId,
-                                metaType = item.parentMetaType,
-                                displayTitle = item.title,
-                                facts = remember(item.parentMetaId, item.parentMetaType) {
-                                    continueWatchingTitleFacts(item.parentMetaId, item.parentMetaType)
-                                },
-                                surface = AnimationToggleSurface.ContinueWatchingSheet,
-                            )
-                        } else {
-                            null
-                        }
-                        val cwAnimationToggleLabel = cwAnimationToggle?.label()
+                        val animationAction = rememberContinueWatchingAnimationAction(item, showDetailsOption)
                         NuvioPosterZoomActionOverlay(
                             imageUrl = cloudLibraryDisplayArtworkUrl(anchor.imageUrl ?: item.poster ?: item.imageUrl),
                             title = item.title,
@@ -2266,15 +2232,7 @@ internal fun MainAppContent(
                                         ),
                                     )
                                 }
-                                if (cwAnimationToggle != null && cwAnimationToggleLabel != null) {
-                                    add(
-                                        PosterZoomOverlayAction(
-                                            icon = Icons.Default.Animation,
-                                            label = cwAnimationToggleLabel,
-                                            onSelected = cwAnimationToggle::toggle,
-                                        ),
-                                    )
-                                }
+                                animationAction?.let { add(it) }
                                 add(
                                     PosterZoomOverlayAction(
                                         icon = Icons.Default.DeleteOutline,
@@ -2409,15 +2367,7 @@ internal fun MainAppContent(
                 },
             )
 
-            val activeResumePromptItem = resumePromptItem
-            val resumePromptPoster = if (activeResumePromptItem != null) {
-                activeResumePromptItem.rpdbPortraitSelection(
-                    activeResumePromptItem.poster ?: activeResumePromptItem.imageUrl,
-                )
-            } else {
-                null
-            }
-
+            val resumePromptPoster = resumePromptItem?.resumePromptPoster()
             NuvioFloatingPrompt(
                 visible = resumePromptItem != null,
                 imageUrl = resumePromptPoster?.primaryUrl,

@@ -62,6 +62,8 @@ internal class SvpSession(
 
     private val _status = MutableStateFlow(EnhancementStatus.Off)
     val status: StateFlow<EnhancementStatus> = _status.asStateFlow()
+    /** What [status] is composed from; changed only through [show]. */
+    @Volatile private var facts = SvpFacts()
 
     private val _enabled = MutableStateFlow<Boolean?>(null)
     /** The user's per-video switch: on at each new stream with a plan, null without one. */
@@ -117,7 +119,7 @@ internal class SvpSession(
     /** The plan for a stream that interpolates with [backend]; null when the stream has no interpolation. */
     fun planStart(settings: PlayerSettingsUiState, backend: InterpolationBackend?): SvpStartPlan? {
         if (backend == null) {
-            _status.value = EnhancementStatus.Off
+            show(SvpFacts())
             return null
         }
         val collectMetrics = settings.interpolationMetricsEnabled
@@ -168,11 +170,7 @@ internal class SvpSession(
             // Only SVP needs Manager.
             if (startPlan?.backend == InterpolationBackend.Svp) holdManager() else releaseManager()
             if (startPlan != null) {
-                _status.value = if (_enabled.value == false) {
-                    EnhancementStatus(EnhancementStatus.Kind.Skipped, TURNED_OFF)
-                } else {
-                    EnhancementStatus(EnhancementStatus.Kind.Pending, "Waiting for video")
-                }
+                show(SvpFacts(backend = startPlan.backend, switchedOff = _enabled.value == false))
             }
         }
     }
@@ -185,7 +183,7 @@ internal class SvpSession(
         worker.execute {
             metrics?.onFallback(reason)
             disabledForStream = true
-            _status.value = EnhancementStatus(EnhancementStatus.Kind.Failed, reason)
+            show(facts.copy(failure = reason))
         }
     }
 
@@ -219,7 +217,7 @@ internal class SvpSession(
     fun onSeekRequested() {
         val at = System.currentTimeMillis()
         worker.execute {
-            if (inserted != null && _status.value.kind == EnhancementStatus.Kind.Active) metrics?.onSeek(at)
+            if (inserted != null && facts.isActive) metrics?.onSeek(at)
         }
     }
 
@@ -318,20 +316,13 @@ internal class SvpSession(
                 disabledForStream = false
                 decidedKey = null // re-evaluated on the next tick
             }
-            showSwitchState()
+            show(facts.onSwitched(enabled))
         }
     }
 
-    /** The status after the switch changed (worker thread). */
-    private fun showSwitchState() {
-        val current = _status.value
-        _status.value = when {
-            // A failure keeps its reason until the user acts on the switch.
-            disabledForStream && (switchOffByFailure || _enabled.value != false) -> current
-            _enabled.value == false -> current.copy(kind = EnhancementStatus.Kind.Skipped, reason = TURNED_OFF, outputFps = null, warning = null)
-            inserted != null -> current
-            else -> EnhancementStatus(EnhancementStatus.Kind.Pending, "Turning on")
-        }
+    private fun show(changed: SvpFacts) {
+        facts = changed
+        _status.value = changed.toStatus()
     }
 
     private fun evaluate() {
@@ -383,10 +374,7 @@ internal class SvpSession(
         if (decision is SvpDecision.Skip) {
             metrics?.onSkip(decision.reason, displayFps)
             removeFilter()
-            _status.value = EnhancementStatus(
-                EnhancementStatus.Kind.Skipped, decision.reason,
-                inputWidth = width, inputHeight = height, sourceFps = sourceFps,
-            )
+            show(SvpFacts(backend, skipped = decision.reason, picture = SvpFacts.Picture(width, height, sourceFps)))
             return
         }
         decision as SvpDecision.Interpolate
@@ -397,12 +385,7 @@ internal class SvpSession(
         }
         if (current == decision && insertedBufferedFrames == bufferedFrames && filterPresent()) {
             // Same target after a breach: keep interpolating and show the latest evaluation.
-            val status = _status.value
-            _status.value = if (status.kind == EnhancementStatus.Kind.Active) {
-                status.copy(reason = "Interpolating with ${backendName()}", warning = warning)
-            } else {
-                status.copy(warning = warning)
-            }
+            show(facts.copy(loweringAfter = null, warning = warning))
             return
         }
         removeFilter()
@@ -412,7 +395,7 @@ internal class SvpSession(
                 val script = runCatching { writeScript(decision) }.getOrElse { error ->
                     disableForStream()
                     metrics?.onFailure("Script write failed: ${error.message}")
-                    _status.value = EnhancementStatus(EnhancementStatus.Kind.Failed, "Script write failed: ${error.message}")
+                    show(SvpFacts(backend, failure = "Script write failed: ${error.message}"))
                     return
                 }
                 metrics?.onBackendSettings(
@@ -431,10 +414,7 @@ internal class SvpSession(
         if (result < 0) {
             metrics?.onFailure("Filter insertion failed ($result)")
             disableForStream()
-            _status.value = EnhancementStatus(
-                EnhancementStatus.Kind.Failed, "Filter insertion failed ($result)",
-                inputWidth = width, inputHeight = height, sourceFps = decision.sourceFps,
-            )
+            show(SvpFacts(backend, failure = "Filter insertion failed ($result)", picture = SvpFacts.Picture(width, height, decision.sourceFps)))
             return
         }
         inserted = decision
@@ -449,11 +429,11 @@ internal class SvpSession(
         liveMonitor = SvpPlanner.budgetMonitor(decision.targetFps)
         lateMonitor = SvpPlanner.lateFrameMonitor(decision.targetFps)
         lastSourceFrame = -1L
-        _status.value = EnhancementStatus(
-            EnhancementStatus.Kind.Pending, "Starting",
-            inputWidth = width, inputHeight = height,
-            sourceFps = decision.sourceFps, outputFps = decision.targetFps,
-            warning = warning,
+        show(
+            SvpFacts(
+                backend, SvpFacts.Activity.Starting,
+                picture = SvpFacts.Picture(width, height, decision.sourceFps), targetFps = decision.targetFps, warning = warning,
+            ),
         )
     }
 
@@ -461,7 +441,6 @@ internal class SvpSession(
     private fun monitor() {
         val active = inserted ?: return
         if (bufferIncreaseRequested) return // the next evaluation re-inserts with more buffering
-        val status = _status.value
         if (!steady()) {
             // Not steady (pause, seek, resync): sampling stops; only a seek request or a frame jump starts a seek wait.
             metrics?.onUnsteadyTick()
@@ -475,12 +454,12 @@ internal class SvpSession(
         val vfFps = doubleProperty("estimated-vf-fps")
         val reached = vfFps != null && vfFps >= active.targetFps * 0.9
         lowFpsTicks = if (reached) 0 else lowFpsTicks + 1
-        if (status.kind != EnhancementStatus.Kind.Active) {
+        if (!facts.isActive) {
             // Not interpolating at the target yet (starting, or lowering after a breach): not counted.
             metrics?.onInactive()
             if (reached) {
                 metrics?.onActive()
-                _status.value = status.copy(kind = EnhancementStatus.Kind.Active, reason = "Interpolating with ${backendName()}")
+                show(facts.copy(activity = SvpFacts.Activity.Interpolating))
             } else if (lowFpsTicks >= ACTIVATION_TICKS) {
                 // The filter failed (mpv bypasses a failed filter) or never produced frames.
                 failForStream(notStartedReason(vfFps ?: 0.0))
@@ -530,7 +509,7 @@ internal class SvpSession(
         if (learned != null && active.targetMilli >= learned) {
             // Already at the lowest target and already recorded: only the warning's evidence changes.
             lastBreach = breach
-            _status.value = status.copy(warning = fellBehindWarning(active, doubleProperty("display-fps")))
+            show(facts.copy(warning = fellBehindWarning(active, doubleProperty("display-fps"))))
             return
         }
         metrics?.onBreach()
@@ -540,10 +519,8 @@ internal class SvpSession(
         // The next evaluation sees the recorded breach and picks a lower divisor, or keeps the lowest one
         // and shows the warning. Interpolation keeps running meanwhile.
         decidedKey = null
-        _status.value = status.copy(reason = "Lowering the target after frame drops ($breach)")
+        show(facts.copy(loweringAfter = breach))
     }
-
-    private fun backendName(): String = plan?.backend?.label ?: InterpolationBackend.Svp.label
 
     private fun notStartedReason(outputFps: Double): String = when (plan?.backend) {
         InterpolationBackend.FrucVulkan ->
@@ -564,7 +541,7 @@ internal class SvpSession(
         metrics?.onFailure(reason)
         removeFilter()
         disableForStream()
-        _status.value = _status.value.copy(kind = EnhancementStatus.Kind.Failed, reason = reason, outputFps = null)
+        show(facts.copy(failure = reason))
     }
 
     /** Source facts for the metrics record; read only on a new decision, and only while collecting. */
@@ -655,7 +632,6 @@ internal class SvpSession(
         stringProperty(name).trim().toDoubleOrNull()?.takeIf { it > 0 }
 
     companion object {
-        private const val TURNED_OFF = "Turned off"
         /** Latest playback timing counters of the active SVP filter, for logs and the debug status. */
         @Volatile
         internal var lastTiming: String? = null

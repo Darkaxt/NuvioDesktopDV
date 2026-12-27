@@ -1,6 +1,5 @@
 package com.nuvio.app.features.player
 
-import com.nuvio.app.features.playback.classification.toTitleFacts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -14,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.graphics.Color
@@ -71,12 +69,7 @@ import kotlin.math.roundToInt
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
-import androidx.compose.runtime.produceState
-import com.nuvio.app.features.streams.StreamCardFormatterKind
 import com.nuvio.app.features.streams.needsBigFileText
-import com.nuvio.app.features.streams.streamSizeBytes
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 private val playerControlsLog = Logger.withTag("PlayerControls")
 
@@ -322,20 +315,6 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
             addonSubtitle = selectedAddonSubtitle.takeIf { useCustomSubtitles },
         )
     } else emptyList()
-    val enhancementControls = if (enhancementPanelSupported) {
-        rememberPlayerEnhancementControls(
-            visible = showEnhancementPanel,
-            parentMetaId = parentMetaId,
-            parentMetaType = parentMetaType,
-            title = title,
-            meta = playerMeta,
-        )
-    } else {
-        null
-    }
-    SideEffect {
-        enhancementAnimationToggle = enhancementControls?.toggleAnimation
-    }
     val controlChapters = chapters.mapIndexed { index, chapter ->
         PlayerControlChapter(
             startMs = chapter.startMs,
@@ -354,7 +333,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         subtitleSyncStatusTitle = stringResource(Res.string.autosync_status_title),
         streamInfoLabel = stringResource(Res.string.cd_stream_info),
         streamInfoSections = streamInfoSections,
-        enhancement = enhancementControls?.state ?: PlayerControlEnhancementState(),
+        enhancement = rememberEnhancementState(),
         title = title,
         episodeText = episodeText,
         streamTitle = activeStreamTitle,
@@ -689,20 +668,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         if (renderPlayerSurface && trackersPrepared) {
             val surfaceSource = currentPlayerSurfaceSource
             val sourceAvailable = surfaceSource != null
-            // Parent movie/series identity for platform enhancement eligibility (episodes inherit).
-            // Cleared when this player leaves, so other surfaces (trailers) see an unknown title.
-            // Classification facts travel with it so a title is classified without visiting its details.
-            val playingFacts = remember(playerMeta, parentMetaId, parentMetaType) {
-                playerMeta?.takeIf { it.id == parentMetaId }?.toTitleFacts()
-                    ?: com.nuvio.app.features.playback.classification.continueWatchingTitleFacts(parentMetaId, parentMetaType)
-            }
-            DisposableEffect(parentMetaId, parentMetaType, playingFacts) {
-                val playing = ActivePlaybackTitle.Value(parentMetaId, parentMetaType, playingFacts)
-                ActivePlaybackTitle.current = playing
-                onDispose {
-                    if (ActivePlaybackTitle.current == playing) ActivePlaybackTitle.current = null
-                }
-            }
+            PublishActivePlaybackTitle(parentMetaId, parentMetaType, playerMeta)
             // Resume and track effects identify a torrent by its logical URL, even after it resolves to HTTP.
             val controllerSourceUrl = activeSourceUrl.takeIf { sourceAvailable }
             PlatformPlayerSurface(
@@ -1843,18 +1809,6 @@ private fun PlayerScreenRuntime.buildPlayerControlEpisodeStreamItems(): List<Pla
             badgePlacement = badgePlacement,
         )
     }
-}
-
-// The Windows player's rows say "Big file" like the stream card. Sizes are read off the main thread once per list;
-// they are weighed against each row's current badges, so a late badge match is never paired with old flags.
-
-@Composable
-private fun rememberStreamSizes(streams: List<StreamItem>, formatter: StreamCardFormatterKind): List<Long?> {
-    val computed by produceState<Pair<List<StreamItem>, List<Long?>>?>(initialValue = null, streams, formatter) {
-        value = streams to withContext(Dispatchers.Default) { streams.map { streamSizeBytes(it, formatter) } }
-    }
-    // Sizes read for an earlier list are dropped until this list's sizes arrive.
-    return computed?.takeIf { it.first == streams }?.second ?: List(streams.size) { null }
 }
 
 @Composable
