@@ -21,6 +21,16 @@ How to test, release and merge upstream in this fork, and the traps found so far
 
 Before every commit, check the staged diff for the TMDB key (count only, never print it).
 
+## Where our code goes
+
+Files that upstream also edits stay as close to upstream's text as possible: every line of ours in them costs a merge conflict sooner or later, and makes a large file larger. New work goes into our own files, and upstream's file gets only the call. Don't split or reorder upstream's own code: it would conflict with almost every merge.
+
+- Texts: `values/strings_nuviodv.xml` (new keys only; changing an upstream text stays in `strings.xml`).
+- Main screen: `MainAppNuvioDv.kt`, called from `MainAppContent.kt`.
+- Player screen: `PlayerScreenEnhancements.kt`, called from `PlayerScreenRuntimeUi.kt`.
+- Player page: `player-badges.js`, `enhancements.js`, `badge-template.js`, `pointer-gestures.js`, called from `controls.js`. A new file also needs its line in `controls.html` and in `NativePlayerBridge.exportControlsPageAssets`.
+- What the player says about interpolation: `SvpFacts.toStatus()` only.
+
 ## Merging upstream
 
 Keep these:
