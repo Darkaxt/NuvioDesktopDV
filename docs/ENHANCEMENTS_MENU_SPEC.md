@@ -75,6 +75,19 @@ spline36, EWA Lanczos Sharp, FSRCNNX or RTX VSR behind it. At 165 SVP loses fram
 upscaler is not the cause; SVP's own rate planning handles that. RTX's filter takes the frames SVP made, so SVP and RTX do
 not exclude each other. RTX still excludes AnimeJaNai and Optical Flow, which draw through Vulkan.
 
+Faithfulness, three frames of a camera clip (1920x1072) shrunk to 1080x603 and enlarged again by the shipped library, against
+the untouched frames; in brackets the same with film-like grain added. PSNR: higher is closer. Detail: fine contrast kept.
+Halo: brightness beyond the real neighbourhood, lower is better.
+
+| Drawing | PSNR | Detail | Halo |
+| --- | --- | --- | --- |
+| before (spline36, debanding) | 41.7 (38.0) | 73% (59%) | 2.4 |
+| EWA Lanczos Sharp, anti-ringing | 41.3 (37.8) | 71% (57%) | 0.4 |
+| the same with FSRCNNX 8-0-4-1 | 42.9 (38.3) | 81% (64%) | 0.7 |
+| RTX VSR | 42.1 (38.2) | 74% (60%) | 0.9 |
+
+On generated patterns full of the finest detail, RTX VSR kept the least of it (26 to 50%, FSRCNNX 41 to 76%).
+
 ## Stages
 
 1. Measure the scalers with the shipped player library, alone and with SVP (E3, E7 defaults).
