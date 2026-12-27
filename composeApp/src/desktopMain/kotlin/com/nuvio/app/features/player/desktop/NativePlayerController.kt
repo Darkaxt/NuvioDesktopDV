@@ -256,23 +256,20 @@ internal class NativePlayerController(
     }
 
     /** Opens the playing video again where it is, for enhancements that need another kind of player. */
-    private fun reopen(plan: EnhancementStartPlan) {
+    private fun reopen() {
         val pending = pendingSource ?: return
-        val again = reopened != null
         val before = snapshot()
-        val next = when {
-            again -> pending
-            before.isLoading && before.durationMs <= 0 -> pending // not started yet
-            else -> readState(pending) { current ->
-                pending.resumedAt(before, NativePlayerBridge.isPaused(current), externalSubtitleUrl != null) {
-                    NativePlayerBridge.stringProperty(current, it)
-                }
+        val opening = reopened
+        val next = readState(pending) { current ->
+            pending.resumedAt(before, NativePlayerBridge.isPaused(current), externalSubtitleUrl != null, loaded = opening == null) {
+                NativePlayerBridge.stringProperty(current, it)
             }
-        }.copy(plan = plan)
+        }
         SwingUtilities.invokeLater {
             if (releaseRequested || pendingSource !== pending) return@invokeLater
-            if (again || next.resumeOptions.isNotEmpty()) reopened = ReopenedStream(reopened?.before ?: before)
-            attachSource(next)
+            val plan = enhancements.planToReopen() ?: return@invokeLater
+            reopened = ReopenedStream(opening?.before ?: before)
+            attachSource(next.copy(plan = plan))
         }
     }
 
@@ -444,12 +441,24 @@ internal class NativePlayerController(
         true
     }
 
-    private fun createPlayer(pending: PendingSource) {
+    /** Taking the previous player down takes a while; a choice made meanwhile goes into the new one. */
+    private fun withLatestPlan(planned: PendingSource): PendingSource {
+        if (reopened == null) return planned
+        val plan = enhancements.latestPlan(planned.plan)
+        if (plan === planned.plan) return planned
+        val latest = planned.copy(plan = plan)
+        val accepted = synchronized(lifecycleLock) { (pendingSource === planned).also { if (it) pendingSource = latest } }
+        if (accepted) enhancements.beginStream(plan)
+        return if (accepted) latest else planned
+    }
+
+    private fun createPlayer(planned: PendingSource) {
         val terminalFailure = synchronized(lifecycleLock) { terminalReleaseFailure }
         if (terminalFailure != null) {
-            if (!releaseRequested && pendingSource === pending) pending.onError(terminalFailure)
+            if (!releaseRequested && pendingSource === planned) planned.onError(terminalFailure)
             return
         }
+        val pending = withLatestPlan(planned)
         // Resolving the AWT peer must happen on the EDT; everything after it must not.
         val hostViewPtr = runCatching { resolveHostView() }
             .getOrElse { error ->
@@ -1621,12 +1630,20 @@ private data class PendingSource(
     val resumeOptions: List<String> = emptyList(),
     val chunkedRequests: Boolean = false,
 ) {
-    fun resumedAt(before: PlayerPlaybackSnapshot, paused: Boolean, externalSubtitle: Boolean, property: (String) -> String) = copy(
-        playWhenReady = !paused,
-        initialPositionMs = resumePositionMs(before),
-        initialProgressFraction = null,
-        resumeOptions = resumeOptions(externalSubtitle, property),
-    )
+    /** [loaded] is false while an earlier reopening is still loading: its tracks and place are kept. */
+    fun resumedAt(
+        before: PlayerPlaybackSnapshot,
+        paused: Boolean,
+        externalSubtitle: Boolean,
+        loaded: Boolean,
+        property: (String) -> String,
+    ): PendingSource {
+        val same = copy(playWhenReady = !paused)
+        if (!loaded || !hasStarted(property)) return same
+        val tracks = same.copy(resumeOptions = resumeOptions(externalSubtitle, property))
+        // A live stream has no length and joins again at its live edge, as it was opened.
+        return if (before.durationMs <= 0) tracks else tracks.copy(initialPositionMs = resumePositionMs(before), initialProgressFraction = null)
+    }
 }
 
 private const val MPV_LOG_EVENT_PREFIX = "mpvLog:"

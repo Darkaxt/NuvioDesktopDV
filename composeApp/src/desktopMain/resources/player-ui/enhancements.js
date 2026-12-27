@@ -103,6 +103,15 @@ const renderEnhancementModal = () => {
   enhancementText(enhancementAnimationError, model.animationError || "");
 };
 
+/* The first arrow key goes to a choice; true when it did. Inside the menu the keys move on from there. */
+const enterEnhancementMenu = () => {
+  if (enhancementModal.contains(document.activeElement)) return false;
+  const choices = Array.from(enhancementModal.querySelectorAll(".enhancement-choice")).filter(button => button.offsetWidth > 0);
+  const first = choices.find(button => button.classList.contains("selected")) || choices[0];
+  first?.focus();
+  return Boolean(first);
+};
+
 enhancementCloseButton.addEventListener("click", event => {
   event.stopPropagation();
   closePlayerModal();

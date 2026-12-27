@@ -17,6 +17,9 @@ internal class ReopenedStream(val before: PlayerPlaybackSnapshot) {
     }
 }
 
+/** The player has a place in the video; stalls and streams without a length say nothing about that. */
+internal fun hasStarted(property: (String) -> String): Boolean = property("time-pos").isNotBlank()
+
 /** Where the video goes on; a live stream has no length and joins again at its live edge. */
 internal fun resumePositionMs(before: PlayerPlaybackSnapshot): Long =
     if (before.durationMs > 0) before.positionMs.coerceAtLeast(0L) else 0L

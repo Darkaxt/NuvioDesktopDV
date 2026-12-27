@@ -1,7 +1,6 @@
 package com.nuvio.app.features.playback.animejanai
 
 import co.touchlab.kermit.Logger
-import com.nuvio.app.features.playback.enhancements.EnhancementChoice
 import com.nuvio.app.features.playback.enhancements.EnhancementFeature
 import com.nuvio.app.features.playback.enhancements.platformEnhancementChoices
 import com.nuvio.app.features.player.AnimeJaNaiProfile
@@ -107,7 +106,7 @@ internal object AnimeJaNaiPreparationController {
             // Let the closed player release the GPU, then continue the automatic queue.
             scope.launch {
                 delay(PLAYBACK_RELEASE_DELAY_MILLIS)
-                continueAutomatic()
+                if (installAfterPlayback.getAndSet(false) && automaticMode) installOrContinue() else continueAutomatic()
             }
         }
     }
@@ -130,6 +129,8 @@ internal object AnimeJaNaiPreparationController {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val automaticStarted = AtomicBoolean(false)
+    /** AnimeJaNai was chosen while a video played and its runtime was missing. */
+    private val installAfterPlayback = AtomicBoolean(false)
     /**
      * Builds automatic preparation already started this session (no retry loop after a failure):
      * advance shapes by key, a closed playback's engine by key and source.
@@ -143,9 +144,9 @@ internal object AnimeJaNaiPreparationController {
 
     /**
      * Zero-touch AnimeJaNai (Windows, called once at app start): choosing Auto or On installs the
-     * runtime when missing, a finished install turns Off into Auto, and whenever the runtime is ready
-     * and no video plays, the advance shapes and any engine a closed playback needed are prepared
-     * one at a time in the background.
+     * runtime when missing (after the video when one plays), and whenever the runtime is ready and no
+     * video plays, the advance shapes and any engine a closed playback needed are prepared one at a
+     * time in the background. An installation never changes the user's choice.
      */
     fun startAutomaticPreparation() {
         if (!automaticStarted.compareAndSet(false, true)) return
@@ -154,23 +155,22 @@ internal object AnimeJaNaiPreparationController {
             combine(chosen, PlayerSettingsRepository.uiState) { all, settings -> all.uses(EnhancementFeature.AnimeJaNai) to settings.animeJaNaiProfile }
                 .distinctUntilChanged()
                 .collect { (used, _) ->
-                    if (!used) return@collect
-                    if (runtime.availability() is AnimeJaNaiRuntime.Availability.Unavailable) {
-                        if (!installer.isInstalling && !hasActivePlayback) {
-                            installer.install()?.let { refusal -> log.i { "automatic install not started: $refusal" } }
-                        }
-                    } else {
-                        continueAutomatic()
-                    }
+                    if (used) installOrContinue()
                 }
         }
         scope.launch {
             installer.state.collect { state ->
-                if (state is AnimeJaNaiInstallState.Installed) {
-                    if (!automaticMode) choices?.choose(EnhancementFeature.AnimeJaNai, EnhancementChoice.Auto)
-                    continueAutomatic()
-                }
+                if (state is AnimeJaNaiInstallState.Installed) continueAutomatic()
             }
+        }
+    }
+
+    private fun installOrContinue() {
+        when {
+            runtime.availability() !is AnimeJaNaiRuntime.Availability.Unavailable -> continueAutomatic()
+            installer.isInstalling -> Unit
+            hasActivePlayback -> installAfterPlayback.set(true)
+            else -> installer.install()?.let { refusal -> log.i { "automatic install not started: $refusal" } }
         }
     }
 

@@ -231,6 +231,17 @@ const enhancement = (overrides = {}) => ({
 });
 const showEnhancements = (page, model) => page.evaluate(value => window.playerControls({ enhancement: value }), model);
 
+test("the first arrow key goes to a choice of the Enhancements menu", async t => {
+  const page = await player(t);
+  await showEnhancements(page, enhancement());
+  await page.waitForSelector("#enhancementModal .enhancement-row");
+  await page.keyboard.press("ArrowDown");
+  assert.equal(await page.evaluate(() => document.activeElement.className), "enhancement-choice selected");
+  const first = await page.evaluate(() => document.activeElement.textContent);
+  await page.keyboard.press("ArrowRight");
+  assert.notEqual(await page.evaluate(() => document.activeElement.textContent), first);
+});
+
 test("each enhancement has its own choice, and live figures keep the focus", async t => {
   const page = await player(t);
   await showEnhancements(page, enhancement());

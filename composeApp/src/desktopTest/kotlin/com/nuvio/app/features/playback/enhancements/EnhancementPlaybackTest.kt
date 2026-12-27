@@ -3,8 +3,10 @@ package com.nuvio.app.features.playback.enhancements
 import com.nuvio.app.features.playback.enhancements.EnhancementFeature.*
 import com.nuvio.app.features.player.PlayerPlaybackSnapshot
 import com.nuvio.app.features.player.desktop.ReopenedStream
+import com.nuvio.app.features.player.desktop.hasStarted
 import com.nuvio.app.features.player.desktop.resumeOptions
 import com.nuvio.app.features.player.desktop.resumePositionMs
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -43,6 +45,69 @@ class EnhancementPlaybackTest {
         assertFalse(both.needsReopenFor(setOf(Svp, RtxVsr)))
         assertFalse(both.needsReopenFor(setOf(RtxVsr)), "turning SVP off is live here too")
         assertTrue(both.needsReopenFor(setOf(Svp)))
+    }
+
+    @Test
+    fun aRefusedSettingIsNotTakenForApplied() {
+        var accepts = false
+        val sent = mutableListOf<String>()
+        val options = AppliedOptions { _, value -> sent += value; if (accepts) 0 else -4 }
+        options.apply(mapOf("glsl-shaders" to "a"), retry = false)
+        options.apply(mapOf("glsl-shaders" to "a"), retry = false)
+        assertEquals(listOf("a"), sent, "not at every tick")
+        assertEquals(setOf("glsl-shaders"), options.refused)
+        accepts = true
+        options.apply(mapOf("glsl-shaders" to "a"), retry = true)
+        assertEquals(emptySet(), options.refused)
+        accepts = false
+        options.apply(mapOf("glsl-shaders" to ""), retry = false)
+        accepts = true
+        options.apply(mapOf("glsl-shaders" to "a"), retry = false)
+        assertEquals(emptySet(), options.refused, "still what the player has")
+    }
+
+    @Test
+    fun aRefusedPlayerFallsBackStepByStepToTheOrdinaryOne() {
+        val enhancements = PlayerEnhancements(store = null, reopen = {})
+        val both = EnhancementStartPlan(path = GraphicsPath.CopyBack, rtxVsr = true)
+        val svpOnly = assertNotNull(enhancements.planAfterRefusal(both, "refused"))
+        assertEquals(EnhancementStartPlan(path = GraphicsPath.CopyBack), svpOnly)
+        val ordinary = assertNotNull(enhancements.planAfterRefusal(svpOnly, "refused"))
+        assertEquals(EnhancementStartPlan(), ordinary)
+        assertNull(enhancements.planAfterRefusal(ordinary, "refused"))
+    }
+
+    @Test
+    fun aChoiceTakenBackCancelsTheReopening() {
+        val store = object : EnhancementChoiceStore {
+            override val choices = MutableStateFlow(EnhancementChoices())
+            override fun choose(feature: EnhancementFeature, choice: EnhancementChoice) { choices.value = choices.value.choose(feature, choice) }
+            override fun chooseTargetRate(divisor: Int) = Unit
+        }
+        val enhancements = PlayerEnhancements(store = store, reopen = {})
+        store.choose(RtxVsr, EnhancementChoice.On)
+        assertTrue(assertNotNull(enhancements.planToReopen()).rtxVsr)
+        store.choose(RtxHdr, EnhancementChoice.On)
+        assertTrue(enhancements.latestPlan(EnhancementStartPlan(path = GraphicsPath.Rtx, rtxVsr = true)).rtxHdr, "chosen while the old player closed")
+        store.choose(RtxVsr, EnhancementChoice.Off)
+        store.choose(RtxHdr, EnhancementChoice.Off)
+        assertNull(enhancements.planToReopen())
+    }
+
+    @Test
+    fun anotherLoadOrAJumpStartsTheMeasurementAgain() {
+        val watch = LoadWatch()
+        assertFalse(watch.continues("ewa", 10.0, 1.0, 0))
+        assertTrue(watch.continues("ewa", 11.0, 1.0, 1_000))
+        assertFalse(watch.continues("fsrcnnx", 12.0, 1.0, 2_000))
+        assertTrue(watch.continues("fsrcnnx", 13.5, 1.5, 3_000))
+        assertFalse(watch.continues("fsrcnnx", 60.0, 1.0, 4_000), "a seek between two readings")
+    }
+
+    @Test
+    fun onlyAPlaceInTheVideoCountsAsStarted() {
+        assertFalse(hasStarted { "" })
+        assertTrue(hasStarted { if (it == "time-pos") "812.4" else "" }, "a live channel that buffers has no length but a place")
     }
 
     private fun PerformanceWindow.play(seconds: Int, lostPerSecond: Int, gpu: Double): PerformanceReport? {

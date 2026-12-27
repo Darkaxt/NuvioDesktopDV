@@ -49,15 +49,20 @@ data class EnhancementChoices(
     private val values: Map<EnhancementFeature, EnhancementChoice> = emptyMap(),
     /** Interpolate to the display's refresh rate divided by this; 0 is Auto. */
     val targetDivisor: Int = 0,
+    /**
+     * The motion engine Auto uses for live action: SVP, or Optical Flow for someone whose earlier setting
+     * was that engine, until SVP is chosen here.
+     */
+    val autoMotion: EnhancementFeature = EnhancementFeature.Svp,
 ) {
     operator fun get(feature: EnhancementFeature): EnhancementChoice = values[feature] ?: EnhancementChoice.Auto
 
     /** On or Auto. */
     fun uses(feature: EnhancementFeature): Boolean = this[feature] != EnhancementChoice.Off
 
-    /** SVP and AnimeJaNai on Auto go by the title's Animation choice; otherwise it steers nothing. */
+    /** Motion and AnimeJaNai on Auto go by the title's Animation choice; otherwise it steers nothing. */
     val useAnimationChoice: Boolean
-        get() = this[EnhancementFeature.Svp] == EnhancementChoice.Auto || this[EnhancementFeature.AnimeJaNai] == EnhancementChoice.Auto
+        get() = this[autoMotion] == EnhancementChoice.Auto || this[EnhancementFeature.AnimeJaNai] == EnhancementChoice.Auto
 
     /** The latest On wins: a conflicting On goes back to Auto. An Off is never touched. */
     fun choose(feature: EnhancementFeature, choice: EnhancementChoice): EnhancementChoices {
@@ -66,7 +71,10 @@ data class EnhancementChoices(
         } else {
             values
         }
-        return copy(values = kept - feature + if (choice == EnhancementChoice.Auto) emptyMap() else mapOf(feature to choice))
+        return copy(
+            values = kept - feature + if (choice == EnhancementChoice.Auto) emptyMap() else mapOf(feature to choice),
+            autoMotion = if (feature == EnhancementFeature.Svp && choice != EnhancementChoice.Off) feature else autoMotion,
+        )
     }
 
     fun chooseTarget(divisor: Int): EnhancementChoices = copy(targetDivisor = divisor.takeIf { it in 1..MAX_TARGET_DIVISOR } ?: 0)
@@ -74,11 +82,13 @@ data class EnhancementChoices(
     fun encode(): String = values.entries.sortedBy { it.key.ordinal }
         .map { "${it.key.id}=${it.value.name.lowercase()}" }
         .plus(if (targetDivisor == 0) emptyList() else listOf("$TARGET_RATE_ID=$targetDivisor"))
+        .plus(if (autoMotion == EnhancementFeature.Svp) emptyList() else listOf("$AUTO_MOTION_ID=${autoMotion.id}"))
         .joinToString(";")
 
     companion object {
         const val MAX_TARGET_DIVISOR = 4
         const val TARGET_RATE_ID = "target_fps"
+        private const val AUTO_MOTION_ID = "auto_motion"
 
         /** Unknown features and values (another version) are left out. */
         fun decode(text: String): EnhancementChoices = text.split(';').fold(EnhancementChoices()) { choices, entry ->
@@ -86,6 +96,7 @@ data class EnhancementChoices(
             val choice = EnhancementChoice.entries.firstOrNull { it.name.lowercase() == entry.substringAfter('=', "") }
             when {
                 entry.startsWith("$TARGET_RATE_ID=") -> choices.chooseTarget(entry.substringAfter('=').toIntOrNull() ?: 0)
+                entry == "$AUTO_MOTION_ID=${EnhancementFeature.OpticalFlow.id}" -> choices.copy(autoMotion = EnhancementFeature.OpticalFlow)
                 feature == null || choice == null -> choices
                 else -> choices.choose(feature, choice)
             }
@@ -93,7 +104,8 @@ data class EnhancementChoices(
 
         /**
          * Takes over the switches that existed before this menu. SVP and AnimeJaNai kept RTX off for their
-         * videos; an On would now win over them, so RTX stays On only where neither was in use.
+         * videos; an On would now win over them, so RTX stays On only where neither was in use. Automatic motion
+         * with Optical Flow stays automatic: it left animation and unknown titles alone.
          */
         fun fromEarlierSwitches(
             svpAutomatic: Boolean,
@@ -104,8 +116,8 @@ data class EnhancementChoices(
         ): EnhancementChoices {
             var choices = EnhancementChoices()
             fun set(feature: EnhancementFeature, choice: EnhancementChoice) { choices = choices.choose(feature, choice) }
-            if (!svpAutomatic || opticalFlow) set(EnhancementFeature.Svp, EnhancementChoice.Off)
-            if (svpAutomatic && opticalFlow) set(EnhancementFeature.OpticalFlow, EnhancementChoice.On)
+            if (!svpAutomatic) set(EnhancementFeature.Svp, EnhancementChoice.Off)
+            if (svpAutomatic && opticalFlow) choices = choices.copy(autoMotion = EnhancementFeature.OpticalFlow)
             if (!animeJaNaiAutomatic) set(EnhancementFeature.AnimeJaNai, EnhancementChoice.Off)
             if (!svpAutomatic && !animeJaNaiAutomatic) {
                 if (rtxVsr) set(EnhancementFeature.RtxVsr, EnhancementChoice.On)

@@ -371,11 +371,14 @@ internal class SvpSession(
         val decision = SvpPlanner.plan(SvpInput(sourceFps, displayFps, width, height, gamma, learnedLimit, backend, targetDivisor))
         metrics?.let { recordSource(it, width, height, sourceFps, gamma) }
         val current = inserted
-        // Fell behind before at this (the lowest) target: advise, never block.
-        val warning = if (decision is SvpDecision.Interpolate && learnedLimit != null && decision.targetMilli >= learnedLimit) {
-            fellBehindWarning(decision, displayFps)
-        } else {
-            null
+        // Fell behind before at this rate, or it is above what Auto allows for the size: advise, never block.
+        val cap = (decision as? SvpDecision.Interpolate)?.let { SvpPlanner.exceededCapFps(it, backend) }
+        val warning = when {
+            decision !is SvpDecision.Interpolate -> null
+            learnedLimit != null && decision.targetMilli >= learnedLimit -> fellBehindWarning(decision, displayFps)
+            cap != null -> "Estimate: %.1f fps may be too much for this picture size (Auto stays within %.0f). %s"
+                .format(java.util.Locale.ROOT, decision.targetFps, cap, lowerRateAdvice(decision, displayFps))
+            else -> null
         }
         if (decision is SvpDecision.Skip) {
             metrics?.onSkip(decision.reason, displayFps)
@@ -599,9 +602,12 @@ internal class SvpSession(
 
     private fun fellBehindWarning(running: SvpDecision.Interpolate, displayFps: Double?): String {
         val evidence = lastBreach?.let { " ($it)" } ?: " on an earlier video"
+        return "Fell behind at %.2f fps%s. %s".format(running.targetFps, evidence, lowerRateAdvice(running, displayFps))
+    }
+
+    private fun lowerRateAdvice(running: SvpDecision.Interpolate, displayFps: Double?): String {
         val lower = displayFps?.let { SvpPlanner.targetRates(running.sourceFps, it).values.filter { rate -> rate < running.targetMilli }.maxOrNull() }
-        val advice = if (lower == null) "Turn it off if motion stutters." else "Try %.1f fps if motion stutters.".format(lower / 1000.0)
-        return "Fell behind at %.2f fps%s. %s".format(running.targetFps, evidence, advice)
+        return if (lower == null) "Turn it off if motion stutters." else "Try %.1f fps if motion stutters.".format(lower / 1000.0)
     }
 
     private fun removeFilter() {

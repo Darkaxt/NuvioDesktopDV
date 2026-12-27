@@ -1,6 +1,7 @@
 package com.nuvio.app.features.playback.svp
 
 import com.nuvio.app.features.playback.animejanai.LiveBudgetMonitor
+import com.nuvio.app.features.playback.enhancements.EnhancementResolver
 import com.nuvio.app.features.player.InterpolationBackend
 import java.nio.file.Path
 import kotlin.math.roundToInt
@@ -43,7 +44,7 @@ internal sealed interface SvpDecision {
  */
 internal object SvpPlanner {
     /** Sources at or above this rate are already high frame rate. */
-    const val HIGH_FRAME_RATE = 47.0
+    const val HIGH_FRAME_RATE = EnhancementResolver.HIGH_FRAME_RATE
 
     /** A target must be at least this many times the source rate to be worth interpolating. */
     const val MIN_GAIN = 1.5
@@ -98,6 +99,10 @@ internal object SvpPlanner {
                 else -> null
             }
         }
+
+    /** The size limit [decision]'s rate is above (only a rate the user chose can be), or null. */
+    fun exceededCapFps(decision: SvpDecision.Interpolate, backend: InterpolationBackend): Double? =
+        targetCapFps(decision.resolutionClass, backend)?.takeIf { decision.targetMilli > it * 1000 * CAP_TOLERANCE }
 
     /** Refresh-rate divisors worth interpolating [source] to, with their rate in thousandths. */
     fun targetRates(source: Double, display: Double): Map<Int, Int> =
