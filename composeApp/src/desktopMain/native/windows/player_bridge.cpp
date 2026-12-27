@@ -1603,7 +1603,7 @@ private:
     std::atomic_bool stopping = false;
     bool rtxSuperResolution = false;
     bool rtxHdr = false;
-    // The filter last asked for, also when it was refused.
+    // Last asked for, also when refused.
     std::string appliedVideoFilter;
     std::string upcomingVideoFilter;
     bool rtxFilterInserted = false;
