@@ -16,6 +16,8 @@ internal data class SvpInput(
     /** Lowest target (milli-fps) that breached the frame budget for this environment and size class. */
     val breachedTargetMilli: Int? = null,
     val backend: InterpolationBackend = InterpolationBackend.Svp,
+    /** The user's target: the refresh rate divided by this. 0 leaves it to the plan. */
+    val targetDivisor: Int = 0,
 )
 
 internal sealed interface SvpDecision {
@@ -97,6 +99,12 @@ internal object SvpPlanner {
             }
         }
 
+    /** Refresh-rate divisors worth interpolating [source] to, with their rate in thousandths. */
+    fun targetRates(source: Double, display: Double): Map<Int, Int> =
+        if (source >= HIGH_FRAME_RATE) emptyMap() else (1..4)
+            .associateWith { divisor -> ((display / divisor) * 1000).roundToInt() }
+            .filterValues { it >= source * MIN_GAIN * 1000 }
+
     fun plan(input: SvpInput): SvpDecision {
         val source = input.sourceFps?.takeIf { it > 1.0 } ?: return SvpDecision.Skip("Source frame rate is unknown")
         if (source >= HIGH_FRAME_RATE) return SvpDecision.Skip("Source is already high frame rate (%.3f fps)".format(source))
@@ -107,17 +115,18 @@ internal object SvpPlanner {
         }
         val resolutionClass = resolutionClass(input.width, input.height)
         val cap = targetCapFps(resolutionClass, input.backend) ?: return SvpDecision.Skip("Source is larger than 4K")
-        val candidates = (1..4)
-            .map { divisor -> ((display / divisor) * 1000).roundToInt() }
-            // Nominal refresh rates are reported slightly high (165 Hz as 165.06), hence the tolerance.
-            .filter { it >= source * MIN_GAIN * 1000 && it <= cap * 1000 * CAP_TOLERANCE }
-        if (candidates.isEmpty()) {
+        val rates = targetRates(source, display)
+        // Nominal refresh rates are reported slightly high (165 Hz as 165.06), hence the tolerance.
+        val candidates = rates.values.filter { it <= cap * 1000 * CAP_TOLERANCE }
+        // The user's own target is not lowered by the cap or by learned breaches; the player only warns.
+        val chosen = rates[input.targetDivisor]
+        if (candidates.isEmpty() && chosen == null) {
             return SvpDecision.Skip("No refresh-rate divisor between %.0f and %.0f fps".format(source * MIN_GAIN, cap))
         }
         val sustainable = candidates.filter { input.breachedTargetMilli == null || it < input.breachedTargetMilli }
         // Learned breaches only lower the target. At the lowest divisor it still runs: the player warns
         // and the user decides with the per-video switch.
-        val target = sustainable.maxOrNull() ?: candidates.min()
+        val target = chosen ?: sustainable.maxOrNull() ?: candidates.min()
         val blockWidth = if (resolutionClass == "1080") 16 else 32
         return SvpDecision.Interpolate(
             source, target, blockWidth, resolutionClass, capabilityClass(resolutionClass, input.gamma, input.backend),

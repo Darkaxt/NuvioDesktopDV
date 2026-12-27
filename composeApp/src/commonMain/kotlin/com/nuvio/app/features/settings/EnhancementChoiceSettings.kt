@@ -5,11 +5,14 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import com.nuvio.app.features.playback.enhancements.EnhancementChoice
+import com.nuvio.app.features.playback.enhancements.EnhancementChoices
 import com.nuvio.app.features.playback.enhancements.EnhancementFeature
 import com.nuvio.app.features.playback.enhancements.platformEnhancementChoices
 import com.nuvio.app.features.player.label
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.enhancement_settings_desc
+import nuvio.composeapp.generated.resources.enhancement_target_rate
+import nuvio.composeapp.generated.resources.enhancement_target_rate_divided
 import nuvio.composeapp.generated.resources.player_enhancements_title
 import org.jetbrains.compose.resources.stringResource
 
@@ -40,6 +43,17 @@ internal fun EnhancementChoiceSection(isTablet: Boolean) {
                     },
                 )
             }
+            SettingsGroupDivider(isTablet = isTablet)
+            SettingsNavigationRow(
+                title = stringResource(Res.string.enhancement_target_rate),
+                description = if (choices.targetDivisor == 0) {
+                    EnhancementChoice.Auto.label()
+                } else {
+                    stringResource(Res.string.enhancement_target_rate_divided, choices.targetDivisor)
+                },
+                isTablet = isTablet,
+                onClick = { store.chooseTargetRate((choices.targetDivisor + 1) % (EnhancementChoices.MAX_TARGET_DIVISOR + 1)) },
+            )
         }
     }
 }

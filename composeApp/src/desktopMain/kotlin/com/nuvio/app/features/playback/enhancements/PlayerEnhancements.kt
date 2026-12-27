@@ -7,6 +7,7 @@ import com.nuvio.app.features.playback.animejanai.EnhancementStatus
 import com.nuvio.app.features.playback.animejanai.isPresenting
 import com.nuvio.app.features.playback.classification.AnimationToggleState
 import com.nuvio.app.features.playback.classification.playbackToggleState
+import com.nuvio.app.features.playback.svp.SvpPlanner
 import com.nuvio.app.features.playback.svp.SvpSession
 import com.nuvio.app.features.playback.svp.SvpStartPlan
 import com.nuvio.app.features.player.ActivePlaybackTitle
@@ -174,6 +175,11 @@ internal class PlayerEnhancements(
         tick(live = false)
     }
 
+    override fun chooseTargetRate(divisor: Int) {
+        store?.chooseTargetRate(divisor)
+        tick(live = false)
+    }
+
     override fun showOriginal(show: Boolean) {
         showOriginal = show
         tick(live = false)
@@ -228,6 +234,7 @@ internal class PlayerEnhancements(
     private fun applyFilters(started: EnhancementStartPlan, wanted: EnhancementDecision) {
         val again = retry
         retry = null
+        svp.targetDivisor = choices().targetDivisor
         started.svp?.let { svpPlan ->
             val feature = if (svpPlan.backend == InterpolationBackend.Svp) EnhancementFeature.Svp else EnhancementFeature.OpticalFlow
             val on = feature in wanted.running
@@ -312,6 +319,9 @@ internal class PlayerEnhancements(
 
     private fun buildMenu(wanted: EnhancementDecision): EnhancementMenu {
         val choices = choices()
+        val roomFor = EnhancementFeature.Fsrcnnx.takeIf {
+            EnhancementFeature.EwaLanczos in wanted.running && it !in tooExpensive && report?.let(window::hasRoom) == true
+        }
         return EnhancementMenu(
             picture = pictureLine(),
             performance = report?.let(::performanceLine),
@@ -324,11 +334,21 @@ internal class PlayerEnhancements(
                     choice = choices[feature],
                     running = running && (status == null || status.kind == EnhancementStatus.Kind.Active),
                     recommended = feature in wanted.recommended,
-                    detail = status?.let(::detail) ?: wanted.notes[feature].orEmpty(),
+                    detail = status?.let(::detail) ?: wanted.notes[feature] ?: if (feature == roomFor) ROOM_FOR_IT else "",
                     warning = status?.warning ?: if (running && feature in tooExpensive) TOO_EXPENSIVE else "",
                 )
             },
+            targetRates = targetRates(),
+            targetDivisor = choices.targetDivisor,
         )
+    }
+
+    private fun targetRates(): List<EnhancementTargetRate> {
+        val source = number("container-fps") ?: return emptyList()
+        val display = number("display-fps") ?: return emptyList()
+        return SvpPlanner.targetRates(source, display).map { (divisor, milli) ->
+            EnhancementTargetRate(divisor, "%.1f".format(java.util.Locale.ROOT, milli / 1000.0).removeSuffix(".0"))
+        }
     }
 
     private fun statusOf(feature: EnhancementFeature): EnhancementStatus? = when (feature) {
@@ -394,6 +414,7 @@ internal class PlayerEnhancements(
         const val SAMPLE_TICKS = 4
         /** The labels player_bridge.cpp gives RTX's filters; mpv lists a switched-off one as "@label:!name". */
         val RTX_LABELS = listOf("nuviortx", "nuviortxformat")
+        const val ROOM_FOR_IT = "Estimate: this computer has room for it here, with finer detail"
         const val TOO_EXPENSIVE = "Frames are being lost and drawing the picture takes most of the time. Turn it off if the video stutters."
         val COSTLY_FIRST = listOf(
             EnhancementFeature.Fsrcnnx, EnhancementFeature.RtxVsr, EnhancementFeature.EwaLanczos, EnhancementFeature.Sharpening,

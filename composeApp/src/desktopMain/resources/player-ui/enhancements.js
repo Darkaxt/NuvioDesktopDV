@@ -25,7 +25,7 @@ const enhancementElement = (tag, className, parent) => {
   return element;
 };
 
-const createEnhancementRow = (id, parent) => {
+const createEnhancementRow = (id, parent, count) => {
   const row = enhancementElement("div", "enhancement-row", parent);
   row.dataset.feature = id;
   const text = enhancementElement("div", "enhancement-row-text", row);
@@ -35,7 +35,7 @@ const createEnhancementRow = (id, parent) => {
   star.textContent = "★";
   const choices = enhancementElement("div", "enhancement-choices", row);
   choices.setAttribute("role", "group");
-  const buttons = [0, 1, 2].map(index => {
+  const buttons = Array.from({ length: count }, (_, index) => {
     const button = enhancementElement("button", "enhancement-choice", choices);
     button.type = "button";
     button.addEventListener("click", event => {
@@ -53,7 +53,8 @@ const createEnhancementRow = (id, parent) => {
 
 const renderEnhancementGroups = model => {
   const groups = Array.isArray(model.groups) ? model.groups : [];
-  const ids = groups.flatMap(group => group.rows.map(row => row.id)).join();
+  const labelsOf = row => row.options?.length ? row.options : model.choiceLabels || [];
+  const ids = groups.flatMap(group => group.rows.map(row => `${row.id}:${labelsOf(row).length}`)).join();
   if (enhancementGroups.dataset.ids !== ids) {
     enhancementGroups.dataset.ids = ids;
     enhancementGroups.replaceChildren();
@@ -61,7 +62,7 @@ const renderEnhancementGroups = model => {
     groups.forEach(group => {
       const section = enhancementElement("div", "enhancement-group", enhancementGroups);
       enhancementElement("div", "enhancement-group-title", section).textContent = group.title;
-      group.rows.forEach(row => enhancementRows.set(row.id, createEnhancementRow(row.id, section)));
+      group.rows.forEach(row => enhancementRows.set(row.id, createEnhancementRow(row.id, section, labelsOf(row).length)));
     });
   }
   groups.forEach(group => group.rows.forEach(row => {
@@ -74,7 +75,7 @@ const renderEnhancementGroups = model => {
     enhancementText(view.detail, row.detail || "");
     enhancementText(view.warning, row.warning || "");
     view.buttons.forEach((button, index) => {
-      enhancementText(button, (model.choiceLabels || [])[index] || "");
+      enhancementText(button, labelsOf(row)[index] || "");
       button.classList.toggle("selected", row.choice === index);
       button.setAttribute("aria-pressed", row.choice === index ? "true" : "false");
     });

@@ -22,11 +22,17 @@ data class EnhancementPerformance(
     val budgetMillis: Double,
 )
 
+/** An output rate this video and display allow: the refresh rate divided by [divisor]. */
+data class EnhancementTargetRate(val divisor: Int, val label: String)
+
 data class EnhancementMenu(
     val picture: String = "",
     val performance: EnhancementPerformance? = null,
     val showingOriginal: Boolean = false,
     val rows: List<EnhancementRow> = emptyList(),
+    /** Empty when this video cannot be interpolated. */
+    val targetRates: List<EnhancementTargetRate> = emptyList(),
+    val targetDivisor: Int = 0,
 )
 
 /** The attached player's side of the menu. */
@@ -34,6 +40,8 @@ interface EnhancementMenuController {
     /** Null until a video plays; kept up to date only while the menu is open. */
     val menu: StateFlow<EnhancementMenu?>
     fun choose(feature: EnhancementFeature, choice: EnhancementChoice)
+    /** 0 is Auto. */
+    fun chooseTargetRate(divisor: Int)
     fun showOriginal(show: Boolean)
     fun setMenuOpen(open: Boolean)
 }
@@ -46,6 +54,7 @@ object ActiveEnhancementMenu {
 interface EnhancementChoiceStore {
     val choices: StateFlow<EnhancementChoices>
     fun choose(feature: EnhancementFeature, choice: EnhancementChoice)
+    fun chooseTargetRate(divisor: Int)
 }
 
 /** Null where the enhancements do not exist (everything but Windows). */

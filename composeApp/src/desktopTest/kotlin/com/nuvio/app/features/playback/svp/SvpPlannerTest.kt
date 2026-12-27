@@ -209,6 +209,20 @@ class SvpPlannerTest {
     }
 
     @Test
+    fun theUsersTargetIsKeptAboveCapsAndLearnedLimits() {
+        fun target(divisor: Int, width: Int = 1920, height: Int = 1080) = SvpPlanner.plan(
+            SvpInput(23.976, 165.0, width, height, "bt.1886", 82_500, targetDivisor = divisor),
+        ) as SvpDecision.Interpolate
+        assertEquals(55_000, target(0).targetMilli)
+        assertEquals(165_000, target(1).targetMilli)
+        assertEquals(82_500, target(2).targetMilli)
+        assertEquals(82_500, target(2, 3840, 2160).targetMilli)
+        assertEquals(setOf(1, 2, 3, 4), SvpPlanner.targetRates(23.976, 165.0).keys)
+        assertEquals(setOf(1), SvpPlanner.targetRates(29.97, 60.0).keys)
+        assertTrue(SvpPlanner.targetRates(50.0, 165.0).isEmpty())
+    }
+
+    @Test
     fun startOptionsRespectTheDecoderPolicy() {
         val runtime = SvpRuntime(Paths.get("""C:\Program Files\SVP 4"""))
         assertTrue("hwdec=auto-copy" in runtime.playerStartOptions(0))

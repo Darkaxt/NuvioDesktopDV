@@ -25,8 +25,12 @@ internal class DesktopEnhancementChoices(
     override val choices: StateFlow<EnhancementChoices> = _choices.asStateFlow()
 
     @Synchronized
-    override fun choose(feature: EnhancementFeature, choice: EnhancementChoice) {
-        val next = _choices.value.choose(feature, choice)
+    override fun choose(feature: EnhancementFeature, choice: EnhancementChoice) = keep(_choices.value.choose(feature, choice))
+
+    @Synchronized
+    override fun chooseTargetRate(divisor: Int) = keep(_choices.value.chooseTarget(divisor))
+
+    private fun keep(next: EnhancementChoices) {
         storage.putString(KEY, next.encode())
         _choices.value = next
     }

@@ -63,6 +63,12 @@ internal class PerformanceWindow {
         return report.seconds >= JUDGE_SECONDS && report.lostShare >= LOST_SHARE && gpu >= report.budgetMillis * GPU_SHARE
     }
 
+    /** No frame lost for a whole window, and drawing took at most a third of the time per frame. */
+    fun hasRoom(report: PerformanceReport): Boolean {
+        val gpu = report.gpuMillis ?: return false
+        return report.seconds >= JUDGE_SECONDS && report.dropped + report.late == 0L && gpu <= report.budgetMillis * ROOM_SHARE
+    }
+
     private fun differs(a: Double, b: Double): Boolean = kotlin.math.abs(a - b) > b * 0.1
 
     companion object {
@@ -71,6 +77,7 @@ internal class PerformanceWindow {
         private const val JUDGE_SECONDS = 9
         private const val LOST_SHARE = 0.05
         private const val GPU_SHARE = 0.6
+        private const val ROOM_SHARE = 0.33
 
         /** Graphics time of a new frame from mpv's `vo-passes`, in milliseconds. */
         fun gpuMillis(voPasses: String): Double? = runCatching {

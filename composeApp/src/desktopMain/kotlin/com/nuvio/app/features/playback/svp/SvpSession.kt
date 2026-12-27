@@ -70,6 +70,8 @@ internal class SvpSession(
     @Volatile private var switchOffByFailure = false
     /** Turned off by [set], not by a failure. */
     val offByUser: Boolean get() = _enabled.value == false && !switchOffByFailure
+    /** The user's target rate as a divisor of the refresh rate; 0 is Auto. Followed at the next tick. */
+    @Volatile var targetDivisor = 0
     /** The latest live breach text, shown in the warning when the lowest target still falls behind. */
     @Volatile private var lastBreach: String? = null
 
@@ -350,7 +352,7 @@ internal class SvpSession(
         }
         val gamma = stringProperty("video-dec-params/gamma")
         val capabilityClass = SvpPlanner.capabilityClass(SvpPlanner.resolutionClass(width, height), gamma, backend)
-        val key = "${width}x$height|$sourceFps|$displayFps|$gamma|$bufferedFrames|${capability.breachedTargetMilli(capabilityClass)}"
+        val key = "${width}x$height|$sourceFps|$displayFps|$gamma|$bufferedFrames|${capability.breachedTargetMilli(capabilityClass)}|$targetDivisor"
         if (key == decidedKey && !bufferIncreaseRequested) return
         decidedKey = key
 
@@ -366,12 +368,12 @@ internal class SvpSession(
         }
 
         val learnedLimit = capability.breachedTargetMilli(capabilityClass)
-        val decision = SvpPlanner.plan(SvpInput(sourceFps, displayFps, width, height, gamma, learnedLimit, backend))
+        val decision = SvpPlanner.plan(SvpInput(sourceFps, displayFps, width, height, gamma, learnedLimit, backend, targetDivisor))
         metrics?.let { recordSource(it, width, height, sourceFps, gamma) }
         val current = inserted
         // Fell behind before at this (the lowest) target: advise, never block.
         val warning = if (decision is SvpDecision.Interpolate && learnedLimit != null && decision.targetMilli >= learnedLimit) {
-            fellBehindWarning(decision.targetFps)
+            fellBehindWarning(decision, displayFps)
         } else {
             null
         }
@@ -386,7 +388,7 @@ internal class SvpSession(
         }
         decision as SvpDecision.Interpolate
         metrics?.let { record ->
-            val unlimited = if (learnedLimit == null) decision else SvpPlanner.plan(SvpInput(sourceFps, displayFps, width, height, gamma, null, backend))
+            val unlimited = if (learnedLimit == null) decision else SvpPlanner.plan(SvpInput(sourceFps, displayFps, width, height, gamma, null, backend, targetDivisor))
             val limited = unlimited is SvpDecision.Interpolate && unlimited.targetMilli > decision.targetMilli
             record.onPlan(displayFps, decision.targetFps, decision.targetMilli, decision.capabilityClass, limited)
         }
@@ -525,7 +527,7 @@ internal class SvpSession(
         if (learned != null && active.targetMilli >= learned) {
             // Already at the lowest target and already recorded: only the warning's evidence changes.
             lastBreach = breach
-            _status.value = status.copy(warning = fellBehindWarning(active.targetFps))
+            _status.value = status.copy(warning = fellBehindWarning(active, doubleProperty("display-fps")))
             return
         }
         metrics?.onBreach()
@@ -595,9 +597,11 @@ internal class SvpSession(
 
     private fun filterPresent(): Boolean = stringProperty("vf").contains(SvpRuntime.FILTER_LABEL)
 
-    private fun fellBehindWarning(targetFps: Double): String {
+    private fun fellBehindWarning(running: SvpDecision.Interpolate, displayFps: Double?): String {
         val evidence = lastBreach?.let { " ($it)" } ?: " on an earlier video"
-        return "Fell behind at %.2f fps%s. Turn it off if motion stutters.".format(targetFps, evidence)
+        val lower = displayFps?.let { SvpPlanner.targetRates(running.sourceFps, it).values.filter { rate -> rate < running.targetMilli }.maxOrNull() }
+        val advice = if (lower == null) "Turn it off if motion stutters." else "Try %.1f fps if motion stutters.".format(lower / 1000.0)
+        return "Fell behind at %.2f fps%s. %s".format(running.targetFps, evidence, advice)
     }
 
     private fun removeFilter() {

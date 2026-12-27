@@ -29,6 +29,12 @@ Video Super Resolution out (P4). The technical rules there for scripts, budgets,
 - **E11 No regression.** Without a choice of the user, a video looks and starts as before, except that Auto
   picks the upscaler with anti-ringing, and debands animation only (before: every video). Playback never fails because of an enhancement.
 
+- **E12 Target frame rate.** Under Motion: Auto, or one of the display's refresh rate divisors that suit this video. A
+  chosen rate is kept above the size limits and learned limits of Auto; the row of the motion engine only warns and names the
+  next lower rate. It is remembered as a divisor, so it follows another display.
+- **E13 Room for more.** When no frame was lost for a whole window and drawing took at most a third of the time, FSRCNNX's
+  row says, as an estimate, that there is room for it.
+
 ## Features
 
 | Group | Feature | Auto runs it when |

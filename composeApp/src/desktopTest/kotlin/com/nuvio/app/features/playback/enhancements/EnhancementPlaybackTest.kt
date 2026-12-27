@@ -60,6 +60,10 @@ class EnhancementPlaybackTest {
         assertFalse(judged(12, 0, 5.0), "a long frame time without losses")
         assertFalse(judged(12, 20, 1.0), "losses the drawing did not cause")
         assertFalse(judged(4, 20, 5.0), "too short to judge")
+        fun room(lost: Int, gpu: Double) = PerformanceWindow().run { hasRoom(assertNotNull(play(12, lost, gpu))) }
+        assertTrue(room(0, 1.5))
+        assertFalse(room(1, 1.5))
+        assertFalse(room(0, 4.0))
     }
 
     @Test

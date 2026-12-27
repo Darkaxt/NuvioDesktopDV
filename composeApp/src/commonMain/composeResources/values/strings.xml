@@ -2877,6 +2877,8 @@
     <string name="enhancement_choice_on">On</string>
     <string name="enhancement_choice_off">Off</string>
     <string name="enhancement_recommended">Recommended for this video</string>
+    <string name="enhancement_target_rate">Target frame rate</string>
+    <string name="enhancement_target_rate_divided">Display refresh rate ÷ %1$d</string>
     <string name="enhancement_show_original">Hold to show the original</string>
     <string name="enhancement_performance">Last %1$d s: %2$s dropped, %3$s late</string>
     <string name="enhancement_performance_gpu">graphics %1$s of %2$s ms per frame</string>

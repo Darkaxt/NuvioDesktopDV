@@ -11,6 +11,7 @@ import com.nuvio.app.features.playback.classification.rememberAnimationToggle
 import com.nuvio.app.features.playback.classification.toTitleFacts
 import com.nuvio.app.features.playback.enhancements.ActiveEnhancementMenu
 import com.nuvio.app.features.playback.enhancements.EnhancementChoice
+import com.nuvio.app.features.playback.enhancements.EnhancementChoices
 import com.nuvio.app.features.playback.enhancements.EnhancementFeature
 import com.nuvio.app.features.playback.enhancements.EnhancementGroup
 import com.nuvio.app.features.playback.enhancements.EnhancementMenu
@@ -32,6 +33,7 @@ import nuvio.composeapp.generated.resources.enhancement_performance_gpu
 import nuvio.composeapp.generated.resources.enhancement_performance_waiting
 import nuvio.composeapp.generated.resources.enhancement_recommended
 import nuvio.composeapp.generated.resources.enhancement_show_original
+import nuvio.composeapp.generated.resources.enhancement_target_rate
 import nuvio.composeapp.generated.resources.player_enhancements_title
 import org.jetbrains.compose.resources.stringResource
 
@@ -67,6 +69,8 @@ data class PlayerControlEnhancementRow(
     val recommended: Boolean,
     val detail: String,
     val warning: String,
+    /** Its own labels instead of [PlayerControlEnhancementState.choiceLabels]. */
+    val options: List<String> = emptyList(),
 )
 
 /** The choices in drawing order; events carry the index. */
@@ -92,6 +96,10 @@ internal fun handleEnhancementEvent(type: String, value: Double): Boolean {
         return true
     }
     val id = type.removePrefix("enhancement:").takeIf { it != type } ?: return false
+    if (id == EnhancementChoices.TARGET_RATE_ID) {
+        controller?.chooseTargetRate(controller.menu.value?.targetRates?.getOrNull(value.toInt() - 1)?.divisor ?: 0)
+        return true
+    }
     val feature = EnhancementFeature.ofId(id)
     val choice = drawnChoices.getOrNull(value.toInt())
     if (feature != null && choice != null) controller?.choose(feature, choice)
@@ -160,9 +168,21 @@ private fun EnhancementMenu.groups(): List<PlayerControlEnhancementGroup> = Enha
                 detail = row.detail,
                 warning = row.warning,
             )
-        },
+        } + if (group == EnhancementGroup.Motion && targetRates.isNotEmpty()) listOf(targetRateRow()) else emptyList(),
     )
 }
+
+@Composable
+private fun EnhancementMenu.targetRateRow() = PlayerControlEnhancementRow(
+    id = EnhancementChoices.TARGET_RATE_ID,
+    label = stringResource(Res.string.enhancement_target_rate),
+    choice = targetRates.indexOfFirst { it.divisor == targetDivisor } + 1,
+    running = false,
+    recommended = false,
+    detail = "",
+    warning = "",
+    options = listOf(EnhancementChoice.Auto.label()) + targetRates.map { it.label },
+)
 
 @Composable
 internal fun EnhancementGroup.label(): String = stringResource(

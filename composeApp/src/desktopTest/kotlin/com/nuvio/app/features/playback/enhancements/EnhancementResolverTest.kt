@@ -82,6 +82,10 @@ class EnhancementResolverTest {
         val all = choices(Svp to Off, Fsrcnnx to On)
         assertEquals(all, EnhancementChoices.decode(all.encode()))
         assertEquals(choices(Svp to Off), EnhancementChoices.decode("svp=off;gone=on;debanding=maybe"))
+        val rate = all.chooseTarget(2)
+        assertEquals(rate, EnhancementChoices.decode(rate.encode()))
+        assertEquals(2, rate.choose(Svp, On).targetDivisor)
+        assertEquals(0, EnhancementChoices.decode("target_fps=9").targetDivisor)
     }
 
     @Test

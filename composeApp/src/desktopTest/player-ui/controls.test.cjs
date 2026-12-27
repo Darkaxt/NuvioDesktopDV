@@ -216,7 +216,11 @@ const enhancement = (overrides = {}) => ({
   visible: true, panelTitle: "Enhancements", picture: "1920×1080 SDR → 3440×1440", performance: "Last 10 s: 0 dropped, 0 late",
   recommendedLabel: "Recommended for this video", choiceLabels: ["Auto", "Off", "On"], originalLabel: "Hold to show the original",
   groups: [
-    { title: "Motion", rows: [{ id: "svp", label: "SVP 4", choice: 1, running: false, recommended: true, detail: "", warning: "" }] },
+    { title: "Motion", rows: [
+      { id: "svp", label: "SVP 4", choice: 1, running: false, recommended: true, detail: "", warning: "" },
+      { id: "target_fps", label: "Target frame rate", choice: 2, running: false, recommended: false, detail: "", warning: "",
+        options: ["Auto", "164.9", "82.5", "55", "41.2"] },
+    ] },
     { title: "Upscaling", rows: [
       { id: "ewa_lanczos", label: "EWA Lanczos Sharp", choice: 0, running: false, recommended: true, detail: "FSRCNNX is used", warning: "" },
       { id: "fsrcnnx", label: "FSRCNNX", choice: 2, running: true, recommended: false, detail: "", warning: "" },
@@ -243,6 +247,17 @@ test("each enhancement has its own choice, and live figures keep the focus", asy
   await showEnhancements(page, enhancement({ performance: "Last 10 s: 9 dropped, 0 late" }));
   assert.equal(await page.locator("#enhancementPerformance").textContent(), "Last 10 s: 9 dropped, 0 late");
   assert.equal(await choice("fsrcnnx", 1).evaluate(el => el === document.activeElement), true);
+});
+
+test("the target frame rate offers this video's own rates", async t => {
+  const page = await player(t);
+  await showEnhancements(page, enhancement());
+  const rates = page.locator('[data-feature="target_fps"] .enhancement-choice');
+  assert.deepEqual(await rates.allTextContents(), ["Auto", "164.9", "82.5", "55", "41.2"]);
+  assert.equal(await rates.nth(2).getAttribute("aria-pressed"), "true");
+  await page.evaluate(() => { window.events.length = 0; });
+  await rates.nth(3).click();
+  assert.deepEqual(await page.evaluate(() => window.events.filter(e => e.type.startsWith("enhancement"))), [{ type: "enhancement:target_fps", value: 3 }]);
 });
 
 test("the original picture shows only while its button is held", async t => {

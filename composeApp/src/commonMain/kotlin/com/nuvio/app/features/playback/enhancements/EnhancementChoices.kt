@@ -45,7 +45,11 @@ enum class EnhancementFeature(
 enum class EnhancementChoice { Auto, On, Off }
 
 /** The user's choice per feature; a feature without an entry is on Auto. */
-data class EnhancementChoices(private val values: Map<EnhancementFeature, EnhancementChoice> = emptyMap()) {
+data class EnhancementChoices(
+    private val values: Map<EnhancementFeature, EnhancementChoice> = emptyMap(),
+    /** Interpolate to the display's refresh rate divided by this; 0 is Auto. */
+    val targetDivisor: Int = 0,
+) {
     operator fun get(feature: EnhancementFeature): EnhancementChoice = values[feature] ?: EnhancementChoice.Auto
 
     /** On or Auto. */
@@ -62,18 +66,29 @@ data class EnhancementChoices(private val values: Map<EnhancementFeature, Enhanc
         } else {
             values
         }
-        return EnhancementChoices(kept - feature + if (choice == EnhancementChoice.Auto) emptyMap() else mapOf(feature to choice))
+        return copy(values = kept - feature + if (choice == EnhancementChoice.Auto) emptyMap() else mapOf(feature to choice))
     }
 
+    fun chooseTarget(divisor: Int): EnhancementChoices = copy(targetDivisor = divisor.takeIf { it in 1..MAX_TARGET_DIVISOR } ?: 0)
+
     fun encode(): String = values.entries.sortedBy { it.key.ordinal }
-        .joinToString(";") { "${it.key.id}=${it.value.name.lowercase()}" }
+        .map { "${it.key.id}=${it.value.name.lowercase()}" }
+        .plus(if (targetDivisor == 0) emptyList() else listOf("$TARGET_RATE_ID=$targetDivisor"))
+        .joinToString(";")
 
     companion object {
+        const val MAX_TARGET_DIVISOR = 4
+        const val TARGET_RATE_ID = "target_fps"
+
         /** Unknown features and values (another version) are left out. */
         fun decode(text: String): EnhancementChoices = text.split(';').fold(EnhancementChoices()) { choices, entry ->
             val feature = EnhancementFeature.ofId(entry.substringBefore('='))
             val choice = EnhancementChoice.entries.firstOrNull { it.name.lowercase() == entry.substringAfter('=', "") }
-            if (feature == null || choice == null) choices else choices.choose(feature, choice)
+            when {
+                entry.startsWith("$TARGET_RATE_ID=") -> choices.chooseTarget(entry.substringAfter('=').toIntOrNull() ?: 0)
+                feature == null || choice == null -> choices
+                else -> choices.choose(feature, choice)
+            }
         }
 
         /**
