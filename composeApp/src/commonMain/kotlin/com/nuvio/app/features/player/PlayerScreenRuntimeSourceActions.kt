@@ -249,6 +249,24 @@ internal fun PlayerScreenRuntime.saveP2pStreamForReuse(
     )
 }
 
+/**
+ * Whether [stream] is the torrent offer being played. Another add-on can offer the same torrent with its
+ * own trackers, so the torrent alone does not tell.
+ */
+internal fun PlayerScreenRuntime.isActiveTorrentOffer(stream: StreamItem): Boolean =
+    activeTorrentInfoHash != null && activeTorrentInfoHash == stream.p2pInfoHash &&
+        activeTorrentFileIdx == stream.p2pFileIdx && activeTorrentFilename == stream.behaviorHints.filename &&
+        activeProviderAddonId == stream.addonId && activeTorrentTrackers == stream.p2pTrackers
+
+/** Starts the torrent again after an error, where it stopped. */
+internal fun PlayerScreenRuntime.retryActiveTorrent() {
+    if (activeTorrentInfoHash == null) return
+    keepPositionForReload()
+    flushWatchProgress()
+    P2pStreamingEngine.stopStream()
+    p2pStartAttempt++
+}
+
 internal fun PlayerScreenRuntime.switchToP2pSourceStream(stream: StreamItem) {
     val infoHash = stream.p2pInfoHash ?: return
     if (!P2pSettingsRepository.isVisible) return
@@ -256,13 +274,9 @@ internal fun PlayerScreenRuntime.switchToP2pSourceStream(stream: StreamItem) {
         pendingP2pSwitch = PendingPlayerP2pSwitch(stream = stream, episode = null, isAutoPlay = false)
         return
     }
-    // Already playing or starting. After an error, choosing it again is a new try. Another add-on can offer
-    // the same torrent with its own trackers and subtitles.
-    if (
-        errorMessage == null && activeTorrentInfoHash == infoHash && activeTorrentFileIdx == stream.p2pFileIdx &&
-        activeTorrentFilename == stream.behaviorHints.filename && activeProviderAddonId == stream.addonId &&
-        activeTorrentTrackers == stream.p2pTrackers && externalSubtitles == stream.externalSubtitles
-    ) {
+    // Already playing or starting. After an error, choosing it again is a new try. One resumed from its saved
+    // link has no subtitles of its own yet, and gets them this way.
+    if (errorMessage == null && isActiveTorrentOffer(stream) && externalSubtitles == stream.externalSubtitles) {
         activeSourceIdentityKey = stream.playerSourceIdentityKey() ?: activeSourceIdentityKey
         return
     }

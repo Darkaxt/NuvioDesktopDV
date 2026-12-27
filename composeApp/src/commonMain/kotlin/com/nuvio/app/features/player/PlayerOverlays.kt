@@ -47,6 +47,7 @@ import com.nuvio.app.core.ui.NuvioAsyncImage as AsyncImage
 import com.nuvio.app.core.ui.NuvioBackButton
 import com.nuvio.app.core.ui.nuvioTypeScale
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.action_retry
 import nuvio.composeapp.generated.resources.compose_player_episode_code_full
 import nuvio.composeapp.generated.resources.compose_player_go_back
 import nuvio.composeapp.generated.resources.compose_player_playback_error
@@ -285,6 +286,7 @@ internal fun PauseMetadataOverlay(
 internal fun ErrorModal(
     message: String,
     onPlayWithoutAudio: (() -> Unit)? = null,
+    onRetry: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     Box(
@@ -315,42 +317,37 @@ internal fun ErrorModal(
                 overflow = TextOverflow.Ellipsis,
             )
             if (onPlayWithoutAudio != null) {
-                Surface(
-                    modifier = Modifier
-                        .widthIn(min = 180.dp, max = 260.dp)
-                        .clickable(onClick = onPlayWithoutAudio),
-                    color = MaterialTheme.colorScheme.primary,
-                    shape = RoundedCornerShape(12.dp),
-                ) {
-                    Text(
-                        text = stringResource(Res.string.compose_player_play_without_audio),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 12.dp),
-                        style = MaterialTheme.nuvioTypeScale.bodyLg.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        textAlign = TextAlign.Center,
-                    )
-                }
+                ErrorModalButton(stringResource(Res.string.compose_player_play_without_audio), onPlayWithoutAudio)
             }
-            Surface(
-                modifier = Modifier
-                    .padding(top = 4.dp)
-                    .widthIn(min = 180.dp, max = 260.dp)
-                    .clickable(onClick = onDismiss),
-                color = MaterialTheme.colorScheme.primary,
-                shape = RoundedCornerShape(12.dp),
-            ) {
-                Text(
-                    text = stringResource(Res.string.compose_player_go_back),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 12.dp),
-                    style = MaterialTheme.nuvioTypeScale.bodyLg.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onPrimary,
-                    textAlign = TextAlign.Center,
-                )
+            if (onRetry != null) {
+                ErrorModalButton(stringResource(Res.string.action_retry), onRetry)
             }
+            ErrorModalButton(
+                label = stringResource(Res.string.compose_player_go_back),
+                onClick = onDismiss,
+                modifier = Modifier.padding(top = 4.dp),
+            )
         }
+    }
+}
+
+@Composable
+private fun ErrorModalButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier
+            .widthIn(min = 180.dp, max = 260.dp)
+            .clickable(onClick = onClick),
+        color = MaterialTheme.colorScheme.primary,
+        shape = RoundedCornerShape(12.dp),
+    ) {
+        Text(
+            text = label,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 12.dp),
+            style = MaterialTheme.nuvioTypeScale.bodyLg.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.onPrimary,
+            textAlign = TextAlign.Center,
+        )
     }
 }

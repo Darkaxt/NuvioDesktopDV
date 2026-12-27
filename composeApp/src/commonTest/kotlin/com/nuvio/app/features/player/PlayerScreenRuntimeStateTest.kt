@@ -18,6 +18,8 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
+private const val TORRENT_HASH = "0123456789abcdef0123456789abcdef01234567"
+
 class PlayerScreenRuntimeStateTest {
 
     @AfterTest
@@ -112,6 +114,43 @@ class PlayerScreenRuntimeStateTest {
 
         assertFalse(first == runtime.activePlaybackKey)
         assertEquals(first.sourceIdentity, runtime.activePlaybackKey.sourceIdentity)
+    }
+
+    @Test
+    fun onlyTheChosenOfferOfATorrentIsTheActiveOne() {
+        fun offer(addon: String, tracker: String) =
+            StreamItem(addonName = addon, addonId = addon, infoHash = TORRENT_HASH, fileIdx = 1, sources = listOf("tracker:$tracker"))
+        val first = offer("first", "udp://one.example:80")
+        val second = offer("second", "udp://two.example:80")
+        val runtime = PlayerScreenRuntime(testPlayerScreenArgs())
+        assertFalse(runtime.isActiveTorrentOffer(first))
+
+        listOf(first to second, second to first).forEach { (chosen, other) ->
+            runtime.activeTorrentInfoHash = chosen.p2pInfoHash
+            runtime.activeTorrentFileIdx = chosen.p2pFileIdx
+            runtime.activeTorrentTrackers = chosen.p2pTrackers
+            runtime.activeProviderAddonId = chosen.addonId
+            assertTrue(runtime.isActiveTorrentOffer(chosen))
+            assertFalse(runtime.isActiveTorrentOffer(other))
+        }
+    }
+
+    @Test
+    fun retryingATorrentThatNeverStartedKeepsTheRequestedStart() = runTest {
+        val runtime = PlayerScreenRuntime(testPlayerScreenArgs()).apply {
+            scope = backgroundScope
+            activeTorrentInfoHash = TORRENT_HASH
+            activeInitialPositionMs = 120_000L
+            initialSeekApplied = false
+            initialLoadCompleted = true
+        }
+        val failed = runtime.activePlaybackKey
+
+        runtime.retryActiveTorrent()
+
+        assertFalse(failed == runtime.activePlaybackKey)
+        assertEquals(TORRENT_HASH, runtime.activeTorrentInfoHash)
+        assertEquals(120_000L, runtime.activeInitialPositionMs)
     }
 
     @Test

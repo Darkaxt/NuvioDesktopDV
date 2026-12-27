@@ -224,6 +224,7 @@ internal fun StreamDestination(
             sourceUrl = sentinelUrl,
             sourceHeaders = emptyMap(),
             sourceResponseHeaders = emptyMap(),
+            externalSubtitles = stream.externalSubtitles,
             streamType = stream.streamType,
             logo = launch.logo,
             poster = launch.poster,

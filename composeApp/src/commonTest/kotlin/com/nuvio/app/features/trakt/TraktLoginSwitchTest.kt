@@ -10,6 +10,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import com.nuvio.app.features.addons.RawHttpResponse
 import com.nuvio.app.isDesktop
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 
@@ -228,8 +229,113 @@ class TraktLoginSwitchTest {
         assertEquals("bob-token", stored(2).accessToken)
     }
 
+    @Test
+    fun `an approval that is on its way when its profile returns is kept`() = runBlocking {
+        if (!isDesktop) return@runBlocking
+        val asked = CompletableDeferred<Unit>()
+        val approved = CompletableDeferred<Unit>()
+        auth.postRaw = { _, _ ->
+            // Trakt has given the sign-in away: whoever asks again is refused.
+            if (asked.complete(Unit)) {
+                approved.await()
+                answer(200, CAROL_TOKEN)
+            } else {
+                answer(410)
+            }
+        }
+        auth.getText = { _, _ -> "{}" }
+        askForDevice(1, "code")
+        val first = assertNotNull(auth.deviceJob)
+        asked.await()
+
+        switchTo(2)
+        switchTo(1)
+        val second = assertNotNull(auth.deviceJob)
+        approved.complete(Unit)
+        first.join()
+        second.join()
+
+        assertEquals("carol-token", stored(1).accessToken)
+        assertTrue(auth.isAuthenticated.value)
+        assertFalse(auth.uiState.value.isLoading)
+        assertNull(auth.uiState.value.errorMessage)
+    }
+
+    @Test
+    fun `an accepted device sign-in is busy and cannot be cancelled while its account is asked for`() = runBlocking {
+        if (!isDesktop) return@runBlocking
+        val asked = CompletableDeferred<Unit>()
+        val answered = CompletableDeferred<Unit>()
+        auth.postRaw = { _, _ -> answer(200, CAROL_TOKEN) }
+        auth.getText = { _, _ ->
+            asked.complete(Unit)
+            answered.await()
+            "{}"
+        }
+        askForDevice(1, "code")
+        asked.await()
+        assertTrue(auth.uiState.value.isLoading)
+
+        auth.onCancelAuthorization(1)
+        assertTrue(auth.uiState.value.isLoading)
+        answered.complete(Unit)
+        assertNotNull(auth.deviceJob).join()
+
+        assertEquals("carol-token", stored(1).accessToken)
+        assertFalse(auth.uiState.value.isLoading)
+    }
+
+    @Test
+    fun `an old attempt's approval leaves a newer attempt busy`() = runBlocking {
+        if (!isDesktop) return@runBlocking
+        val asked = CompletableDeferred<Unit>()
+        val approved = CompletableDeferred<Unit>()
+        val codeAnswered = CompletableDeferred<Unit>()
+        auth.postRaw = { url, _ ->
+            if (url.endsWith("/oauth/device/code")) {
+                codeAnswered.await()
+                answer(500)
+            } else {
+                asked.complete(Unit)
+                approved.await()
+                answer(200, CAROL_TOKEN)
+            }
+        }
+        askForDevice(1, "code")
+        val old = assertNotNull(auth.deviceJob)
+        asked.await()
+        auth.onCancelAuthorization(1)
+        auth.onConnectRequested(1)
+        assertTrue(auth.uiState.value.isLoading)
+
+        approved.complete(Unit)
+        old.join()
+
+        assertTrue(auth.uiState.value.isLoading)
+        assertFalse(stored(1).isAuthenticated)
+        codeAnswered.complete(Unit)
+        assertNotNull(auth.deviceJob).join()
+        assertFalse(auth.uiState.value.isLoading)
+    }
+
+    @Test
+    fun `a late read for the profile that was left does not bring it back`() = runBlocking {
+        switchTo(2)
+
+        assertNull(auth.authorizedHeaders(1))
+        assertNull(auth.refreshUserSettings(1))
+
+        assertEquals("bob", auth.uiState.value.username)
+        assertEquals("Bearer bob-token", auth.authorizedHeaders()?.get("Authorization"))
+    }
+
     /** Loads [profileId] with an unanswered device code and waits until its sign-in is over. */
     private suspend fun waitForDevice(profileId: Int, code: String) {
+        askForDevice(profileId, code)
+        assertNotNull(auth.deviceJob).join()
+    }
+
+    private fun askForDevice(profileId: Int, code: String) {
         payloads[profileId] = traktTestJson.encodeToString(
             TraktAuthState(
                 pendingDeviceCode = code,
@@ -239,7 +345,6 @@ class TraktLoginSwitchTest {
             ),
         )
         switchTo(profileId)
-        assertNotNull(auth.deviceJob).join()
     }
 
     private fun answer(status: Int, body: String = "") = RawHttpResponse(status, "", "", body, emptyMap())

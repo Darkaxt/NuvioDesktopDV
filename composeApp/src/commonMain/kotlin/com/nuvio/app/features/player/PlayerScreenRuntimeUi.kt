@@ -1874,16 +1874,14 @@ private fun formatStreamVideoSize(bytes: Long?): String {
 }
 
 private fun PlayerScreenRuntime.isCurrentPlayerControlStream(stream: StreamItem): Boolean {
+    if (activeTorrentInfoHash != null) return isActiveTorrentOffer(stream)
     val activeKey = activeSourceIdentityKey
     val streamKey = stream.playerSourceIdentityKey()
     if (activeKey != null) {
         return streamKey == activeKey
     }
     val directUrl = stream.playableDirectUrl
-    if (directUrl != null && directUrl == activeSourceUrl) return true
-    val infoHash = stream.p2pInfoHash
-    if (infoHash != null && infoHash == activeTorrentInfoHash) return true
-    return false
+    return directUrl != null && directUrl == activeSourceUrl
 }
 
 @Composable
@@ -2210,6 +2208,7 @@ private fun BoxScope.RenderPlaybackOverlays(
             } else {
                 null
             },
+            onRetry = if (activeTorrentInfoHash != null) ({ retryActiveTorrent() }) else null,
             onDismissError = { requestBack() },
         )
     }
