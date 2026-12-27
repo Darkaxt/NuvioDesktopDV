@@ -1,6 +1,8 @@
 package com.nuvio.app.features.translation
 
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -22,13 +24,14 @@ internal data class CommentTranslationSettings(
 /** What a comment is translated from and to; null in [CommentTranslations.pairFor] when it stays as it is. */
 internal data class LanguagePair(val from: String, val to: String)
 
+/** What a translation belongs to: the exact text and languages. */
+internal data class TranslationKey(val text: String, val pair: LanguagePair)
+
 /** The translated comments of this run. Used from the main thread; the translator does its work elsewhere. */
 internal class CommentTranslations(
     val translator: OnDeviceTranslator,
     private val clock: TimeSource = TimeSource.Monotonic,
 ) {
-    private data class Key(val text: String, val pair: LanguagePair)
-
     private val _settings = MutableStateFlow(loadSettings())
     val settings: StateFlow<CommentTranslationSettings> = _settings.asStateFlow()
 
@@ -36,7 +39,10 @@ internal class CommentTranslations(
     private val _originals = MutableStateFlow<Set<Long>>(emptySet())
     val originals: StateFlow<Set<Long>> = _originals.asStateFlow()
 
-    private val results = LinkedHashMap<Key, String>()
+    /** The latest translations, oldest first; the list and the sheet both follow them. */
+    private val _results = MutableStateFlow<Map<TranslationKey, String>>(emptyMap())
+    val results: StateFlow<Map<TranslationKey, String>> = _results.asStateFlow()
+
     private val refused = mutableMapOf<LanguagePair, kotlin.time.TimeMark>()
     private val preparing = Mutex()
     private val translating = Mutex()
@@ -52,7 +58,7 @@ internal class CommentTranslations(
         return LanguagePair(from, to)
     }
 
-    fun known(text: String, pair: LanguagePair): String? = results[Key(text, pair)]
+    fun known(text: String, pair: LanguagePair): String? = _results.value[TranslationKey(text, pair)]
 
     suspend fun isReady(pair: LanguagePair): Boolean = translator.isReady(pair.from, pair.to)
 
@@ -64,6 +70,7 @@ internal class CommentTranslations(
         known(text, pair)?.let { return it }
         if (!isReady(pair)) {
             preparing.withLock {
+                currentCoroutineContext().ensureActive()
                 refused[pair]?.let { if (it.elapsedNow() < RETRY_AFTER) error("The language pack is not available") }
                 withContext(NonCancellable) {
                     try {
@@ -77,11 +84,14 @@ internal class CommentTranslations(
             }
         }
         return translating.withLock {
+            // Neither the end of a download nor a free lock notices that the reader has moved on.
+            currentCoroutineContext().ensureActive()
             known(text, pair) ?: withContext(NonCancellable) {
                 val translated = translator.translate(text, pair.from, pair.to)
                 check(translated.isNotBlank()) { "The translation is empty" }
-                results[Key(text, pair)] = translated
-                if (results.size > KEPT) results.remove(results.keys.first())
+                _results.update { known ->
+                    (known + (TranslationKey(text, pair) to translated)).let { if (it.size > KEPT) it - it.keys.first() else it }
+                }
                 translated
             }
         }

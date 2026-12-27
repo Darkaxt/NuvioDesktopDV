@@ -12,6 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
+import com.nuvio.app.features.settings.ThemeSettingsRepository
 import com.nuvio.app.features.trakt.TraktCommentReview
 import kotlinx.coroutines.CancellationException
 import nuvio.composeapp.generated.resources.Res
@@ -35,24 +36,31 @@ private sealed interface Progress {
 
 /**
  * The translation of [comment], or null when it is shown as it is. [readable] is false while a spoiler is hidden:
- * then nothing of it is translated either.
+ * then nothing of it is translated either. [appLanguage] changes when the user chooses another one.
  */
 @Composable
-internal fun rememberTranslatedComment(comment: TraktCommentReview, readable: Boolean): TranslatedComment? {
-    val translations = CommentTranslations.shared ?: return null
-    if (!readable) return null
+internal fun rememberTranslatedComment(
+    comment: TraktCommentReview,
+    readable: Boolean,
+    translations: CommentTranslations? = CommentTranslations.shared,
+    appLanguage: Any = ThemeSettingsRepository.selectedAppLanguage.collectAsState().value,
+): TranslatedComment? {
+    if (translations == null || !readable) return null
     val settings by translations.settings.collectAsState()
-    val target = translations.target(settings)
+    val target = remember(settings, appLanguage) { translations.target(settings) }
     val pair = remember(comment.comment, comment.language, settings, target) {
         translations.pairFor(comment.language, comment.comment, settings)
     } ?: return null
     var attempt by remember(comment.id) { mutableStateOf(0) }
     // Remembered per text and languages, so another comment never shows the previous one's result.
     var progress by remember(comment.comment, pair) {
-        mutableStateOf<Progress>(translations.known(comment.comment, pair)?.let { Progress.Done(it) } ?: Progress.Translating)
+        mutableStateOf<Progress>(Progress.Translating)
     }
-    LaunchedEffect(comment.comment, pair, attempt) {
-        if (progress is Progress.Done) return@LaunchedEffect
+    // A result reaches every place that shows the comment, also one whose own try failed.
+    val results by translations.results.collectAsState()
+    val known = results[TranslationKey(comment.comment, pair)]
+    LaunchedEffect(comment.comment, pair, attempt, known == null) {
+        if (known != null || progress is Progress.Done) return@LaunchedEffect
         progress = try {
             progress = if (translations.isReady(pair)) Progress.Translating else Progress.Downloading
             Progress.Done(translations.translate(comment.comment, pair))
@@ -63,8 +71,8 @@ internal fun rememberTranslatedComment(comment: TraktCommentReview, readable: Bo
         }
     }
     val originals by translations.originals.collectAsState()
-    val language = remember(pair.from, target) { translations.translator.languageName(pair.from) }
-    return when (val state = progress) {
+    val language = remember(pair.from, appLanguage) { translations.translator.languageName(pair.from) }
+    return when (val state = known?.let { Progress.Done(it) } ?: progress) {
         is Progress.Done -> {
             val original = comment.id in originals
             TranslatedComment(

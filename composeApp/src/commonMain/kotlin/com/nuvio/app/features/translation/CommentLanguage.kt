@@ -24,6 +24,16 @@ internal object CommentLanguage {
     /** Languages that are never written in Latin letters; Serbian is written in both. */
     private val notLatin = Script.entries.flatMap { it.languages }.toSet() - "sr"
 
+    /** The packs' languages in Latin letters. */
+    private val latin = setOf(
+        "af", "az", "bs", "ca", "cs", "da", "de", "en", "es", "et", "eu", "fi", "fr", "gl", "hr", "hu", "id", "is", "it",
+        "lt", "lv", "ms", "nb", "nl", "pl", "pt", "ro", "sk", "sl", "sq", "sr", "sv", "tl", "tr", "vi",
+    )
+
+    fun isNeverLatin(code: String): Boolean = code in notLatin
+
+    fun isLatin(char: Char): Boolean = char.isLetter() && Script.Latin.ranges.any { char.code in it }
+
     /** The translator's code for a language tag; null without one. */
     fun packCode(tag: String?): String? {
         val parts = tag?.trim()?.lowercase()?.replace('_', '-')?.split('-')?.filter { it.isNotEmpty() } ?: return null
@@ -37,14 +47,23 @@ internal object CommentLanguage {
         }
     }
 
+    /** Letters that make a word rather than a stray sign. */
+    private const val WORD = 2
+
+    private val VOWEL_SIGNS = setOf(CharCategory.NON_SPACING_MARK, CharCategory.COMBINING_SPACING_MARK)
+
     /** True for one language in two spellings of its tag ("pt" and "pt-BR", "zh-Hans" and "zh-Hant"). */
     fun same(a: String, b: String): Boolean = packCode(a)?.substringBefore('-') == packCode(b)?.substringBefore('-')
 
     /** Null when it cannot be told, or when the text is a transcription no translator reads. */
     fun of(tag: String?, text: String): String? {
         val counts = IntArray(Script.entries.size)
-        text.split(' ', '\n', '\t').filterNot { it.startsWith("http") || it.startsWith("@") }.forEach { word ->
-            word.forEach { letter -> Script.entries.indexOfFirst { script -> script.ranges.any { letter.code in it } }.let { if (it >= 0) counts[it]++ } }
+        val references = references(text)
+        text.forEachIndexed { index, char ->
+            // Vowel signs count like letters; digits have a script too, but are nothing to translate.
+            if (!(char.isLetter() || char.category in VOWEL_SIGNS) || references.any { index in it }) return@forEachIndexed
+            val script = Script.entries.indexOfFirst { script -> script.ranges.any { char.code in it } }
+            if (script >= 0) counts[script]++
         }
         // Japanese mixes both; Chinese has no kana.
         if (counts[Script.Kana.ordinal] > 0) {
@@ -56,9 +75,15 @@ internal object CommentLanguage {
         val script = Script.entries[counts.indexOfFirst { it == most }]
         val tagged = packCode(tag)
         return when {
-            script == Script.Latin -> tagged?.takeIf { it !in notLatin }
+            script == Script.Latin && tagged !in notLatin -> tagged
+            // Mostly Latin letters: a transcription, unless there are real words of the tagged language as well.
+            script == Script.Latin -> tagged.takeIf {
+                Script.entries.sumOf { if (tagged in it.languages) counts[it.ordinal] else 0 } >= WORD
+            }
             tagged in script.languages -> tagged
-            else -> script.fallback
+            tagged == null || tagged in latin || tagged in notLatin -> script.fallback
+            // A language without a pack that may well use these letters, such as Macedonian or Nepali.
+            else -> tagged
         }
     }
 }

@@ -50,6 +50,50 @@ class DesktopTranslatorTest {
         }
     }
 
+    @Test
+    fun aDamagedFileIsNoticedAndFetchedAgain() = withFolder { dir ->
+        fun pinned(kind: String) = TranslationPack.File(kind, "$kind.bin", kind.length.toLong(), sha256(kind), kind)
+        val pack = TranslationPack("ml", "en", "1", listOf(pinned("model"), pinned("vocab"), pinned("lex")))
+        val fetched = mutableListOf<String>()
+        fun start(online: Boolean) = DesktopTranslator(
+            dir.resolve("translation"),
+            DesktopStorage.Store(dir.resolve("settings.properties")),
+            listOf(pack),
+            pinned("program"),
+        ) { _, target, _, _ ->
+            if (!online) throw IOException("offline")
+            fetched += target.fileName.toString()
+            Files.createDirectories(target.parent)
+            Files.writeString(target, target.fileName.toString().removeSuffix(".bin"))
+        }
+        runBlocking {
+            start(online = true).prepare("ml", "en")
+            assertEquals(listOf("program.bin", "model.bin", "vocab.bin", "lex.bin"), fetched)
+            start(online = false).run {
+                assertTrue(isReady("ml", "en"))
+                prepare("ml", "en")
+            }
+            val vocabulary = dir.resolve("translation/packs/ml-en-1/vocab.bin")
+            // Cut short, gone, and the same size with other contents.
+            listOf<() -> Unit>(
+                { Files.writeString(vocabulary, "vo") },
+                { Files.delete(vocabulary) },
+                { Files.writeString(vocabulary, "vocaX") },
+            ).forEach { damage ->
+                damage()
+                fetched.clear()
+                val translator = start(online = true)
+                assertFalse(translator.isReady("ml", "en"))
+                translator.prepare("ml", "en")
+                assertEquals(listOf("vocab.bin"), fetched)
+                assertTrue(translator.isReady("ml", "en"))
+            }
+        }
+    }
+
+    private fun sha256(text: String) =
+        java.security.MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
+
     /** The real translator with real packs; on the build server only (NUVIO_TRANSLATION_LIVE). */
     @Test
     fun theRealTranslatorTranslatesAndWorksOffline() = withFolder { dir ->
@@ -62,8 +106,9 @@ class DesktopTranslatorTest {
             println("LIVE ml>en: $english")
             assertTrue(Regex("(?i)good|great|nice").containsMatchIn(english) && Regex("(?i)movie|film").containsMatchIn(english), english)
             assertTrue(" 😍\n" in english, english)
-            val mixed = online.translate("Super movie! ഇത് വളരെ നല്ല സിനിമയാണ്.", "ml", "en")
+            val mixed = online.translate("Super movie! ഇത് വളരെ നല്ല സിനിമയാണ്. #Oppenheimer", "ml", "en")
             println("LIVE mixed: $mixed")
+            assertTrue(mixed.startsWith("Super movie! ") && mixed.endsWith(" #Oppenheimer"), mixed)
             assertTrue(Regex("(?i)good|great|nice").containsMatchIn(mixed), mixed)
             // A pack that arrives while the program runs, and two packs in a row.
             online.prepare("pt", "de")

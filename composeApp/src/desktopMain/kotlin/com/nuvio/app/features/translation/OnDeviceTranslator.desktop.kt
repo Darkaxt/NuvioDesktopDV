@@ -10,7 +10,8 @@ import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.util.Locale
-import kotlin.io.path.exists
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.io.path.inputStream
 import kotlin.io.path.isRegularFile
 import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.name
@@ -29,13 +30,17 @@ internal class DesktopTranslator(
     private val root: Path,
     private val store: DesktopStorage.Store,
     private val packs: List<TranslationPack> = TranslationPack.all,
+    private val program: TranslationPack.File = PROGRAM,
     private val download: (url: String, target: Path, size: Long, sha256: String) -> Unit = ::downloadPinned,
 ) : OnDeviceTranslator {
     private val log = Logger.withTag("Translation")
     private val packsDir = root.resolve("packs")
     private val resultsDir = root.resolve("results")
-    private val exe = root.resolve("engine").resolve(ENGINE_NAME)
+    private val exe = root.resolve("engine").resolve(program.name)
     private val engine = TranslationEngine(exe, packsDir, root)
+
+    /** Files whose contents were checked since the app started. */
+    private val checked = ConcurrentHashMap.newKeySet<Path>()
 
     override val languages: List<String> = packs.flatMap { listOf(it.from, it.to) }.distinct()
 
@@ -52,8 +57,11 @@ internal class DesktopTranslator(
 
     override suspend fun prepare(from: String, to: String) = withContext(Dispatchers.IO) {
         val missing = chain(from, to).filterNot(::installed)
-        if (!hasEngine()) download(ENGINE_URL, exe, ENGINE_SIZE, ENGINE_SHA256)
-        if (missing.isEmpty()) return@withContext
+        val hasEngine = hasEngine()
+        if (hasEngine && missing.isEmpty()) return@withContext
+        // A running program would hold on to the files that are replaced.
+        engine.stop()
+        if (!hasEngine) download(program.location, exe, program.size, program.sha256)
         missing.forEach(::install)
         engine.stop()
     }
@@ -62,7 +70,13 @@ internal class DesktopTranslator(
         val chain = chain(from, to)
         val earlier = resultsDir.resolve(sha256("${chain.joinToString { it.folder }}\n$text") + ".txt")
         if (earlier.isRegularFile()) return@withContext earlier.readText()
-        val translated = translationPieces(text).joinToString("") { if (it.translate) engine.translate(it.text, from, to) else it.text }
+        val translated = try {
+            translationPieces(text, from).joinToString("") { if (it.translate) engine.translate(it.text, from, to) else it.text }
+        } catch (failure: Exception) {
+            // Perhaps a file was damaged meanwhile: the next try looks at them again.
+            checked.clear()
+            throw failure
+        }
         runCatching { keep(earlier, translated) }.onFailure { log.w(it) { "translation not kept" } }
         translated
     }
@@ -73,10 +87,23 @@ internal class DesktopTranslator(
     private fun chain(from: String, to: String): List<TranslationPack> =
         TranslationPack.chain(from, to, packs) ?: error("No language pack for $from to $to")
 
-    private fun hasEngine(): Boolean = exe.isRegularFile() && Files.size(exe) == ENGINE_SIZE
+    private fun hasEngine(): Boolean = intact(exe, program)
 
     /** The description is written last, so a pack half there is never taken for one. */
-    private fun installed(pack: TranslationPack): Boolean = packsDir.resolve(pack.folder).resolve(DESCRIPTION).isRegularFile()
+    private fun installed(pack: TranslationPack): Boolean {
+        val dir = packsDir.resolve(pack.folder)
+        return holds(dir.resolve(DESCRIPTION), pack.modelInfo()) && holds(dir.resolve(CONFIG), pack.config()) &&
+            pack.files.all { intact(dir.resolve(it.name), it) }
+    }
+
+    private fun holds(file: Path, text: String): Boolean = runCatching { file.isRegularFile() && file.readText() == text }.getOrDefault(false)
+
+    /** The size is looked at every time, the contents once per run and again after a failure. */
+    private fun intact(file: Path, pinned: TranslationPack.File): Boolean = runCatching {
+        file.isRegularFile() && Files.size(file) == pinned.size && synchronized(checked) {
+            file in checked || (sha256(file) == pinned.sha256 && checked.add(file))
+        }
+    }.getOrDefault(false)
 
     private fun install(pack: TranslationPack) {
         log.i { "getting ${pack.folder}" }
@@ -89,9 +116,9 @@ internal class DesktopTranslator(
         val dir = packsDir.resolve(pack.folder)
         pack.files.forEach { file ->
             val target = dir.resolve(file.name)
-            if (!target.exists()) download(TranslationPack.CDN + file.location, target, file.size, file.sha256)
+            if (!intact(target, file)) download(TranslationPack.CDN + file.location, target, file.size, file.sha256)
         }
-        dir.resolve("config.intgemm8bitalpha.yml").writeText(pack.config())
+        writeWhole(dir.resolve(CONFIG), pack.config())
         writeWhole(dir.resolve(DESCRIPTION), pack.modelInfo())
     }
 
@@ -113,17 +140,37 @@ internal class DesktopTranslator(
         }
     }
 
-    private fun sha256(text: String): String =
-        MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
+    private fun sha256(text: String): String = hex(MessageDigest.getInstance("SHA-256").digest(text.toByteArray()))
+
+    private fun sha256(file: Path): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(1 shl 16)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        return hex(digest.digest())
+    }
+
+    private fun hex(bytes: ByteArray): String = bytes.joinToString("") { "%02x".format(it) }
 
     companion object {
         private const val DESCRIPTION = "model_info.json"
+        private const val CONFIG = "config.intgemm8bitalpha.yml"
         private const val KEPT = 2_000
 
         /** translateLocally v0.0.2+8e31cff for Windows, mirrored unchanged on MailCraft's release. */
-        private const val ENGINE_NAME = "translatelocally-0.0.2-8e31cff-windows-x64.exe"
-        private const val ENGINE_URL = "https://github.com/Darkaxt/mailcraft/releases/download/translate-engine-0.0.2/$ENGINE_NAME"
-        private const val ENGINE_SIZE = 59_515_392L
-        private const val ENGINE_SHA256 = "b7cb0f58369cc508812f049af8c07ed59f2340e8007d31ee672dcef450e53aa4"
+        private val PROGRAM = "translatelocally-0.0.2-8e31cff-windows-x64.exe".let { name ->
+            TranslationPack.File(
+                kind = "program",
+                name = name,
+                size = 59_515_392L,
+                sha256 = "b7cb0f58369cc508812f049af8c07ed59f2340e8007d31ee672dcef450e53aa4",
+                location = "https://github.com/Darkaxt/mailcraft/releases/download/translate-engine-0.0.2/$name",
+            )
+        }
     }
 }

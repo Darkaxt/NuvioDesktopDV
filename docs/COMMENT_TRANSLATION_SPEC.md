@@ -22,11 +22,17 @@ critics? Mailcraft uses some cores that run locally".
 ## Design
 
 - Language: Trakt's own tag. In 661 comments read on 27 December 2026 one was tagged wrongly, and it had no real words. The
-  letters overrule the tag when they contradict it; Latin letters under the tag of a language never written in them are a
-  transcription and stay as they are.
+  letters overrule the tag when they contradict it; only Latin letters under the tag of a language never written in them are
+  a transcription and stay as they are.
 - Translator: translateLocally with Mozilla's Firefox Translations packs, as in MailCraft: 57 languages to and from
   English; other pairs go through English. One process answers one text after another and ends after a minute without work.
-- Lines and emoji are cut out before translating and put back, because the translator moves them.
+- Lines, emoji, handles, hashtags and addresses are cut out before translating and put back, because the translator moves
+  them. In a comment of a language never written in Latin letters, whole sentences and quoted titles in Latin letters stay
+  too: they are another language. A name in Latin letters inside a sentence goes to the translator with it.
+- Numbers alone cause no work. A tag without a pack whose language may use the letters found (Macedonian, Nepali) is
+  believed: the comment stays as it is.
+- The files are checked by size at every use and by SHA-256 once per run; a damaged one is fetched again on its own.
+- The card is a five-line preview, so paragraphs run on there; the sheet keeps them.
 - Android has no translator; nothing is shown there.
 
 ## Review focus

@@ -53,7 +53,8 @@ internal class TranslationEngine(private val exe: Path, private val packs: Path,
         idle?.cancel(false)
         process?.let { ending ->
             runCatching { ending.outputStream.close() }
-            ending.destroyForcibly()
+            // Its files can be replaced only once it is gone.
+            ending.destroyForcibly().waitFor(5, TimeUnit.SECONDS)
         }
         process = null
     }

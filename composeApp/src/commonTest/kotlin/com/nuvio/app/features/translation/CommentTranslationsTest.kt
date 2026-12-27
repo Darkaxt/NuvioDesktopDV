@@ -10,14 +10,16 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class CommentTranslationsTest {
-    private class FakeTranslator : OnDeviceTranslator {
+    private class FakeTranslator(
+        override val languages: List<String> = listOf("en", "ml", "pt", "de", "zh-Hans", "zh-Hant"),
+    ) : OnDeviceTranslator {
         val saved = mutableMapOf<String, String>()
         val translated = mutableListOf<String>()
         var prepared = 0
         var ready = true
         var offline = false
         var gate: CompletableDeferred<Unit>? = null
-        override val languages = listOf("en", "ml", "pt", "de", "zh-Hans", "zh-Hant")
+        var packs: CompletableDeferred<Unit>? = null
         override fun languageName(code: String) = code
         override fun appLanguage() = "en-GB"
         override fun loadSetting(key: String) = saved[key]
@@ -25,6 +27,7 @@ class CommentTranslationsTest {
         override suspend fun isReady(from: String, to: String) = ready
         override suspend fun prepare(from: String, to: String) {
             prepared++
+            packs?.await()
             if (offline) error("offline")
             ready = true
         }
@@ -115,10 +118,46 @@ class CommentTranslationsTest {
     @Test
     fun linesAndEmojiStayWhereTheyAre() {
         val text = "Que filme! 😍😍\n\n\"The Dark Knight\" ❤️ é melhor. 10/10\n@ana"
-        val pieces = translationPieces(text)
+        val pieces = translationPieces(text, "pt")
         assertEquals(text, pieces.joinToString("") { it.text })
-        assertEquals(listOf("Que filme!", "\"The Dark Knight\"", "é melhor. 10/10", "@ana"), pieces.filter { it.translate }.map { it.text })
-        assertTrue(translationPieces("10/10… 👍").none { it.translate })
-        assertTrue(translationPieces("").isEmpty())
+        assertEquals(listOf("Que filme!", "\"The Dark Knight\"", "é melhor. 10/10"), pieces.filter { it.translate }.map { it.text })
+        assertTrue(translationPieces("10/10… 👍", "pt").none { it.translate })
+        assertTrue(translationPieces("", "pt").isEmpty())
+    }
+
+    @Test
+    fun inAMixedCommentOnlyTheForeignPartIsTranslated() {
+        val text = "An exceptionally good movie! 🎬 നല്ല സിനിമ (#Oppenheimer, @ana.b).\n\"The Dark Knight\" കണ്ടു. Oscar കിട്ടും"
+        assertEquals("ml", CommentLanguage.of("ml", text))
+        assertEquals("ml", CommentLanguage.of("ml", "An exceptionally good movie! 🎬 നല്ല സിനിമ"))
+        val pieces = translationPieces(text, "ml")
+        assertEquals(text, pieces.joinToString("") { it.text })
+        val translated = pieces.filter { it.translate }.map { it.text }
+        assertEquals(listOf("നല്ല സിനിമ (", "കണ്ടു. Oscar കിട്ടും"), translated)
+        assertEquals(listOf("Vejam", "agora"), translationPieces("Vejam https://example.com/a agora", "pt").filter { it.translate }.map { it.text })
+    }
+
+    @Test
+    fun numbersAndUnsupportedLanguagesCauseNoWork() {
+        assertNull(CommentLanguage.of("ar", "١٢٣ 😍"))
+        assertNull(CommentLanguage.of("pt", "#filme @ana"))
+        val translations = CommentTranslations(FakeTranslator(listOf("en", "ru", "hi", "pt")))
+        assertNull(translations.pairFor("mk", "Одличен филм"), "Macedonian is not Russian")
+        assertNull(translations.pairFor("ne", "राम्रो चलचित्र"), "Nepali is not Hindi")
+        assertEquals("ru", translations.pairFor("en", "Отличный фильм")?.from)
+    }
+
+    @Test
+    fun aReaderWhoLeftDuringTheDownloadCausesNoTranslation() = runTest {
+        val translator = FakeTranslator().apply { ready = false; packs = CompletableDeferred() }
+        val translations = CommentTranslations(translator)
+        val reader = async { translations.translate("a", LanguagePair("ml", "en")) }
+        testScheduler.runCurrent()
+        assertEquals(1, translator.prepared)
+        reader.cancel()
+        translator.packs!!.complete(Unit)
+        testScheduler.advanceUntilIdle()
+        assertTrue(translator.ready, "what was started is finished")
+        assertTrue(translator.translated.isEmpty())
     }
 }

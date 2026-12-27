@@ -172,6 +172,8 @@ private fun CommentsHeader() {
     }
 }
 
+private val WHITESPACE = Regex("\\s+")
+
 @Composable
 private fun CommentCard(
     review: TraktCommentReview,
@@ -184,7 +186,8 @@ private fun CommentCard(
     val bodyText = if (review.hasSpoilerContent) {
         stringResource(Res.string.detail_comments_spoiler_card)
     } else {
-        translated?.text ?: review.comment
+        // The preview has five lines: paragraphs run on here and are kept in the sheet.
+        (translated?.text ?: review.comment).replace(WHITESPACE, " ")
     }
 
     BoxWithConstraints {
