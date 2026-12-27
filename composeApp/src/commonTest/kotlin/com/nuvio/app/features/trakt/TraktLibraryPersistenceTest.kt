@@ -28,6 +28,8 @@ class TraktLibraryPersistenceTest {
             saves += payload
             this.payload = payload
         }
+
+        override fun remove(profileId: Int) = save("")
     }
 
     private lateinit var store: MemoryLibraryStore
@@ -328,7 +330,7 @@ class TraktLibraryPersistenceTest {
         store.payload = payload(version = 1)
         TraktLibraryRepository.onProfileChanged()
 
-        TraktLibraryRepository.clearCurrentProfile()
+        TraktLibraryRepository.clearProfile(ProfileRepository.activeProfileId)
 
         assertEquals("", store.payload)
         assertTrue(TraktLibraryRepository.uiState.value.listTabs.isEmpty())

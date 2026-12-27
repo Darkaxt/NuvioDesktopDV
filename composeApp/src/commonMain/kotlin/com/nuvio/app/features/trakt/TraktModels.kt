@@ -18,6 +18,8 @@ data class TraktAuthState(
     val pendingDeviceVerificationUrl: String? = null,
     val pendingDeviceIntervalSeconds: Int? = null,
     val pendingDeviceExpiresAtMillis: Long? = null,
+    /** Tells this sign-in from any other, also before Trakt has named its account. */
+    val loginId: String? = null,
 ) {
     val isAuthenticated: Boolean
         get() = !accessToken.isNullOrBlank() && !refreshToken.isNullOrBlank()

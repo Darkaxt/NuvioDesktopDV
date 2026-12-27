@@ -133,6 +133,20 @@ class TraktSyncRepositoryTest {
     }
 
     @Test
+    fun `clearing a profile that is no longer active keeps what is shown`() = runBlocking {
+        val store = resetTraktSyncRepository(remote) { now }
+        store.seed(syncedSnapshot(shows = listOf(truthBeTold)), profileId = 1)
+        store.profile = 2
+        TraktSyncRepository.refresh(TrackingRefreshIntent.INVALIDATED)
+
+        TraktSyncRepository.clearProfile(1)
+
+        assertNull(store.payloads[1])
+        assertTrue(store.payloads.containsKey(2))
+        assertTrue(TraktSyncRepository.state.value.snapshot.isInitialized)
+    }
+
+    @Test
     fun `automatic refreshes wait for the interval`() = runBlocking {
         var clock = now
         resetTraktSyncRepository(remote) { clock }
@@ -194,7 +208,7 @@ class TraktSyncRepositoryTest {
         val store = resetTraktSyncRepository(remote) { now }
         TraktSyncRepository.refresh(TrackingRefreshIntent.INVALIDATED)
 
-        TraktSyncRepository.clearCurrentProfile()
+        TraktSyncRepository.clearProfile(1)
 
         assertNull(store.payloads[1])
         assertFalse(TraktSyncRepository.state.value.snapshot.isInitialized)

@@ -82,6 +82,8 @@ internal val traktTestJson = Json { ignoreUnknownKeys = true; encodeDefaults = f
 
 internal class MemoryTraktSyncStore : TraktSyncPayloadStore {
     var profile = 1
+    var account: String? = null
+    var loginId: String? = null
     val payloads = mutableMapOf<Int, String>()
     val playback = mutableMapOf<Int, String>()
     var saves = 0
@@ -143,6 +145,9 @@ internal fun resetTraktSyncRepository(
     TraktSyncRepository.clearLocalState()
     TraktSyncRepository.engine = TraktSyncEngine(remote, now)
     TraktSyncRepository.isAuthenticated = { authenticated }
+    TraktSyncRepository.currentLogin = {
+        TraktLogin(store.profile, store.loginId ?: "login-${store.profile}", store.account)
+    }
     TraktSyncRepository.now = now
     return store
 }

@@ -45,6 +45,7 @@ internal object TraktSyncRepository : TrackingProfileStore {
         TraktAuthRepository.ensureLoaded()
         TraktAuthRepository.isAuthenticated.value
     }
+    internal var currentLogin: () -> TraktLogin? = { TraktAuthRepository.currentLogin() }
     internal var storage: TraktSyncPayloadStore = PlatformTraktSyncPayloadStore
     internal var activeProfileId: () -> Int = { ProfileRepository.activeProfileId }
     internal var now: () -> Long = TraktPlatformClock::nowEpochMs
@@ -135,29 +136,32 @@ internal object TraktSyncRepository : TrackingProfileStore {
         awaitLoaded()
         val generation = profileGeneration
         val profileId = activeProfileId()
+        var login: TraktLogin? = null
         refreshGate.runIfNeeded(
             profileGeneration = generation,
             shouldRun = {
+                if (!isCurrent(profileId, generation) || !isAuthenticated()) return@runIfNeeded false
+                login = currentLogin()?.takeIf { it.profileId == profileId } ?: return@runIfNeeded false
                 val current = _state.value
-                isAuthenticated() &&
-                    isCurrent(profileId, generation) &&
-                    shouldRunTraktRefresh(
-                        intent = intent,
-                        lastCheckedAtEpochMs = current.snapshot.lastCheckedAtEpochMs,
-                        nowEpochMs = now(),
-                        failedAtEpochMs = current.failedAtEpochMs,
-                    )
+                shouldRunTraktRefresh(
+                    intent = intent,
+                    lastCheckedAtEpochMs = current.snapshot.lastCheckedAtEpochMs,
+                    nowEpochMs = now(),
+                    failedAtEpochMs = current.failedAtEpochMs,
+                )
             },
         ) {
-            refreshSnapshot(profileId, generation)
+            login?.let { refreshSnapshot(profileId, generation, it) }
         }
     }
 
-    suspend fun clearCurrentProfile() {
-        awaitLoaded()
+    /** Drops what is stored for [profileId], and what is shown when it is the active one. */
+    fun clearProfile(profileId: Int) {
         synchronized(loadLock) {
+            storage.save(profileId, "")
+            if (profileId != activeProfileId()) return
             profileGeneration += 1L
-            storage.save(activeProfileId(), "")
+            hasLoaded = true
             _projection.value = TraktSnapshotProjection.Empty
             _state.value = TraktSyncState(hasLoaded = true)
         }
@@ -186,12 +190,13 @@ internal object TraktSyncRepository : TrackingProfileStore {
         }
     }
 
-    private suspend fun refreshSnapshot(profileId: Int, generation: Long) = snapshotMutex.withLock {
+    /** Every request of the sync is made as [login]; once that one is replaced, the rest are not sent. */
+    private suspend fun refreshSnapshot(profileId: Int, generation: Long, login: TraktLogin) = snapshotMutex.withLock {
         if (!isCurrent(profileId, generation)) return@withLock
         val previous = _state.value
         ifCurrent(profileId, generation) { _state.value = previous.copy(isLoading = true) }
         val result = try {
-            engine.synchronize(previous.snapshot)
+            withContext(login) { engine.synchronize(previous.snapshot) }
         } catch (error: CancellationException) {
             ifCurrent(profileId, generation) { _state.value = previous }
             throw error
