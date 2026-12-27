@@ -113,7 +113,7 @@ internal class NativePlayerController(
     )
 
     /** The Enhancements menu's features for this player (Windows; inert elsewhere). */
-    val enhancements = PlayerEnhancements(platformEnhancementChoices(), ::reopen)
+    val enhancements = PlayerEnhancements(store = platformEnhancementChoices(), reopen = ::reopen)
     private val animeJaNai get() = enhancements.animeJaNai
     private val svp get() = enhancements.svp
 
