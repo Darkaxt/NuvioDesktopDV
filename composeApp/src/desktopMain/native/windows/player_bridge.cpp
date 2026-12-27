@@ -1603,8 +1603,11 @@ private:
     std::atomic_bool stopping = false;
     bool rtxSuperResolution = false;
     bool rtxHdr = false;
+    // The filter last asked for, also when it was refused.
     std::string appliedVideoFilter;
-    bool rtxFilterMakesHdr = false;
+    std::string upcomingVideoFilter;
+    bool rtxFilterInserted = false;
+    bool rtxFormatInserted = false;
     std::atomic_bool shuttingDown = false;
     std::atomic_bool hwdecLogged = false;  // one-shot log for hwdec-current
     ExtraStartOptions extraStartOptions;
@@ -1976,6 +1979,7 @@ private:
             rtxHdr = nvidiaRtxHdrEnabled;
             // The RTX filter waits for the first video reconfig: it depends on the decoded size and range.
             appliedVideoFilter.clear();
+            upcomingVideoFilter.clear();
             setMpvOptionStringLocked("target-colorspace-hint", "yes");
             if (decoderPriority == 0) {
                 setMpvOptionStringLocked("vd-lavc-software-fallback", "no");
@@ -2253,9 +2257,8 @@ private:
         }
     }
 
-    // Super resolution scales the decoded picture up to fit the display and never past it (d3d11vpp scales
-    // both dimensions): a fixed 2x turned 4K sources (YouTube trailers) into 8K frames, which the GPU could
-    // not keep up with.
+    // Scales the decoded picture up to the size it is drawn at, never past it (d3d11vpp scales both
+    // dimensions): a fixed 2x turned 4K sources into 8K frames, too much for the GPU.
     static std::string rtxScale(long long sourceWidth, long long sourceHeight, long long displayWidth, long long displayHeight) {
         if (sourceHeight <= 0) return "";
         double factor = sourceHeight <= 1080 ? 2.0 : 1.0;
@@ -2287,36 +2290,49 @@ private:
         return "";
     }
 
-    void updateRtxVideoFilter() {
+    // One axis of the drawn picture; margins are negative where it is larger than the window.
+    long long drawnSize(const char *size, const char *before, const char *after) {
+        const long long whole = int64Property(size, 0);
+        return whole > 0 ? std::max(whole - int64Property(before, 0) - int64Property(after, 0), 1LL) : 0;
+    }
+
+    // resized: while a window is dragged the filter waits until the size stays the same.
+    void updateRtxVideoFilter(bool resized = false) {
         if (!rtxHdr && !rtxSuperResolution) return;
         // Decoder output, before the filter: the filter's own PQ output must not switch it off again.
         std::string gamma = stringProperty("video-dec-params/gamma", "");
         if (gamma.empty()) return;
         const bool sourceIsSdr = gamma != "pq" && gamma != "hlg";
         const std::string scale = rtxScale(int64Property("video-dec-params/w", 0), int64Property("video-dec-params/h", 0),
-                                           int64Property("display-width", 0), int64Property("display-height", 0));
+                                           drawnSize("osd-dimensions/w", "osd-dimensions/ml", "osd-dimensions/mr"),
+                                           drawnSize("osd-dimensions/h", "osd-dimensions/mt", "osd-dimensions/mb"));
         std::string wanted = rtxVideoFilter(sourceIsSdr, scale);
-        if (wanted == appliedVideoFilter) return;
+        const bool settled = wanted == upcomingVideoFilter;
+        upcomingVideoFilter = wanted;
+        if (wanted == appliedVideoFilter || (resized && !settled)) return;
         std::lock_guard<std::mutex> lock(mpvMutex);
         if (!mpv) return;
         // Labelled and at the end of the chain: SVP's own filter stays in front (PlayerEnhancements uses the labels).
         auto filter = [this](const char *operation, const std::string &value) {
             const char *arguments[] = {"vf", operation, value.c_str(), nullptr};
-            return mpvApi().command(mpv, arguments);
+            return mpvApi().command(mpv, arguments) >= 0;
         };
-        if (!appliedVideoFilter.empty()) {
-            filter("remove", "@nuviortx");
-            if (rtxFilterMakesHdr) filter("remove", "@nuviortxformat");
-        }
-        rtxFilterMakesHdr = rtxHdr && sourceIsSdr;
-        if (!wanted.empty()) {
-            filter("add", "@nuviortx:" + wanted);
-            if (rtxFilterMakesHdr) filter("add", "@nuviortxformat:format=x2bgr10:transfer=pq:primaries=bt.2020");
-        }
+        // The PQ tag never stays without the conversion it describes.
+        if (rtxFormatInserted && !filter("remove", "@nuviortxformat")) return;
+        rtxFormatInserted = false;
+        if (rtxFilterInserted && !filter("remove", "@nuviortx")) return;
+        rtxFilterInserted = false;
         appliedVideoFilter = wanted;
+        if (wanted.empty()) return;
+        rtxFilterInserted = filter("add", "@nuviortx:" + wanted);
+        if (!rtxFilterInserted || !rtxHdr || !sourceIsSdr) return;
+        rtxFormatInserted = filter("add", "@nuviortxformat:format=x2bgr10:transfer=pq:primaries=bt.2020");
+        if (!rtxFormatInserted && filter("remove", "@nuviortx")) rtxFilterInserted = false;
     }
 
     void drainMpvEvents() {
+        using Clock = std::chrono::steady_clock;
+        auto sizeChecked = Clock::now();
         while (!stopping.load()) {
             mpv_handle *current = nullptr;
             {
@@ -2329,6 +2345,11 @@ private:
 
             mpv_event *event = mpvApi().waitEvent(current, 0.5);
             if (!event) continue;
+            // Resizing raises no event.
+            if (event->event_id != MPV_EVENT_SHUTDOWN && Clock::now() - sizeChecked >= std::chrono::milliseconds(500)) {
+                sizeChecked = Clock::now();
+                updateRtxVideoFilter(true);
+            }
             if (event->event_id == MPV_EVENT_SHUTDOWN) {
                 return;
             }

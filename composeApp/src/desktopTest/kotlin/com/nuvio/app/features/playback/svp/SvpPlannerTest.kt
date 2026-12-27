@@ -11,6 +11,17 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SvpPlannerTest {
+    @Test
+    fun onlyAChosenRateCanExceedTheSizeLimit() {
+        fun cap(divisor: Int) = SvpPlanner.exceededCapFps(
+            SvpPlanner.plan(SvpInput(23.976, 165.0, 3840, 2160, "bt.1886", targetDivisor = divisor)) as SvpDecision.Interpolate,
+            InterpolationBackend.Svp,
+        )
+        assertEquals(60.0, cap(2))
+        assertEquals(null, cap(3))
+        assertEquals(null, cap(0))
+    }
+
     private fun input(
         source: Double? = 23.976,
         display: Double? = 60.0,

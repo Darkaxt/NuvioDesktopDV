@@ -72,8 +72,8 @@ internal class AnimeJaNaiSession(
     @Volatile private var animationEnabled = true
     /** Engines of the inserted filter, for recording a live budget breach. */
     @Volatile private var insertedEngines: List<EngineFile>? = null
-    /** Set once a sustained budget breach disabled AnimeJaNai; it stays off for this stream. */
-    @Volatile private var budgetDisabled = false
+    /** The reason once a sustained budget breach disabled AnimeJaNai; it stays off for this stream or until a retry. */
+    @Volatile private var budgetStop: String? = null
     /** An engine build ran during the last budget sample; its contended windows are discarded. */
     @Volatile private var sampledWhilePreparing = false
     private val liveMonitor = LiveBudgetMonitor()
@@ -110,7 +110,7 @@ internal class AnimeJaNaiSession(
             preparationRequiredKey = null
             withdrawLiveRequest()
             insertedEngines = null
-            budgetDisabled = false
+            budgetStop = null
             comparing = false
             liveMonitor.reset()
             if (startPlan != null) {
@@ -188,13 +188,19 @@ internal class AnimeJaNaiSession(
         worker.execute { applyStreamStatus(parsed) }
     }
 
-    /** Live switch of a stream that started on the AnimeJaNai path: `vf-command aji slot 0|n`, never a reload. */
-    fun setWanted(enabled: Boolean, forced: Boolean) {
+    /**
+     * Live switch of a stream that started on the AnimeJaNai path: `vf-command aji slot 0|n`, never a reload.
+     * Repeated with the same values it does nothing; only [retry] or a change from Auto to On ([forced]) sets
+     * aside a budget stop and learned limits.
+     */
+    fun setWanted(enabled: Boolean, forced: Boolean, retry: Boolean = false) {
         worker.execute {
-            val current = plan?.copy(forced = forced) ?: return@execute
+            val before = plan ?: return@execute
+            val current = before.copy(forced = forced)
             plan = current
-            if (animationEnabled == enabled && !(budgetDisabled && enabled)) return@execute
-            budgetDisabled = false
+            val again = enabled && (retry || (forced && !before.forced)) && (budgetStop != null || !filterInserted)
+            if (animationEnabled == enabled && !again) return@execute
+            if (again) budgetStop = null
             if (!filterInserted) {
                 animationEnabled = enabled
                 if (enabled) {
@@ -207,7 +213,8 @@ internal class AnimeJaNaiSession(
                 }
                 return@execute
             }
-            val slot = if (enabled) activeKey?.slot ?: current.slot else 0
+            val stop = budgetStop
+            val slot = if (enabled && stop == null && !comparing) activeKey?.slot ?: current.slot else 0
             val result = command("vf-command", AnimeJaNaiRuntime.FILTER_LABEL, "slot", slot.toString())
             if (result < 0) {
                 _status.value = _status.value.copy(reason = "Live switch failed")
@@ -217,6 +224,8 @@ internal class AnimeJaNaiSession(
             liveMonitor.reset()
             if (!enabled) {
                 _status.value = _status.value.copy(kind = EnhancementStatus.Kind.Skipped, reason = "Turned off")
+            } else if (stop != null) {
+                _status.value = _status.value.copy(kind = EnhancementStatus.Kind.Skipped, reason = stop)
             } else {
                 _status.value = _status.value.copy(kind = EnhancementStatus.Kind.Pending, reason = "Re-enabling")
             }
@@ -227,7 +236,7 @@ internal class AnimeJaNaiSession(
     fun showOriginal(show: Boolean) {
         if (comparing == show) return
         worker.execute {
-            val running = filterInserted && animationEnabled && !budgetDisabled
+            val running = filterInserted && animationEnabled && budgetStop == null
             if (comparing == show || (show && !running)) return@execute
             comparing = show
             liveMonitor.reset()
@@ -266,7 +275,7 @@ internal class AnimeJaNaiSession(
             activeKey = null
         }
         // A new stream size is a new budget decision.
-        budgetDisabled = false
+        budgetStop = null
         liveMonitor.reset()
         decidedKey = key
         withdrawLiveRequest()
@@ -336,7 +345,7 @@ internal class AnimeJaNaiSession(
      * after the player closes.
      */
     private fun monitorBudget() {
-        if (!filterInserted || budgetDisabled || !animationEnabled || comparing) return
+        if (!filterInserted || budgetStop != null || !animationEnabled || comparing) return
         if (_status.value.kind != EnhancementStatus.Kind.Active) return
         val frame = intProperty("estimated-frame-number")?.toLong() ?: return
         val drops = (intProperty("frame-drop-count") ?: 0) + (intProperty("decoder-frame-drop-count") ?: 0)
@@ -377,12 +386,13 @@ internal class AnimeJaNaiSession(
             return
         }
         command("vf-command", AnimeJaNaiRuntime.FILTER_LABEL, "slot", "0")
-        budgetDisabled = true
+        val stop = "Turned off for this stream: $breach"
+        budgetStop = stop
         selectionKeys.drop(selectionKeys.indexOf(key) + 1).firstOrNull { engineIndex.find(it) == null }
             ?.let { preparationRequiredKey = it }
         _status.value = _status.value.copy(
             kind = EnhancementStatus.Kind.Skipped,
-            reason = "Turned off for this stream: $breach",
+            reason = stop,
         )
     }
 
@@ -397,7 +407,7 @@ internal class AnimeJaNaiSession(
                 kind = EnhancementStatus.Kind.Skipped
                 // Keep the reason of our own bypass (budget breach or turned off).
                 reason = when {
-                    budgetDisabled -> base.reason
+                    budgetStop != null -> budgetStop
                     !animationEnabled -> "Turned off"
                     else -> "Bypassed"
                 }

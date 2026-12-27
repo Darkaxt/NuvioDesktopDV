@@ -31,7 +31,56 @@ internal object ImageOptions {
         )
     }
 
+    /** The features an mpv option of [of] belongs to. */
+    val OWNERS = mapOf(
+        "scale" to setOf(EnhancementFeature.EwaLanczos),
+        "scale-antiring" to setOf(EnhancementFeature.AntiRinging),
+        "deband" to setOf(EnhancementFeature.Debanding),
+        "glsl-shaders" to setOf(EnhancementFeature.Fsrcnnx, EnhancementFeature.Sharpening),
+    )
+
     private val SHADERS = listOf(EnhancementFeature.Fsrcnnx, EnhancementFeature.Sharpening)
+}
+
+/**
+ * Sets the options in the player and remembers only what it accepted. A refused value is tried again a few
+ * times ([retry] turns), then left until it changes or the user chooses again ([forget]).
+ */
+internal class AppliedOptions(private val set: (name: String, value: String) -> Int) {
+    private class Refusal(val value: String, val attempts: Int)
+
+    private val applied = mutableMapOf<String, String>()
+    private val refusals = mutableMapOf<String, Refusal>()
+
+    /** The options the player does not have as wanted. */
+    val refused: Set<String> get() = refusals.keys.toSet()
+
+    fun apply(wanted: Map<String, String>, retry: Boolean) = wanted.forEach { (name, value) ->
+        if (applied[name] == value) {
+            refusals -= name
+            return@forEach
+        }
+        val before = refusals[name]?.takeIf { it.value == value }
+        if (before != null && (!retry || before.attempts >= MAX_ATTEMPTS)) return@forEach
+        if (set(name, value) >= 0) {
+            applied[name] = value
+            refusals -= name
+        } else {
+            refusals[name] = Refusal(value, (before?.attempts ?: 0) + 1)
+        }
+    }
+
+    fun forget() = refusals.clear()
+
+    /** A new player has none of them. */
+    fun reset() {
+        applied.clear()
+        refusals.clear()
+    }
+
+    private companion object {
+        const val MAX_ATTEMPTS = 5
+    }
 }
 
 /**

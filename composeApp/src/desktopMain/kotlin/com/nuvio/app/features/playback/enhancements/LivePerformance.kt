@@ -26,6 +26,34 @@ internal data class PerformanceReport(
     val budgetMillis: Double get() = 1000.0 / outputFps
 }
 
+/**
+ * Notices what makes older counters useless: another combination or picture size, and a jump in the video
+ * between two readings. Counters from before belong to another load.
+ */
+internal class LoadWatch {
+    private var load: Any? = null
+    private var position = Double.NaN
+    private var atMillis = 0L
+
+    /** True when [current] and [seconds] continue the reading before. */
+    fun continues(current: Any, seconds: Double?, speed: Double, now: Long): Boolean {
+        val expected = position + (now - atMillis) / 1000.0 * speed
+        val same = load == current && (seconds == null || kotlin.math.abs(seconds - expected) <= JUMP_SECONDS)
+        load = current
+        position = seconds ?: Double.NaN
+        atMillis = now
+        return same
+    }
+
+    fun forget() {
+        load = null
+    }
+
+    private companion object {
+        const val JUMP_SECONDS = 1.0
+    }
+}
+
 /** Counters over the last [WINDOW_MILLIS]; pauses, seeks and stream changes start it again. */
 internal class PerformanceWindow {
     private val samples = ArrayDeque<PerformanceSample>()

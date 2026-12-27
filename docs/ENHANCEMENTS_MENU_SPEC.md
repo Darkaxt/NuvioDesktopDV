@@ -11,21 +11,26 @@ Video Super Resolution out (P4). The technical rules there for scripts, budgets,
 - **E2 Explicit choices win.** On and Off are always obeyed. No recommendation, learned limit, title classification or
   live measurement overrides them. If a feature the user turned On cannot run, its row says why.
 - **E3 Auto.** Auto runs what is recommended for this video on this computer, and may step down after measured frame
-  loss. The Animation choice of a title only informs Auto; it never blocks an On.
+  loss. The Animation choice of a title only informs Auto; it never blocks an On. Auto and the stars follow the decoded and the
+  drawn picture: what a picture of this size, range or frame rate does not need is neither run nor starred, and an
+  upscaler that cannot run or still prepares leaves the picture to the scaler.
 - **E4 Conflicts.** Only real ones exclude each other: one motion engine at a time, one upscaler at a time, and pairs
   that need different graphics paths. Turning one On returns a conflicting On to Auto; the row that yields says to what.
 - **E5 Everything in the video.** No visit to Settings and no manual restart. When a feature needs another graphics path,
-  the player reopens the stream itself and keeps position, pause state, speed, audio and subtitle selection.
+  the player reopens the stream itself and keeps position, pause state, speed, audio and subtitle selection. The choices
+  are read again right before the old player is closed and before the new one is made; one taken back cancels the reopening.
 - **E6 Quiet.** Status, recommendation, cost and warnings appear only in the feature's own row. No pop-up, toast, sound or
   opening of the menu.
 - **E7 Recommendation.** A star marks what is recommended for this video. It follows live performance: a feature that was
-  measured as too expensive in this video loses its star.
+  measured as too expensive in this video loses its star. Counters start again when the combination, the picture size or the
+  place in the video changes. A heavy combination is named as such: which part costs how much is not measured.
 - **E8 Live performance.** The menu shows dropped and late frames of the last seconds and the graphics time per frame
   against the time available.
 - **E9 Original.** Holding "Show original" shows the picture without image processing; releasing it restores everything.
 - **E10 One state.** The choices are remembered on this computer until changed, because they depend on its hardware, and
   Settings shows and edits the same ones. The values of the earlier switches are taken over once. RTX stays On only where
-  neither SVP nor AnimeJaNai was automatic, because they kept it off for their videos and an On would now win.
+  neither SVP nor AnimeJaNai was automatic, because they kept it off for their videos and an On would now win. Automatic
+  motion with Optical Flow stays automatic for live action, until SVP is chosen here.
 - **E11 No regression.** Without a choice of the user, a video looks and starts as before, except that Auto
   picks the upscaler with anti-ringing, and debands animation only (before: every video). Playback never fails because of an enhancement.
 
@@ -33,14 +38,14 @@ Video Super Resolution out (P4). The technical rules there for scripts, budgets,
   chosen rate is kept above the size limits and learned limits of Auto; the row of the motion engine only warns and names the
   next lower rate. It is remembered as a divisor, so it follows another display.
 - **E13 Room for more.** When no frame was lost for a whole window and drawing took at most a third of the time, FSRCNNX's
-  row says, as an estimate, that there is room for it.
+  row says, as an estimate, that there is room for it, where the picture is enlarged enough for it.
 
 ## Features
 
 | Group | Feature | Auto runs it when |
 | --- | --- | --- |
 | Motion | SVP 4 | live-action title, SVP installed |
-| Motion | NVIDIA Optical Flow | never by itself |
+| Motion | NVIDIA Optical Flow | never by itself, except live action after an earlier automatic setting (E10) |
 | Upscaling | EWA Lanczos Sharp | the picture is enlarged and AnimeJaNai does not run |
 | Upscaling | FSRCNNX | never by itself |
 | Upscaling | NVIDIA RTX VSR | never by itself |

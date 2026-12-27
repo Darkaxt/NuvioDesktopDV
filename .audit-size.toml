@@ -2,4 +2,5 @@
 # Release ledgers and specifications are documents, read by section, not source:
 # they are not ratcheted (maintainer ruling on audit issues #28, #41 and #42).
 # Upstream's translated catalogs and store metadata are never edited here.
-exclude = ["*.md", "docs/**", "composeApp/src/commonMain/composeResources/values-*/**", "store*.json"]
+# The FSRCNNX shader is upstream's release file, kept byte for byte; most of it is network weights.
+exclude = ["composeApp/src/desktopMain/resources/player-ui/shaders/FSRCNNX_x2_8-0-4-1.glsl", "*.md", "docs/**", "composeApp/src/commonMain/composeResources/values-*/**", "store*.json"]

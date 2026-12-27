@@ -4340,6 +4340,11 @@ document.addEventListener("keydown", event => {
     return;
   }
 
+  if (activeModal === "enhancement" && event.code.startsWith("Arrow") && enterEnhancementMenu()) {
+    event.preventDefault();
+    return;
+  }
+
   if (activeModal && event.code.startsWith("Arrow") && (!document.activeElement || document.activeElement.tagName === "BODY" || document.activeElement === root)) {
     let items;
     if (activeModal === "subtitles") {

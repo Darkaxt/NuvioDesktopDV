@@ -77,6 +77,57 @@ class EnhancementResolverTest {
         assertEquals("SVP 4 is not installed", missing.notes[Svp])
     }
 
+    private fun picture(width: Int, height: Int, drawnWidth: Int, drawnHeight: Int, hdr: Boolean = false, fps: Double = 23.976) =
+        StreamFacts(width, height, drawnWidth, drawnHeight, hdr, fps)
+
+    @Test
+    fun whatThePictureDoesNotNeedNeitherRunsNorHasAStar() {
+        for (size in listOf(1920 to 1080, 1280 to 720)) {
+            val result = run(liveAction.copy(stream = picture(1920, 1080, size.first, size.second)))
+            assertEquals(setOf(Svp), result.running)
+            assertEquals(setOf(Svp), result.recommended)
+        }
+        val slightly = run(liveAction.copy(stream = picture(1920, 1080, 2304, 1296)), Svp to Off, Fsrcnnx to On)
+        assertFalse(Fsrcnnx in slightly.active)
+        assertTrue(slightly.active.containsAll(setOf(EwaLanczos, AntiRinging)), "the plain scaler takes over")
+        assertNotNull(slightly.notes[Fsrcnnx])
+        assertTrue(Fsrcnnx in run(liveAction.copy(stream = picture(1920, 1080, 3840, 2160)), Fsrcnnx to On).active)
+        assertTrue(RtxHdr !in run(liveAction.copy(stream = picture(1920, 1080, 3840, 2160, hdr = true)), RtxHdr to On).active)
+    }
+
+    @Test
+    fun anUpscalerThatCannotRunLeavesThePictureToTheScaler() {
+        val hdr = run(animation.copy(stream = picture(1920, 1080, 3840, 2160, hdr = true)))
+        assertEquals(setOf(EwaLanczos, AntiRinging, Debanding), hdr.running)
+        assertFalse(AnimeJaNai in hdr.recommended)
+        val large = animation.copy(stream = picture(1280, 720, 2560, 1440))
+        assertEquals(setOf(AnimeJaNai, Debanding), run(large).active)
+        val stopped = run(large.copy(stopped = mapOf(AnimeJaNai to "Turned off for this stream")))
+        assertFalse(AnimeJaNai in stopped.recommended)
+        assertTrue(EwaLanczos in stopped.active && AnimeJaNai in stopped.running)
+        val building = run(large.copy(waiting = setOf(AnimeJaNai)))
+        assertTrue(EwaLanczos in building.active && AnimeJaNai in building.recommended)
+        val small = run(animation.copy(stream = picture(1280, 720, 640, 360)))
+        assertTrue(AnimeJaNai in small.idle, "its player stays, so enlarging the window needs no reopening")
+    }
+
+    @Test
+    fun aHighFrameRateNeedsNoMotion() {
+        val result = run(liveAction.copy(stream = picture(1920, 1080, 3840, 2160, fps = 59.94)))
+        assertFalse(Svp in result.running || Svp in result.recommended)
+    }
+
+    @Test
+    fun earlierAutomaticOpticalFlowStaysAutomatic() {
+        val choices = EnhancementChoices.fromEarlierSwitches(true, true, true, false, false)
+        fun running(facts: EnhancementFacts) = EnhancementResolver.resolve(choices, facts).running
+        assertTrue(OpticalFlow in running(liveAction))
+        assertTrue(AnimeJaNai in running(animation) && OpticalFlow !in running(animation))
+        assertTrue(running(EnhancementFacts()).none { it.group == EnhancementGroup.Motion })
+        assertEquals(choices, EnhancementChoices.decode(choices.encode()))
+        assertTrue(Svp in EnhancementResolver.resolve(choices.choose(Svp, Auto), liveAction).running)
+    }
+
     @Test
     fun choicesSurviveStorage() {
         val all = choices(Svp to Off, Fsrcnnx to On)
@@ -94,7 +145,6 @@ class EnhancementResolverTest {
         assertEquals(EnhancementChoices(), automatic)
         val rtx = EnhancementChoices.fromEarlierSwitches(false, false, false, rtxVsr = true, rtxHdr = true)
         assertEquals(choices(Svp to Off, AnimeJaNai to Off, RtxVsr to On, RtxHdr to On), rtx)
-        assertEquals(On, EnhancementChoices.fromEarlierSwitches(true, true, false, false, false)[OpticalFlow])
 
         val dir = Files.createTempDirectory("enhancement-choices")
         try {
