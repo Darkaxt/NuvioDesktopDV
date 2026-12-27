@@ -1,6 +1,19 @@
 # NuvioDesktop Personal Fork Parity Specification
 
 
+## 2026-12-27 Trakt sign-in and torrent retry follow-up -> 0.1.45-nuviodv.57
+- 5db938417: an accepted Trakt sign-in stays busy after a profile switch until its account is loaded; a sign-out ends here before Trakt answers; Retry on a torrent no longer opens the stopped stream (shared part of NuvioMobileDV #91, #94 to #97). 4bcb6f65e: a missing status text cannot leave a sign-in or sign-out unfinished (#106).
+- Tests: GitHub run 52035647163 at 4bcb6f65e 3076/0 (16 skipped); the contract tests were not run again, no script changed since .56. TMDB key count 0. No app run.
+- Audited by Astra at 4bcb6f65e: AUTHORIZE (1 finding fixed, 0 declined).
+- Bump 872256a34 (0.1.45-nuviodv.57, VERSION_CODE 107). Publish run 52036689194 (Windows only) success; normal Latest release targeting 872256a34; MSI sha256 381c5e6774c13ce563c7a776fb048a64d3bab3aea93adcc3baf2d9e88607234b matches SHA256SUMS. Packaged AppVersionConfig 0.1.45-nuviodv.57, five config classes present, updater references NuvioDesktopDV.
+
+## 2026-12-27 Upstream Dev 1dc9690ce, Trakt sign-in and torrent retry -> 0.1.45-nuviodv.56
+- Merge e04da89b7 of upstream 1dc9690ce: subtitle fonts are loaded again when switching between imported ones.
+- 8200b10e8 (#96), e74ece3ec (#97) and 91033c19e (#98 to #105): one Trakt sign-in is in charge at a time, late answers stay with the profile that asked, and a failed torrent can be tried again.
+- Tests: GitHub run 52032709363 at 91033c19e 3074/0 (16 skipped); 12 contract tests OK. TMDB key count 0. No app run.
+- Audited by Astra at 91033c19e: AUTHORIZE (8 findings fixed, 0 declined).
+- Bump 97b5217a4 (0.1.45-nuviodv.56, VERSION_CODE 106). Publish run 52033555687 (Windows only) success; normal release targeting 97b5217a4; MSI sha256 5fb8a0a5a3b7be875c89cd6566666a3c0758904af6139ed74625e8856f1d7c7b matches SHA256SUMS. Packaged AppVersionConfig 0.1.45-nuviodv.56, five config classes present, updater references NuvioDesktopDV.
+
 ## 2026-12-26 Accounts, lists and add-ons stay with their profile -> 0.1.45-nuviodv.55
 - Ported from NuvioMobileDV and extended by the audit (#83 to #94): debrid accounts, Trakt changes, library changes, add-on and plugin syncs stay with the profile they started on; deleting a profile removes its stored accounts.
 - Trakt lists: TraktLibraryLedger.kt holds what Trakt confirmed, which lists it really sent, and the changes on their way. An unread list is never taken for an empty one. A list picker sends only what was changed, and sends a list again after its save failed.
