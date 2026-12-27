@@ -105,6 +105,7 @@ internal class TranslationEngine(private val exe: Path, private val packs: Path,
         const val ANSWER_SECONDS = 60L
         const val IDLE_SECONDS = 60L
         const val MAX_ANSWER = 16 * 1024 * 1024
-        val timer = Executors.newSingleThreadScheduledExecutor { task -> Thread(task, "nuvio-translation-timer").apply { isDaemon = true } }
+        /** Two, so an idle stop that waits for a running translation never holds up that one's deadline. */
+        val timer = Executors.newScheduledThreadPool(2) { task -> Thread(task, "nuvio-translation-timer").apply { isDaemon = true } }
     }
 }

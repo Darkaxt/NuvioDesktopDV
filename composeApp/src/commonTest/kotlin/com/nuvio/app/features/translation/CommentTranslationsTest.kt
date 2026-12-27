@@ -118,7 +118,7 @@ class CommentTranslationsTest {
         val pieces = translationPieces(text)
         assertEquals(text, pieces.joinToString("") { it.text })
         assertEquals(listOf("Que filme!", "\"The Dark Knight\"", "é melhor. 10/10", "@ana"), pieces.filter { it.translate }.map { it.text })
-        assertTrue(translationPieces("10/10 👍").none { it.translate })
+        assertTrue(translationPieces("10/10… 👍").none { it.translate })
         assertTrue(translationPieces("").isEmpty())
     }
 }

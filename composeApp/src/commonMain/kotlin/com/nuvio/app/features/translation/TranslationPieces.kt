@@ -13,7 +13,7 @@ internal fun translationPieces(text: String): List<TranslationPiece> {
     fun close(end: Int) {
         if (end <= start) return
         val part = text.substring(start, end)
-        if (fixed || part.none { it.isLetter() || it.code >= 0x900 }) {
+        if (fixed || part.none { it.isLetter() }) {
             pieces += TranslationPiece(part, translate = false)
         } else {
             val body = part.trim()

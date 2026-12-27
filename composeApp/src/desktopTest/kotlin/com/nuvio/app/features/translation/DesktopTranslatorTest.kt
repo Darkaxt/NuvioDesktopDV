@@ -81,4 +81,32 @@ class DesktopTranslatorTest {
             offline.close()
         }
     }
+
+    @Test
+    fun aDownloadThatStopsHalfwayFailsInsteadOfWaiting() {
+        val dir = java.nio.file.Files.createTempDirectory("stalled-download")
+        java.net.ServerSocket(0, 1, java.net.InetAddress.getLoopbackAddress()).use { server ->
+            val sender = Thread {
+                runCatching {
+                    val socket = server.accept()
+                    socket.getOutputStream().run {
+                        write("HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\nhalf".toByteArray())
+                        flush()
+                    }
+                    Thread.sleep(20_000)
+                }
+            }.apply { isDaemon = true; start() }
+            try {
+                val target = dir.resolve("pack.bin")
+                assertFailsWith<java.io.IOException> {
+                    downloadPinned("http://127.0.0.1:${server.localPort}/pack", target, 1000, "", java.time.Duration.ofMillis(800))
+                }
+                assertTrue(sender.isAlive, "it did not wait for the sender")
+                assertTrue(dir.toFile().list().orEmpty().isEmpty())
+            } finally {
+                sender.interrupt()
+                dir.toFile().deleteRecursively()
+            }
+        }
+    }
 }

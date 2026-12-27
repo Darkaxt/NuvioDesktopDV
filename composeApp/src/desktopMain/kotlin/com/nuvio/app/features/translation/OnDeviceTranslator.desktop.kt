@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.util.Locale
 import kotlin.io.path.exists
@@ -91,14 +92,25 @@ internal class DesktopTranslator(
             if (!target.exists()) download(TranslationPack.CDN + file.location, target, file.size, file.sha256)
         }
         dir.resolve("config.intgemm8bitalpha.yml").writeText(pack.config())
-        dir.resolve(DESCRIPTION).writeText(pack.modelInfo())
+        writeWhole(dir.resolve(DESCRIPTION), pack.modelInfo())
     }
 
     private fun keep(file: Path, text: String) {
         Files.createDirectories(resultsDir)
-        file.writeText(text)
+        writeWhole(file, text)
         val all = resultsDir.toFile().listFiles().orEmpty()
         if (all.size > KEPT) all.sortedBy { it.lastModified() }.take(all.size - KEPT * 3 / 4).forEach { it.delete() }
+    }
+
+    /** The file appears with all of its text or not at all, also when the app ends meanwhile. */
+    private fun writeWhole(file: Path, text: String) {
+        val partial = Files.createTempFile(file.parent, "write", ".part")
+        try {
+            partial.writeText(text)
+            Files.move(partial, file, StandardCopyOption.REPLACE_EXISTING)
+        } finally {
+            Files.deleteIfExists(partial)
+        }
     }
 
     private fun sha256(text: String): String =
