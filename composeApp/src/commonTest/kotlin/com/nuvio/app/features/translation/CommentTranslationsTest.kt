@@ -6,6 +6,7 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -135,6 +136,25 @@ class CommentTranslationsTest {
         val translated = pieces.filter { it.translate }.map { it.text }
         assertEquals(listOf("നല്ല സിനിമ (", "കണ്ടു. Oscar കിട്ടും"), translated)
         assertEquals(listOf("Vejam", "agora"), translationPieces("Vejam https://example.com/a agora", "pt").filter { it.translate }.map { it.text })
+    }
+
+    @Test
+    fun textRightAfterAReferenceIsTranslated() {
+        fun translated(tag: String, text: String): List<String> {
+            val from = assertNotNull(CommentLanguage.of(tag, text), text)
+            val pieces = translationPieces(text, from)
+            assertEquals(text, pieces.joinToString("") { it.text })
+            return pieces.filter { it.translate }.map { it.text }
+        }
+        assertEquals(listOf("，真的很好看！"), translated("zh", "#Dune，真的很好看！"))
+        assertEquals(listOf("真的很好看"), translated("zh", "#Dune真的很好看"))
+        assertEquals(listOf("真的很好看"), translated("zh", "@ana.b真的很好看"))
+        assertEquals(listOf("，真的很好看"), translated("zh", "https://example.com/a，真的很好看"))
+        assertEquals(listOf("ഗംഭീരം!"), translated("ml", "#Film🎬ഗംഭീരം!"))
+        assertEquals(listOf("അവന്\u200D വന്നു"), translated("ml", "അവന്\u200D വന്നു 👨\u200D👩\u200D👧"))
+        listOf("zh" to "#沙丘", "ml" to "#ഗംഭീരം 🎬 @ana", "zh" to "https://example.com/沙丘").forEach { (tag, text) ->
+            assertNull(CommentLanguage.of(tag, text), text)
+        }
     }
 
     @Test

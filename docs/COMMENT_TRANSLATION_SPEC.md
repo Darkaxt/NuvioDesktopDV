@@ -29,6 +29,7 @@ critics? Mailcraft uses some cores that run locally".
 - Lines, emoji, handles, hashtags and addresses are cut out before translating and put back, because the translator moves
   them. In a comment of a language never written in Latin letters, whole sentences and quoted titles in Latin letters stay
   too: they are another language. A name in Latin letters inside a sentence goes to the translator with it.
+  A handle, hashtag or address ends at the first character that cannot belong to it, as text may follow without a space.
 - Numbers alone cause no work. A tag without a pack whose language may use the letters found (Macedonian, Nepali) is
   believed: the comment stays as it is.
 - The files are checked by size at every use and by SHA-256 once per run; a damaged one is fetched again on its own.

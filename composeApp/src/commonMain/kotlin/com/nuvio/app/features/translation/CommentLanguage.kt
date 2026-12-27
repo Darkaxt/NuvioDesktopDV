@@ -50,7 +50,8 @@ internal object CommentLanguage {
     /** Letters that make a word rather than a stray sign. */
     private const val WORD = 2
 
-    private val VOWEL_SIGNS = setOf(CharCategory.NON_SPACING_MARK, CharCategory.COMBINING_SPACING_MARK)
+    fun isVowelSign(char: Char): Boolean =
+        char.category == CharCategory.NON_SPACING_MARK || char.category == CharCategory.COMBINING_SPACING_MARK
 
     /** True for one language in two spellings of its tag ("pt" and "pt-BR", "zh-Hans" and "zh-Hant"). */
     fun same(a: String, b: String): Boolean = packCode(a)?.substringBefore('-') == packCode(b)?.substringBefore('-')
@@ -61,7 +62,7 @@ internal object CommentLanguage {
         val references = references(text)
         text.forEachIndexed { index, char ->
             // Vowel signs count like letters; digits have a script too, but are nothing to translate.
-            if (!(char.isLetter() || char.category in VOWEL_SIGNS) || references.any { index in it }) return@forEachIndexed
+            if (!(char.isLetter() || isVowelSign(char)) || references.any { index in it }) return@forEachIndexed
             val script = Script.entries.indexOfFirst { script -> script.ranges.any { char.code in it } }
             if (script >= 0) counts[script]++
         }
