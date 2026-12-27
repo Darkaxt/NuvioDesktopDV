@@ -77,6 +77,18 @@ Copy-Item -LiteralPath $Msi -Destination $testMsi
 if ($LASTEXITCODE) { throw 'Could not prepare the test MSI' }
 $Msi = $testMsi
 
+function Get-Shortcuts {
+    @(
+        Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) 'NuvioDV.lnk'
+        Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'NuvioDV\NuvioDV.lnk'
+    ) | Where-Object { Test-Path -LiteralPath $_ }
+}
+
+$shell = New-Object -ComObject WScript.Shell
+$icon = "$root\icons\chosen.ico"
+New-Item -ItemType Directory -Path "$root\icons" | Out-Null
+Copy-Item "$PSScriptRoot\..\..\..\resources\icons\app-icon-gold-transparent.ico" $icon
+
 & jar --create --file "$inputDir\legacy.jar" -C $PSScriptRoot upgrade.cpp
 if ($LASTEXITCODE) { throw 'Could not create fixture JAR' }
 
@@ -91,6 +103,14 @@ foreach ($version in '1.1.1', '1.1.4451') {
     $saved = Get-ItemPropertyValue -LiteralPath "$registry\$version" -Name $cleanup
     if ($saved.TrimEnd('\') -ne $previous -or !(Test-Path "$previous\app\legacy.jar")) {
         throw 'Legacy installer did not register the expected recursive cleanup path'
+    }
+
+    $shortcuts = @(Get-Shortcuts)
+    if ($shortcuts.Count -ne 2) { throw "Expected 2 shortcuts from $version, got $($shortcuts.Count)" }
+    foreach ($path in $shortcuts) {
+        $shortcut = $shell.CreateShortcut($path)
+        $shortcut.IconLocation = "$icon,0"
+        $shortcut.Save()
     }
 
     $outside = New-Item -ItemType Directory -Path "$root\outside-$version"
@@ -129,9 +149,13 @@ foreach ($version in '1.1.1', '1.1.4451') {
     foreach ($name in 'jvm.dll', 'java.dll') {
         if (!(Get-ChildItem -LiteralPath "$target\runtime" -Recurse -Filter $name)) { throw "Upgrade lost the runtime file $name" }
     }
-    foreach ($folder in 'CommonDesktopDirectory', 'CommonPrograms') {
-        $shortcuts = [Environment]::GetFolderPath($folder)
-        if (!(Get-ChildItem -LiteralPath $shortcuts -Recurse -Filter 'NuvioDV.lnk')) { throw "Upgrade lost the shortcut in $shortcuts" }
+    $shortcuts = @(Get-Shortcuts)
+    if ($shortcuts.Count -ne 2) { throw "Expected 2 shortcuts after the upgrade, got $($shortcuts.Count)" }
+    foreach ($path in $shortcuts) {
+        $shortcut = $shell.CreateShortcut($path)
+        if ($shortcut.IconLocation -ne "$icon,0" -or $shortcut.TargetPath -ne "$target\NuvioDV.exe") {
+            throw "Upgrade changed $path to icon $($shortcut.IconLocation) and target $($shortcut.TargetPath)"
+        }
     }
     $extra = "$target\app\unrelated.txt"
     [IO.File]::WriteAllText($extra, 'keep')
