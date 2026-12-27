@@ -339,6 +339,32 @@ class TraktLoginSwitchTest {
     }
 
     @Test
+    fun `a sign-in and a sign-out end without their texts`() = runBlocking {
+        payloads[1] = traktTestJson.encodeToString(TraktAuthState(pendingAuthorizationState = "attempt"))
+        switchTo(1)
+        auth.localizedString = { error("no text") }
+        auth.postJson = { _, _ ->
+            """{"access_token":"carol-token","refresh_token":"r","token_type":"bearer","expires_in":86400,"created_at":4000000000}"""
+        }
+        auth.getText = { _, _ -> """{"user":{"username":"carol","ids":{"slug":"carol"}}}""" }
+
+        auth.exchangeAuthorizationCode("code", 1, "attempt")
+
+        assertEquals("carol", auth.uiState.value.username)
+        assertFalse(auth.uiState.value.isLoading)
+        switchTo(1)
+        assertFalse(auth.uiState.value.isLoading)
+
+        val revoked = mutableListOf<String>()
+        auth.postJson = { url, _ -> revoked += url; "{}" }
+        auth.disconnect(1)
+
+        assertFalse(auth.isAuthenticated.value)
+        assertFalse(auth.uiState.value.isLoading)
+        assertTrue(revoked.single().endsWith("/oauth/revoke"))
+    }
+
+    @Test
     fun `a late read for the profile that was left does not bring it back`() = runBlocking {
         switchTo(2)
 
