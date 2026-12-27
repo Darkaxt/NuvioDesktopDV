@@ -226,7 +226,12 @@ class AnimatedImagePlaybackTest {
             }
 
             // Everything loads red; exactly MAX_PLAYERS of them start playing.
-            compose.waitUntil(timeoutMillis = 8_000) { (0 until count).all { isRed(it) } }
+            // The first ones may already play while the last ones load, so they need not be red together.
+            val loaded = HashSet<Int>()
+            compose.waitUntil(timeoutMillis = 8_000) {
+                (0 until count).forEach { if (it !in loaded && isRed(it)) loaded += it }
+                loaded.size == count
+            }
             val playing = everNotRed((0 until count).toList(), 2_000)
             assertEquals(MAX_PLAYERS, playing.size, "Only $MAX_PLAYERS animations may play at once")
 
