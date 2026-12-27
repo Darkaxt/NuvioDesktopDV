@@ -150,6 +150,7 @@ class ShelfRowTest {
             assertTrue(state.canScrollBackward)
             assertEquals(0, page.value)
         }
+        waitForTheWheel()
         row.performMouseInput { scroll(Offset(0f, 1f)) }
         compose.waitUntil(5_000) { page.value > 0 }
     }
@@ -175,11 +176,13 @@ class ShelfRowTest {
             assertTrue(state.canScrollBackward)
             assertEquals(0, page.value)
         }
+        waitForTheWheel()
         previous.performMouseInput {
             moveTo(center)
             scroll(Offset(-forward, 0f))
         }
         compose.runOnIdle { assertFalse(state.canScrollBackward) }
+        waitForTheWheel()
         next.performMouseInput {
             moveTo(center)
             scroll(Offset(0f, 1f))
@@ -210,6 +213,9 @@ class ShelfRowTest {
             assertEquals(0, clicks)
         }
     }
+
+    /** A wheel step keeps the row for a moment longer; Compose sometimes drops one the other way in that time. */
+    private fun waitForTheWheel() = compose.waitUntil(5_000) { !state.isScrollInProgress }
 
     private fun showRow(count: Int, direction: LayoutDirection = LayoutDirection.Ltr, scrollbar: Boolean = false) {
         compose.setContent {
