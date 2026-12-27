@@ -2,6 +2,7 @@
 #include <msiquery.h>
 #include <shlobj.h>
 #include <wrl/client.h>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -57,8 +58,7 @@ std::vector<std::wstring> sharedShortcuts() {
     const auto add = [&](REFKNOWNFOLDERID folder, const wchar_t* name) {
         PWSTR root = nullptr;
         if (SUCCEEDED(SHGetKnownFolderPath(folder, 0, nullptr, &root))) {
-            const auto path = std::wstring(root) + name;
-            if (GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES) paths.push_back(path);
+            paths.push_back(std::wstring(root) + name);
         }
         CoTaskMemFree(root);
     };
@@ -75,24 +75,27 @@ ComPtr<IShellLinkW> openShortcut(const std::wstring& path, DWORD mode) {
     return link;
 }
 
-std::wstring shortcutIcon() {
+// "shortcut|icon|" for each shared shortcut. NuvioDV: each keeps its own icon.
+std::wstring shortcutIcons() {
+    std::wstring icons;
     for (const auto& path : sharedShortcuts()) {
         const auto link = openShortcut(path, STGM_READ);
         wchar_t icon[MAX_PATH] = {};
         int index = 0;
-        if (link && link->GetIconLocation(icon, ARRAYSIZE(icon), &index) == S_OK && icon[0] &&
-            GetFileAttributesW(icon) != INVALID_FILE_ATTRIBUTES) return icon;
+        if (link && link->GetIconLocation(icon, ARRAYSIZE(icon), &index) == S_OK && icon[0] && index == 0) {
+            icons += path + L"|" + icon + L"|";
+        }
     }
-    return {};
+    return icons;
 }
 
-void setShortcutIcon(const std::wstring& icon) {
-    for (const auto& path : sharedShortcuts()) {
-        const auto link = openShortcut(path, STGM_READWRITE);
-        ComPtr<IPersistFile> file;
-        if (link && SUCCEEDED(link->SetIconLocation(icon.c_str(), 0)) && SUCCEEDED(link.As(&file))) {
-            file->Save(path.c_str(), TRUE);
-        }
+void setShortcutIcon(const std::wstring& path, const std::wstring& icon) {
+    // An icon inside a replaced installation is gone by now: the installer's own icon stays.
+    if (GetFileAttributesW(icon.c_str()) == INVALID_FILE_ATTRIBUTES) return;
+    const auto link = openShortcut(path, STGM_READWRITE);
+    ComPtr<IPersistFile> file;
+    if (link && SUCCEEDED(link->SetIconLocation(icon.c_str(), 0)) && SUCCEEDED(link.As(&file))) {
+        file->Save(path.c_str(), TRUE);
     }
 }
 
@@ -120,14 +123,15 @@ extern "C" __declspec(dllexport) UINT __stdcall DisableLegacyCleanup(MSIHANDLE i
 
 extern "C" __declspec(dllexport) UINT __stdcall SaveShortcutIcon(MSIHANDLE install) {
     ComScope com;
-    const auto icon = shortcutIcon();
-    if (!icon.empty()) MsiSetPropertyW(install, L"RestoreShortcutIcon", icon.c_str());
+    const auto icons = shortcutIcons();
+    if (!icons.empty()) MsiSetPropertyW(install, L"RestoreShortcutIcon", icons.c_str());
     return ERROR_SUCCESS;
 }
 
 extern "C" __declspec(dllexport) UINT __stdcall RestoreShortcutIcon(MSIHANDLE install) {
     ComScope com;
-    const auto icon = property(install, L"CustomActionData");
-    if (!icon.empty()) setShortcutIcon(icon);
+    std::wistringstream icons(property(install, L"CustomActionData"));
+    std::wstring path, icon;
+    while (std::getline(icons, path, L'|') && std::getline(icons, icon, L'|')) setShortcutIcon(path, icon);
     return ERROR_SUCCESS;
 }

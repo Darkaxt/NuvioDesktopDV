@@ -112,6 +112,12 @@ foreach ($version in '1.1.1', '1.1.4451') {
         $shortcut.IconLocation = "$icon,0"
         $shortcut.Save()
     }
+    if ($version -eq '1.1.4451') {
+        # NuvioDV: the desktop shortcut shows the launcher that moves; the Start menu keeps the chosen icon.
+        $shortcut = $shell.CreateShortcut($shortcuts[0])
+        $shortcut.IconLocation = "$previous\NuvioDV.exe,0"
+        $shortcut.Save()
+    }
 
     $outside = New-Item -ItemType Directory -Path "$root\outside-$version"
     New-Item -ItemType Junction -Path "$previous\link-$version" -Target $outside.FullName | Out-Null
@@ -153,7 +159,14 @@ foreach ($version in '1.1.1', '1.1.4451') {
     if ($shortcuts.Count -ne 2) { throw "Expected 2 shortcuts after the upgrade, got $($shortcuts.Count)" }
     foreach ($path in $shortcuts) {
         $shortcut = $shell.CreateShortcut($path)
-        if ($shortcut.IconLocation -ne "$icon,0" -or $shortcut.TargetPath -ne "$target\NuvioDV.exe") {
+        $moved = $version -eq '1.1.4451' -and $path -eq $shortcuts[0]
+        $iconIsRight = if ($moved) {
+            $file = ($shortcut.IconLocation -replace ',\d+$', '')
+            !$file -or (Test-Path -LiteralPath $file)
+        } else {
+            $shortcut.IconLocation -eq "$icon,0"
+        }
+        if (!$iconIsRight -or $shortcut.TargetPath -ne "$target\NuvioDV.exe") {
             throw "Upgrade changed $path to icon $($shortcut.IconLocation) and target $($shortcut.TargetPath)"
         }
     }
