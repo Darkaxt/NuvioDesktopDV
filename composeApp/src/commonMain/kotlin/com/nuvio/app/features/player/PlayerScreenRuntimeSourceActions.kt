@@ -264,6 +264,8 @@ internal fun PlayerScreenRuntime.retryActiveTorrent() {
     keepPositionForReload()
     flushWatchProgress()
     P2pStreamingEngine.stopStream()
+    // The new attempt must not open the stopped stream's address.
+    p2pResolvedSourceUrl = null
     p2pStartAttempt++
 }
 

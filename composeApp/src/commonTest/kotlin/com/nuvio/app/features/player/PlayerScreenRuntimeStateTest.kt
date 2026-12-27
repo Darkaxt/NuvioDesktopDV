@@ -143,12 +143,14 @@ class PlayerScreenRuntimeStateTest {
             activeInitialPositionMs = 120_000L
             initialSeekApplied = false
             initialLoadCompleted = true
+            p2pResolvedSourceUrl = "http://127.0.0.1:1/stopped"
         }
         val failed = runtime.activePlaybackKey
 
         runtime.retryActiveTorrent()
 
         assertFalse(failed == runtime.activePlaybackKey)
+        assertNull(runtime.p2pResolvedSourceUrl)
         assertEquals(TORRENT_HASH, runtime.activeTorrentInfoHash)
         assertEquals(120_000L, runtime.activeInitialPositionMs)
     }

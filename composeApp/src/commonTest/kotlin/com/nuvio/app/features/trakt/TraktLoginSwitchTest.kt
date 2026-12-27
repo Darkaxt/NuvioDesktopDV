@@ -129,6 +129,8 @@ class TraktLoginSwitchTest {
         }
         waitFor(1, "attempt")
         assertEquals("c", callback("&state=attempt")?.get("code"))
+        // The same link delivered again, as when Android rebuilds the screen.
+        assertNull(callback("&state=attempt"))
         assertNull(callback(""))
         assertNull(callback("&state="))
 
@@ -278,6 +280,10 @@ class TraktLoginSwitchTest {
 
         auth.onCancelAuthorization(1)
         assertTrue(auth.uiState.value.isLoading)
+        switchTo(2)
+        assertFalse(auth.uiState.value.isLoading)
+        switchTo(1)
+        assertTrue(auth.uiState.value.isLoading)
         answered.complete(Unit)
         assertNotNull(auth.deviceJob).join()
 
@@ -316,6 +322,20 @@ class TraktLoginSwitchTest {
         codeAnswered.complete(Unit)
         assertNotNull(auth.deviceJob).join()
         assertFalse(auth.uiState.value.isLoading)
+    }
+
+    @Test
+    fun `the answer to a sign-out does not cover what was shown after it`() = runBlocking {
+        auth.postJson = { _, _ ->
+            assertFalse(auth.uiState.value.isLoading)
+            auth.onAuthLaunchFailed("newer")
+            "{}"
+        }
+
+        auth.disconnect(1)
+
+        assertFalse(stored(1).isAuthenticated)
+        assertEquals("newer", auth.uiState.value.errorMessage)
     }
 
     @Test

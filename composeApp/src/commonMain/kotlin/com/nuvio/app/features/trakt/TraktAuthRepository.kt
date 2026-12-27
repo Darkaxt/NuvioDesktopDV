@@ -121,6 +121,10 @@ object TraktAuthRepository : TrackingAuthProvider {
     private var hasLoaded = false
     private var currentProfileId: Int = 1
     private var authState = TraktAuthState()
+    /** Accepted sign-ins whose account is still being asked for: their card stays busy, also after a reload. */
+    private val unfinishedLogins = mutableSetOf<String>()
+    /** Browser sign-ins an answer was taken for. A second delivery of the same link does nothing. */
+    private val answeredAttempts = mutableSetOf<String>()
     /** The device sign-in of the active profile: asks for the code, then for its approval. Cancelled under [stateLock]. */
     internal var deviceJob: Job? = null
         private set
@@ -240,7 +244,8 @@ object TraktAuthRepository : TrackingAuthProvider {
             .getOrNull() ?: return null
         val attempt = parameters["state"]?.trim()?.takeIf(String::isNotEmpty)
         val isPending = attempt != null && synchronized(stateLock) {
-            currentProfileId == profileId && authState.pendingAuthorizationState == attempt
+            currentProfileId == profileId && authState.pendingAuthorizationState == attempt &&
+                answeredAttempts.add(attempt)
         }
         if (!isPending) log.w { "Ignored a Trakt callback that answers no pending sign-in" }
         return parameters.takeIf { isPending }
@@ -346,7 +351,7 @@ object TraktAuthRepository : TrackingAuthProvider {
         val updated = updateState(profileId, belongs = { it.pendingAuthorizationState == pending }) {
             it.withoutPendingAuthorization()
         }
-        if (updated != StateUpdate.NONE) publishFor(profileId, isLoading = false, errorMessage = message)
+        if (updated != StateUpdate.NONE) publishFor(profileId, isLoading = false, statusMessage = null, errorMessage = message)
     }
 
     internal suspend fun exchangeAuthorizationCode(code: String, profileId: Int, pending: String) {
@@ -405,22 +410,30 @@ object TraktAuthRepository : TrackingAuthProvider {
                 loginId = loginId,
             )
         }
+        if (updated != StateUpdate.NONE) unfinishedLogins += loginId
         // Nobody is told of the new account before the old one's data is gone.
         if (updated == StateUpdate.ACTIVE) _uiState.value = _uiState.value.copy(isLoading = true)
         loginId.takeIf { updated != StateUpdate.NONE }
     }
 
     private suspend fun finishSignIn(parsed: TraktTokenResponse, profileId: Int, loginId: String) {
-        TraktSyncRepository.clearProfile(profileId)
-        TraktLibraryRepository.clearProfile(profileId)
-        headersFor(parsed.accessToken)?.let { refreshUserSettings(profileId, loginId, it) }
-        publishFor(
-            profileId,
-            isLoading = false,
-            statusMessage = localizedString(Res.string.trakt_connected_status),
-            errorMessage = null,
-            belongs = { it.loginId == loginId },
-        )
+        val connected = localizedString(Res.string.trakt_connected_status)
+        try {
+            TraktSyncRepository.clearProfile(profileId)
+            TraktLibraryRepository.clearProfile(profileId)
+            headersFor(parsed.accessToken)?.let { refreshUserSettings(profileId, loginId, it) }
+        } finally {
+            synchronized(stateLock) {
+                unfinishedLogins -= loginId
+                publishFor(
+                    profileId,
+                    isLoading = false,
+                    statusMessage = connected,
+                    errorMessage = null,
+                    belongs = { it.loginId == loginId },
+                )
+            }
+        }
     }
 
     private fun startDeviceAuthorization(profileId: Int): String? {
@@ -593,7 +606,7 @@ object TraktAuthRepository : TrackingAuthProvider {
     private inline fun <reified T> decodeOrNull(body: String): T? =
         runCatching { json.decodeFromString<T>(body) }.getOrNull()
 
-    /** Signs [profileId] out here first: the answer to the revocation may come after a profile switch. */
+    /** Signs [profileId] out here first. Trakt's answer to the revocation changes nothing here. */
     internal suspend fun disconnect(profileId: Int) {
         cancelDeviceJob(profileId)
         var token: String? = null
@@ -604,7 +617,8 @@ object TraktAuthRepository : TrackingAuthProvider {
         if (updated == StateUpdate.NONE) return
         TraktSyncRepository.clearProfile(profileId)
         TraktLibraryRepository.clearProfile(profileId)
-        publishFor(profileId, isLoading = true, errorMessage = null)
+        val disconnected = localizedString(Res.string.trakt_disconnected_status)
+        publishFor(profileId, isLoading = false, statusMessage = disconnected, errorMessage = null, belongs = ::isSignedOut)
 
         val revoked = token
         if (revoked != null && hasRequiredCredentials()) {
@@ -622,14 +636,6 @@ object TraktAuthRepository : TrackingAuthProvider {
                 log.w { "Failed to revoke Trakt token: ${error.message}" }
             }
         }
-
-        publishFor(
-            profileId,
-            isLoading = false,
-            statusMessage = localizedString(Res.string.trakt_disconnected_status),
-            errorMessage = null,
-            belongs = ::isSignedOut,
-        )
     }
 
     /** Whether [loginId] of [profileId] is active and holds a token that has not expired. */
@@ -761,7 +767,8 @@ object TraktAuthRepository : TrackingAuthProvider {
             // Signed in before sign-ins were told apart.
             updateState(profileId) { it.copy(loginId = generateOauthState()) }
         }
-        publish(isLoading = false, statusMessage = null, errorMessage = null)
+        val isUnfinished = authState.loginId?.let(unfinishedLogins::contains) == true
+        publish(isLoading = isUnfinished, statusMessage = null, errorMessage = null)
         resumeDeviceAuthorization(profileId)
     }
 
