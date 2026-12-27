@@ -1,6 +1,13 @@
 # NuvioDesktop Personal Fork Parity Specification
 
 
+## 2026-12-27 Trakt comments translated on the computer -> 0.1.45-nuviodv.60
+- #108 (docs/COMMENT_TRANSLATION_SPEC.md): comments in other languages are translated in the title page's row and in the sheet with translateLocally and Mozilla's packs; the text never leaves the computer. Paragraphs of a comment are kept.
+- Tests: GitHub run 52157361441 at e3cc70676 3117/0 (16 skipped) with the live translator (Malayalam to English, a mixed comment, Portuguese to German); 12 contract tests OK. TMDB key count 0. No app run with real comments.
+- Two host tests failed now and then and were corrected, no shipped code involved: animated pictures need not show their first frame at the same moment, and a wheel step the other way is sent only after the row has stopped.
+- Audited by Astra at e3cc70676: AUTHORIZE after three rounds (9 findings fixed, 0 declined).
+- Bump 1c3e16c06 (0.1.45-nuviodv.60, VERSION_CODE 110). Publish run 52158485818 (Windows only) success; normal Latest release targeting 1c3e16c06; MSI sha256 bbb578cb4338f30bd84b9de7a4e33530e319b5e6c91fcd2541c76769f35f34b2 matches SHA256SUMS. Packaged AppVersionConfig 0.1.45-nuviodv.60, five config classes present, updater references NuvioDesktopDV.
+
 ## 2026-12-27 Enhancements menu with a choice per feature -> 0.1.45-nuviodv.59
 - #109, #110, #111 (docs/ENHANCEMENTS_MENU_SPEC.md): Auto / Off / On for each feature while watching, SVP Off with FSRCNNX On, advice from live performance inside the column only, target frame rate, Show original.
 - Tests: GitHub run 52150235540 at 5f95420f4 3098/0 (16 skipped); page tests 16/16 (no page file changed after them); 12 contract tests OK at 5f95420f4. TMDB key count 0. The retry of a partly removed RTX filter was only read. No app run.
