@@ -190,6 +190,8 @@ internal fun StreamItem.playerSourceIdentityKey(): String? {
 internal fun PlayerScreenRuntime.stopActiveP2pStream() {
     if (activeTorrentInfoHash != null || p2pResolvedSourceUrl != null) {
         P2pStreamingEngine.stopStream()
+        // The same torrent can follow, and has to start again too.
+        p2pStartAttempt++
     }
     activeTorrentInfoHash = null
     activeTorrentFileIdx = null
@@ -254,7 +256,17 @@ internal fun PlayerScreenRuntime.switchToP2pSourceStream(stream: StreamItem) {
         pendingP2pSwitch = PendingPlayerP2pSwitch(stream = stream, episode = null, isAutoPlay = false)
         return
     }
-    val currentPositionMs = playbackSnapshot.positionMs.coerceAtLeast(0L)
+    // Already playing or starting. After an error, choosing it again is a new try. Another add-on can offer
+    // the same torrent with its own trackers and subtitles.
+    if (
+        errorMessage == null && activeTorrentInfoHash == infoHash && activeTorrentFileIdx == stream.p2pFileIdx &&
+        activeTorrentFilename == stream.behaviorHints.filename && activeProviderAddonId == stream.addonId &&
+        activeTorrentTrackers == stream.p2pTrackers && externalSubtitles == stream.externalSubtitles
+    ) {
+        activeSourceIdentityKey = stream.playerSourceIdentityKey() ?: activeSourceIdentityKey
+        return
+    }
+    keepPositionForReload()
     flushWatchProgress()
     stopActiveP2pStream()
     // A newer engine session has already replaced it; otherwise the source it played is left.
@@ -286,8 +298,6 @@ internal fun PlayerScreenRuntime.switchToP2pSourceStream(stream: StreamItem) {
     activeSubtitleExtras = SubtitleRequestExtras.from(stream.behaviorHints)
     currentStreamFilename = stream.behaviorHints.filename
     currentStreamInfoHash = stream.infoHash
-    activeInitialPositionMs = currentPositionMs
-    activeInitialProgressFraction = null
     showSourcesPanel = false
     controlsVisible = true
     PlayerStreamsRepository.pauseSearchForPlayback()
@@ -376,7 +386,7 @@ internal fun PlayerScreenRuntime.switchToSource(
         activeSourceIdentityKey = sourceIdentityKey ?: activeSourceIdentityKey
         return
     }
-    val currentPositionMs = playbackSnapshot.positionMs.coerceAtLeast(0L)
+    keepPositionForReload()
     flushWatchProgress()
     stopActiveP2pStream()
     // A newer engine session has already replaced it; otherwise the source it played is left.
@@ -403,8 +413,6 @@ internal fun PlayerScreenRuntime.switchToSource(
     activeSubtitleExtras = SubtitleRequestExtras.from(stream.behaviorHints, url)
     currentStreamFilename = stream.behaviorHints.filename
     currentStreamInfoHash = stream.infoHash
-    activeInitialPositionMs = currentPositionMs
-    activeInitialProgressFraction = null
     showSourcesPanel = false
     controlsVisible = true
     PlayerStreamsRepository.pauseSearchForPlayback()

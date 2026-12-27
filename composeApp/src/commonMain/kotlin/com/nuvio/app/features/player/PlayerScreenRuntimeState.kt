@@ -174,6 +174,8 @@ internal class PlayerScreenRuntime(
     var activeSourceFilename by mutableStateOf(args.sourceFilename ?: torrentFilename)
     var activeTorrentTrackers by mutableStateOf(torrentTrackers)
     var p2pResolvedSourceUrl by mutableStateOf<String?>(null)
+    /** Counts the stopped torrent streams, so that starting one again is a new playback. */
+    var p2pStartAttempt by mutableStateOf(0)
     var activeSourceIdentityKey by mutableStateOf(
         torrentInfoHash?.trim()?.lowercase()?.takeIf { it.isNotBlank() }?.let { hash ->
             "torrent:$hash:${torrentFileIdx ?: -1}"

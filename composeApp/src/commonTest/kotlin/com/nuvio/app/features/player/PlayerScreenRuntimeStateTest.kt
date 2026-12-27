@@ -77,6 +77,44 @@ class PlayerScreenRuntimeStateTest {
     }
 
     @Test
+    fun reloadGoesOnFromTheReachedPosition() {
+        val runtime = PlayerScreenRuntime(testPlayerScreenArgs()).apply {
+            initialLoadCompleted = true
+            initialSeekApplied = true
+            updatePlaybackSnapshot(PlayerPlaybackSnapshot(isLoading = false, positionMs = 90_000L, durationMs = 600_000L))
+        }
+
+        runtime.keepPositionForReload()
+
+        assertEquals(90_000L, runtime.activeInitialPositionMs)
+    }
+
+    @Test
+    fun reloadBeforePlaybackStartedKeepsTheRequestedStart() {
+        val runtime = PlayerScreenRuntime(testPlayerScreenArgs()).apply {
+            activeInitialPositionMs = 120_000L
+            initialSeekApplied = false
+            updatePlaybackSnapshot(PlayerPlaybackSnapshot())
+        }
+
+        runtime.keepPositionForReload()
+
+        assertEquals(120_000L, runtime.activeInitialPositionMs)
+    }
+
+    @Test
+    fun startingTheSameTorrentAgainIsANewPlayback() {
+        val runtime = PlayerScreenRuntime(testPlayerScreenArgs()).apply { activeTorrentInfoHash = "hash" }
+        val first = runtime.activePlaybackKey
+
+        runtime.stopActiveP2pStream()
+        runtime.activeTorrentInfoHash = "hash"
+
+        assertFalse(first == runtime.activePlaybackKey)
+        assertEquals(first.sourceIdentity, runtime.activePlaybackKey.sourceIdentity)
+    }
+
+    @Test
     fun endedSnapshotRetainsDurationOnlyForTheSamePlayback() {
         val runtime = PlayerScreenRuntime(testPlayerScreenArgs())
         runtime.updatePlaybackSnapshot(PlayerPlaybackSnapshot(durationMs = 30_000L))

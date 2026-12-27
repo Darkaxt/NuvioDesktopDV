@@ -71,7 +71,18 @@ internal val PlayerScreenRuntime.activePlaybackKey: PlaybackKey
         seasonNumber = activeSeasonNumber,
         episodeNumber = activeEpisodeNumber,
         playbackEngine = playbackEngineOverride,
+        p2pStartAttempt = p2pStartAttempt.takeIf { activeTorrentInfoHash != null } ?: 0,
     )
+
+/**
+ * Makes the next source go on where this one is. One that never started leaves the requested start, a
+ * position or a fraction, as it is. Call it before the active source changes.
+ */
+internal fun PlayerScreenRuntime.keepPositionForReload() {
+    if (!initialLoadCompleted || !initialSeekApplied || playbackSnapshotKey != activePlaybackKey) return
+    activeInitialPositionMs = playbackSnapshot.positionMs.coerceAtLeast(0L)
+    activeInitialProgressFraction = null
+}
 
 internal val PlayerScreenRuntime.sourcePlaybackKey: PlaybackKey
     get() = PlaybackKey(

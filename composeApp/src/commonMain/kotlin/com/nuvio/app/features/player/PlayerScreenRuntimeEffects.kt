@@ -188,6 +188,7 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         activeTorrentFileIdx,
         activeTorrentFilename,
         activeTorrentTrackers,
+        p2pStartAttempt,
         p2pSettingsUiState.p2pEnabled,
     ) {
         val infoHash = activeTorrentInfoHash
@@ -242,10 +243,17 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
     LaunchedEffect(p2pStreamingState, activeTorrentInfoHash) {
         val state = p2pStreamingState
         if (activeTorrentInfoHash != null && state is P2pStreamingState.Error) {
+            // The next source goes on from here.
+            keepPositionForReload()
             p2pResolvedSourceUrl = null
             playerController = null
             playerControllerSourceUrl = null
-            playbackSnapshot = PlayerPlaybackSnapshot()
+            // Progress is still saved after this, and is a share of the duration.
+            playbackSnapshot = PlayerPlaybackSnapshot(
+                positionMs = playbackSnapshot.positionMs,
+                durationMs = playbackSnapshot.durationMs,
+            )
+            playbackSnapshotKey = null
             initialLoadCompleted = true
             errorMessage = getString(Res.string.player_error_torrent, state.message)
             controlsVisible = !playerControlsLocked

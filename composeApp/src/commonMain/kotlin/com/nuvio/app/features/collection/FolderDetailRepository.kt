@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import nuvio.composeapp.generated.resources.Res
@@ -252,6 +253,8 @@ object FolderDetailRepository {
 
             loadTabPage(tabIndex, reset = true)
         }
+        // Sources without their add-on fail right here, and no load follows that would show it in All.
+        rebuildAllTab()
 
         // If no sources, mark as done
         if (sources.isEmpty()) {
@@ -260,7 +263,7 @@ object FolderDetailRepository {
     }
 
     fun selectTab(index: Int) {
-        _uiState.value = _uiState.value.copy(selectedTabIndex = index)
+        _uiState.update { it.copy(selectedTabIndex = index) }
     }
 
     fun clear() {
@@ -289,8 +292,11 @@ object FolderDetailRepository {
         }
     }
 
-    private fun updateTab(index: Int, transform: (FolderTab) -> FolderTab) {
+    /** With an [owner], nothing changes once it is cancelled: the tabs can belong to another folder by then. */
+    private fun updateTab(index: Int, owner: Job? = null, transform: (FolderTab) -> FolderTab) {
         _uiState.update { current ->
+            // Checked on every attempt, because a new folder makes a running update start over.
+            if (owner?.isActive == false) return@update current
             val updatedTabs = current.tabs.toMutableList()
             if (index !in updatedTabs.indices) return@update current
             updatedTabs[index] = transform(updatedTabs[index])
@@ -333,6 +339,7 @@ object FolderDetailRepository {
 
         loadJobs.remove(index)?.cancel()
         val job = scope.launch {
+            val owner = coroutineContext.job
             runCatching {
                 val source = currentTab.source
                 when {
@@ -359,7 +366,7 @@ object FolderDetailRepository {
                     repo.ensureLoaded()
                     repo.patternForScreen(com.nuvio.app.core.poster.CustomPosterScreen.COLLECTIONS)
                 }
-                updateTab(index) { tab ->
+                updateTab(index, owner) { tab ->
                     val mergedItems = if (reset) {
                         page.items
                     } else {
@@ -386,12 +393,14 @@ object FolderDetailRepository {
                 }
                 rebuildAllTab()
             }.onFailure { error ->
+                if (!owner.isActive) return@launch
                 log.e(error) { "Failed to load source ${currentTab.catalogId}" }
-                updateTab(index) { tab ->
+                updateTab(index, owner) { tab ->
                     tab.copy(
                         isLoading = false,
                         isLoadingMore = false,
-                        nextSkip = if (reset) null else tab.nextSkip,
+                        // Keeping the page would make the grid request it again at once, without end.
+                        nextSkip = null,
                         error = error.message,
                     )
                 }
@@ -401,10 +410,12 @@ object FolderDetailRepository {
         loadJobs[index] = job
     }
 
-    private fun rebuildAllTab() {
-        val current = _uiState.value
-        if (!current.showAllTab) return
-        val sourceTabs = current.tabs.filter { !it.isAllTab }
+    // Several sources can finish at once, so this must not write back tabs it read earlier.
+    private fun rebuildAllTab() = _uiState.update { it.withRebuiltAllTab() }
+
+    private fun FolderDetailUiState.withRebuiltAllTab(): FolderDetailUiState {
+        if (!showAllTab) return this
+        val sourceTabs = tabs.filter { !it.isAllTab }
 
         // Round-robin merge
         val merged = mutableListOf<MetaPreview>()
@@ -424,7 +435,7 @@ object FolderDetailRepository {
             }
         }
 
-        val updatedTabs = current.tabs.toMutableList()
+        val updatedTabs = tabs.toMutableList()
         val allTabIndex = updatedTabs.indexOfFirst { it.isAllTab }
         if (allTabIndex >= 0) {
             val hasInitialLoads = sourceTabs.any { it.isLoading }
@@ -437,7 +448,7 @@ object FolderDetailRepository {
                 error = errorMessage.takeIf { merged.isEmpty() },
             )
         }
-        _uiState.value = current.copy(tabs = updatedTabs)
+        return copy(tabs = updatedTabs)
     }
 
     fun getCatalogSectionsForRows(): List<HomeCatalogSection> {
