@@ -1,6 +1,13 @@
 # NuvioDesktop Personal Fork Parity Specification
 
 
+## 2026-12-27 Upstream Dev 56d73f7df, chosen app icon kept after updating -> 0.1.45-nuviodv.58
+- Merge ae0d0162a of upstream 56d73f7df: 5777d3455 keeps the chosen icon on the Windows shortcuts after an update; 56d73f7df is macOS only.
+- db5d5615c (#112): each shortcut gets its own icon back, if that icon file still exists.
+- Tests: GitHub run 52132301858 at ae0d0162a 3076/0 (16 skipped); 12 contract tests OK at db5d5615c. TMDB key count 0. No app run.
+- Audited by Astra at db5d5615c: AUTHORIZE (1 finding fixed, 0 declined).
+- Bump d3d9f4209 (0.1.45-nuviodv.58, VERSION_CODE 108). Publish run 52141507137 (Windows only) success; normal Latest release targeting d3d9f4209; MSI sha256 c2e79773f1f30c1a531e71b8b1b9a3b39668c15b9d47d52ac86a0f001cc05b73 matches SHA256SUMS. Packaged AppVersionConfig 0.1.45-nuviodv.58, five config classes present, updater references NuvioDesktopDV.
+
 ## 2026-12-27 Trakt sign-in and torrent retry follow-up -> 0.1.45-nuviodv.57
 - 5db938417: an accepted Trakt sign-in stays busy after a profile switch until its account is loaded; a sign-out ends here before Trakt answers; Retry on a torrent no longer opens the stopped stream (shared part of NuvioMobileDV #91, #94 to #97). 4bcb6f65e: a missing status text cannot leave a sign-in or sign-out unfinished (#106).
 - Tests: GitHub run 52035647163 at 4bcb6f65e 3076/0 (16 skipped); the contract tests were not run again, no script changed since .56. TMDB key count 0. No app run.
