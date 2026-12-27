@@ -421,7 +421,8 @@ internal class SvpSession(
                 SvpPlanner.frucFilter(decision)
             }
         }
-        val result = command("vf", "add", filter)
+        // In front of RTX's filter, which enlarges the picture and hands it on in graphics memory.
+        val result = command("vf", "pre", filter)
         if (result < 0) {
             metrics?.onFailure("Filter insertion failed ($result)")
             disableForStream()

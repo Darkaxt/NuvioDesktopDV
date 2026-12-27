@@ -46,11 +46,22 @@ class EnhancementResolverTest {
     }
 
     @Test
+    fun svpAndRtxRunTogetherInSvpsPlayer() {
+        val result = run(liveAction, RtxVsr to On, RtxHdr to On)
+        assertEquals(setOf(Svp, RtxVsr, RtxHdr), result.running)
+        assertEquals(GraphicsPath.CopyBack, result.path)
+        assertEquals(GraphicsPath.Rtx, run(liveAction, Svp to Off, RtxVsr to On).path)
+        assertFalse(OpticalFlow.conflictsWith(EwaLanczos))
+        assertTrue(OpticalFlow.conflictsWith(RtxHdr))
+    }
+
+    @Test
     fun theLatestOnWinsAndAnOffIsNeverTouched() {
-        val all = choices(OpticalFlow to Off, Svp to On, Fsrcnnx to On, RtxVsr to On)
+        val all = choices(OpticalFlow to Off, AnimeJaNai to On, Svp to On, Fsrcnnx to On, RtxVsr to On)
         assertEquals(On, all[RtxVsr])
         assertEquals(Auto, all[Fsrcnnx])
-        assertEquals(Auto, all[Svp], "RTX and SVP need different players")
+        assertEquals(Auto, all[AnimeJaNai], "one upscaler, and SVP needs another player")
+        assertEquals(On, all[Svp])
         assertEquals(Off, all[OpticalFlow])
         assertEquals(On, choices(RtxVsr to On, RtxHdr to On)[RtxVsr])
     }

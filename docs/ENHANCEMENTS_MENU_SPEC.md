@@ -59,6 +59,11 @@ FSRCNNX 8 fits beside SVP and is the one shipped. At 24 frames per second the sa
 graphics card lowers its clock: drawing time alone says nothing, so advice needs lost frames for a whole ten seconds and
 drawing time of at least 60% of the time available.
 
+With SVP itself (1920x800, 23.976 frames per second, eight seconds each): at 82.5 frames per second no frame is lost with
+spline36, EWA Lanczos Sharp, FSRCNNX or RTX VSR behind it. At 165 SVP loses frames with the plain scaler too, so the
+upscaler is not the cause; SVP's own rate planning handles that. RTX's filter takes the frames SVP made, so SVP and RTX do
+not exclude each other. RTX still excludes AnimeJaNai and Optical Flow, which draw through Vulkan.
+
 ## Stages
 
 1. Measure the scalers with the shipped player library, alone and with SVP (E3, E7 defaults).

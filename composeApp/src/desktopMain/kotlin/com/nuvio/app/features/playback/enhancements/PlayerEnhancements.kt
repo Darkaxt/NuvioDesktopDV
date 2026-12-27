@@ -35,8 +35,8 @@ internal data class EnhancementStartPlan(
         val vsr = EnhancementFeature.RtxVsr in wanted
         val hdr = EnhancementFeature.RtxHdr in wanted
         if (vsr != rtxVsr || hdr != rtxHdr) return true
-        val needed = wanted.firstNotNullOfOrNull { it.path } ?: return false
-        return needed != path
+        val needed = pathOf(wanted) ?: return false
+        return needed != GraphicsPath.Rtx && needed != path // whether RTX runs was compared above
     }
 }
 
@@ -81,7 +81,6 @@ internal class PlayerEnhancements(
     private val window = PerformanceWindow()
     private var report: PerformanceReport? = null
     private var ticks = 0
-    private var hiddenFilters: String? = null
     private var shown: Any? = null
 
     private fun choices(): EnhancementChoices = store?.choices?.value ?: EnhancementChoices()
@@ -131,11 +130,16 @@ internal class PlayerEnhancements(
      * [started] was an ordinary one and the failure is not about an enhancement.
      */
     fun planAfterRefusal(started: EnhancementStartPlan, detail: String): EnhancementStartPlan? {
-        if (started.path == GraphicsPath.Ordinary || started.path == GraphicsPath.CopyBack) return null
+        val cause = when {
+            started.rtxVsr || started.rtxHdr -> GraphicsPath.Rtx
+            started.path == GraphicsPath.Ordinary || started.path == GraphicsPath.CopyBack -> return null
+            else -> started.path
+        }
         val reason = "The player did not start with it ($detail)"
+        refused = refused + EnhancementFeature.entries.filter { it.path == cause }.associateWith { reason }
+        log.w { "$cause refused ($detail); starting without it" }
+        if (started.path == GraphicsPath.CopyBack) return started.copy(rtxVsr = false, rtxHdr = false) // SVP stays
         if (started.svp != null) svp.reportStartRefused(reason)
-        refused = refused + EnhancementFeature.entries.filter { it.path == started.path }.associateWith { reason }
-        log.w { "${started.path} refused ($detail); starting without it" }
         return EnhancementStartPlan()
     }
 
@@ -156,7 +160,6 @@ internal class PlayerEnhancements(
     private fun forgetPlayer() {
         base = null
         applied = emptyMap()
-        hiddenFilters = null
         report = null
         window.reset()
     }
@@ -250,13 +253,10 @@ internal class PlayerEnhancements(
 
     /** "Show original" also leaves out the filters that change the picture itself (RTX, AnimeJaNai). */
     private fun compareFilters() {
-        val hidden = hiddenFilters
-        if (showOriginal && hidden == null && (plan.rtxVsr || plan.rtxHdr)) {
-            hiddenFilters = stringProperty("vf")
-            command("set", "vf", "")
-        } else if (!showOriginal && hidden != null) {
-            command("set", "vf", hidden)
-            hiddenFilters = null
+        if (plan.rtxVsr || plan.rtxHdr) {
+            val filters = stringProperty("vf")
+            RTX_LABELS.filter { "@$it:" in filters && ("@$it:!" in filters) != showOriginal }
+                .forEach { command("vf", "toggle", "@$it") }
         }
         animeJaNai.showOriginal(showOriginal)
     }
@@ -392,6 +392,8 @@ internal class PlayerEnhancements(
     private companion object {
         /** Once a second. */
         const val SAMPLE_TICKS = 4
+        /** The labels player_bridge.cpp gives RTX's filters; mpv lists a switched-off one as "@label:!name". */
+        val RTX_LABELS = listOf("nuviortx", "nuviortxformat")
         const val TOO_EXPENSIVE = "Frames are being lost and drawing the picture takes most of the time. Turn it off if the video stutters."
         val COSTLY_FIRST = listOf(
             EnhancementFeature.Fsrcnnx, EnhancementFeature.RtxVsr, EnhancementFeature.EwaLanczos, EnhancementFeature.Sharpening,

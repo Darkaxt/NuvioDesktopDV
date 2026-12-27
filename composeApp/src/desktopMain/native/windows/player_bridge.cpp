@@ -1604,6 +1604,7 @@ private:
     bool rtxSuperResolution = false;
     bool rtxHdr = false;
     std::string appliedVideoFilter;
+    bool rtxFilterMakesHdr = false;
     std::atomic_bool shuttingDown = false;
     std::atomic_bool hwdecLogged = false;  // one-shot log for hwdec-current
     ExtraStartOptions extraStartOptions;
@@ -2275,13 +2276,13 @@ private:
         const bool hdr = rtxHdr && sourceIsSdr;
         const bool upscale = rtxSuperResolution && !scale.empty();
         if (upscale && hdr) {
-            return "d3d11vpp=scale=" + scale + ":scaling-mode=nvidia:format=x2bgr10:nvidia-true-hdr,format=x2bgr10:transfer=pq:primaries=bt.2020";
+            return "d3d11vpp=scale=" + scale + ":scaling-mode=nvidia:format=x2bgr10:nvidia-true-hdr";
         }
         if (upscale) {
             return "d3d11vpp=scale=" + scale + ":scaling-mode=nvidia";
         }
         if (hdr) {
-            return "d3d11vpp=format=x2bgr10:nvidia-true-hdr,format=x2bgr10:transfer=pq:primaries=bt.2020";
+            return "d3d11vpp=format=x2bgr10:nvidia-true-hdr";
         }
         return "";
     }
@@ -2298,7 +2299,20 @@ private:
         if (wanted == appliedVideoFilter) return;
         std::lock_guard<std::mutex> lock(mpvMutex);
         if (!mpv) return;
-        mpvApi().setPropertyString(mpv, "vf", wanted.c_str());
+        // Labelled and at the end of the chain: SVP's own filter stays in front (PlayerEnhancements uses the labels).
+        auto filter = [this](const char *operation, const std::string &value) {
+            const char *arguments[] = {"vf", operation, value.c_str(), nullptr};
+            return mpvApi().command(mpv, arguments);
+        };
+        if (!appliedVideoFilter.empty()) {
+            filter("remove", "@nuviortx");
+            if (rtxFilterMakesHdr) filter("remove", "@nuviortxformat");
+        }
+        rtxFilterMakesHdr = rtxHdr && sourceIsSdr;
+        if (!wanted.empty()) {
+            filter("add", "@nuviortx:" + wanted);
+            if (rtxFilterMakesHdr) filter("add", "@nuviortxformat:format=x2bgr10:transfer=pq:primaries=bt.2020");
+        }
         appliedVideoFilter = wanted;
     }
 

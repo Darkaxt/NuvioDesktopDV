@@ -3,8 +3,13 @@ package com.nuvio.app.features.playback.enhancements
 /** Groups of the player's Enhancements menu (docs/ENHANCEMENTS_MENU_SPEC.md). */
 enum class EnhancementGroup { Motion, Upscaling, Image }
 
-/** What the native player must be started with for a feature; features on different paths exclude each other. */
-enum class GraphicsPath { Ordinary, CopyBack, VulkanDecode, AnimeJaNai, Rtx }
+/** What the native player must be started with for a feature. */
+enum class GraphicsPath {
+    Ordinary, CopyBack, VulkanDecode, AnimeJaNai, Rtx;
+
+    /** RTX's filter also takes the frames SVP made (both draw through Direct3D 11); the other paths need Vulkan. */
+    fun worksWith(other: GraphicsPath): Boolean = this == other || setOf(this, other) == setOf(CopyBack, Rtx)
+}
 
 enum class EnhancementFeature(
     val id: String,
@@ -25,11 +30,11 @@ enum class EnhancementFeature(
     RtxHdr("rtx_hdr", EnhancementGroup.Image, "NVIDIA RTX HDR", GraphicsPath.Rtx),
     ;
 
-    /** One motion engine and one upscaler at a time, and one graphics path. */
+    /** One motion engine and one upscaler at a time, and graphics paths that work together. */
     fun conflictsWith(other: EnhancementFeature): Boolean = when {
         this == other -> false
         group == other.group && group != EnhancementGroup.Image -> true
-        else -> path != null && other.path != null && path != other.path
+        else -> path != null && other.path != null && !path.worksWith(other.path)
     }
 
     companion object {

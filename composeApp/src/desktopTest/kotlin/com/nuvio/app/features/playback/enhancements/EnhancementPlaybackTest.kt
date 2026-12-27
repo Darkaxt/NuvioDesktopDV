@@ -38,6 +38,11 @@ class EnhancementPlaybackTest {
         val rtx = EnhancementStartPlan(path = GraphicsPath.Rtx, rtxVsr = true)
         assertTrue(rtx.needsReopenFor(emptySet()))
         assertTrue(rtx.needsReopenFor(setOf(RtxVsr, RtxHdr)))
+        assertTrue(rtx.needsReopenFor(setOf(Svp, RtxVsr)))
+        val both = EnhancementStartPlan(path = GraphicsPath.CopyBack, rtxVsr = true)
+        assertFalse(both.needsReopenFor(setOf(Svp, RtxVsr)))
+        assertFalse(both.needsReopenFor(setOf(RtxVsr)), "turning SVP off is live here too")
+        assertTrue(both.needsReopenFor(setOf(Svp)))
     }
 
     private fun PerformanceWindow.play(seconds: Int, lostPerSecond: Int, gpu: Double): PerformanceReport? {

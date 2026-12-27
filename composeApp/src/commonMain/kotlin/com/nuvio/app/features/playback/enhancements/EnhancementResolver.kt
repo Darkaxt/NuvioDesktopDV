@@ -19,7 +19,13 @@ data class EnhancementDecision(
     val notes: Map<EnhancementFeature, String>,
     val recommended: Set<EnhancementFeature>,
 ) {
-    val path: GraphicsPath get() = running.firstNotNullOfOrNull { it.path } ?: GraphicsPath.Ordinary
+    val path: GraphicsPath get() = pathOf(running) ?: GraphicsPath.Ordinary
+}
+
+/** The player [features] need; with SVP and RTX together that is SVP's, which RTX joins. */
+internal fun pathOf(features: Set<EnhancementFeature>): GraphicsPath? {
+    val paths = features.mapNotNull { it.path }
+    return paths.firstOrNull { it != GraphicsPath.Rtx } ?: paths.firstOrNull()
 }
 
 /** Decides what runs (spec E1-E4, E7). Pure, so every rule is covered by a host test. */
