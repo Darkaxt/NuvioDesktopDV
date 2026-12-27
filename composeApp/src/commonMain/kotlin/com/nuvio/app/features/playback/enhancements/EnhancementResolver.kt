@@ -44,6 +44,8 @@ data class EnhancementDecision(
     val recommended: Set<EnhancementFeature>,
     /** Members of [running] that do nothing at the moment. */
     val idle: Set<EnhancementFeature> = emptySet(),
+    /** Members of [running] that suit the picture as it is now; a refused one stays, to be tried again. */
+    val fitting: Set<EnhancementFeature> = running,
 ) {
     val active: Set<EnhancementFeature> get() = running - idle
     val path: GraphicsPath get() = pathOf(running) ?: GraphicsPath.Ordinary
@@ -92,6 +94,7 @@ object EnhancementResolver {
         val notes = mutableMapOf<EnhancementFeature, String>()
         val running = linkedSetOf<EnhancementFeature>()
         val idle = mutableSetOf<EnhancementFeature>()
+        fun fitting() = running.filterTo(linkedSetOf()) { unsuitable(it, facts.stream) == null }
         fun use(feature: EnhancementFeature) {
             running += feature
             val reason = unsuitable(feature, facts.stream) ?: facts.stopped[feature]
@@ -114,11 +117,11 @@ object EnhancementResolver {
                 facts.unavailable[feature] != null -> notes[feature] = facts.unavailable.getValue(feature)
                 feature in facts.tooExpensive -> notes[feature] = "Left out: with it, frames were lost in this video"
                 unsuitable != null && !mayFitLater(feature, facts.stream) -> notes[feature] = unsuitable
-                feature == EnhancementFeature.AntiRinging && !hasScaler(running) -> Unit
+                feature == EnhancementFeature.AntiRinging && !hasScaler(fitting()) -> Unit
                 else -> use(feature)
             }
         }
-        return EnhancementDecision(running, notes, recommended(choices, facts), idle)
+        return EnhancementDecision(running, notes, recommended(choices, facts), idle, fitting())
     }
 
     /** What Auto would run if every feature were on Auto. */

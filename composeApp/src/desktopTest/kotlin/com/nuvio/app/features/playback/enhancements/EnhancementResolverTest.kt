@@ -91,6 +91,10 @@ class EnhancementResolverTest {
         assertFalse(Fsrcnnx in slightly.active)
         assertTrue(slightly.active.containsAll(setOf(EwaLanczos, AntiRinging)), "the plain scaler takes over")
         assertNotNull(slightly.notes[Fsrcnnx])
+        val withoutEwa = run(liveAction.copy(stream = picture(1920, 1080, 2304, 1296)), Svp to Off, Fsrcnnx to On, EwaLanczos to Off)
+        val options = ImageOptions.of(withoutEwa.fitting, BaseImageOptions("spline36", "yes"), { it.id })
+        assertEquals("spline36", options["scale"], "an Off scaler does not come in with FSRCNNX")
+        assertEquals("0", options["scale-antiring"])
         assertTrue(Fsrcnnx in run(liveAction.copy(stream = picture(1920, 1080, 3840, 2160)), Fsrcnnx to On).active)
         assertTrue(RtxHdr !in run(liveAction.copy(stream = picture(1920, 1080, 3840, 2160, hdr = true)), RtxHdr to On).active)
     }

@@ -89,19 +89,24 @@ class EnhancementPlaybackTest {
         assertTrue(assertNotNull(enhancements.planToReopen()).rtxVsr)
         store.choose(RtxHdr, EnhancementChoice.On)
         assertTrue(enhancements.latestPlan(EnhancementStartPlan(path = GraphicsPath.Rtx, rtxVsr = true)).rtxHdr, "chosen while the old player closed")
+        val opticalFlow = EnhancementStartPlan(path = GraphicsPath.VulkanDecode)
+        assertEquals(GraphicsPath.Rtx, enhancements.latestPlan(opticalFlow).path)
         store.choose(RtxVsr, EnhancementChoice.Off)
         store.choose(RtxHdr, EnhancementChoice.Off)
         assertNull(enhancements.planToReopen())
+        assertEquals(GraphicsPath.Ordinary, enhancements.latestPlan(opticalFlow).path, "an engine turned off meanwhile is not started")
     }
 
     @Test
     fun anotherLoadOrAJumpStartsTheMeasurementAgain() {
         val watch = LoadWatch()
-        assertFalse(watch.continues("ewa", 10.0, 1.0, 0))
-        assertTrue(watch.continues("ewa", 11.0, 1.0, 1_000))
-        assertFalse(watch.continues("fsrcnnx", 12.0, 1.0, 2_000))
-        assertTrue(watch.continues("fsrcnnx", 13.5, 1.5, 3_000))
-        assertFalse(watch.continues("fsrcnnx", 60.0, 1.0, 4_000), "a seek between two readings")
+        assertTrue(watch.changed("ewa"))
+        assertFalse(watch.changed("ewa"))
+        assertTrue(watch.changed("fsrcnnx"))
+        assertTrue(watch.jumped(10.0, 1.0, 0))
+        assertFalse(watch.jumped(11.0, 1.0, 1_000))
+        assertFalse(watch.jumped(12.5, 1.5, 2_000))
+        assertTrue(watch.jumped(60.0, 1.0, 3_000), "a seek between two readings")
     }
 
     @Test
@@ -125,6 +130,9 @@ class EnhancementPlaybackTest {
         assertFalse(judged(12, 0, 5.0), "a long frame time without losses")
         assertFalse(judged(12, 20, 1.0), "losses the drawing did not cause")
         assertFalse(judged(4, 20, 5.0), "too short to judge")
+        fun fine(seconds: Int, lost: Int) = PerformanceWindow().run { isFine(assertNotNull(play(seconds, lost, 5.0))) }
+        assertTrue(fine(12, 0), "a warning ends after a whole clean window")
+        assertFalse(fine(4, 0) || fine(12, 20))
         fun room(lost: Int, gpu: Double) = PerformanceWindow().run { hasRoom(assertNotNull(play(12, lost, gpu))) }
         assertTrue(room(0, 1.5))
         assertFalse(room(1, 1.5))
