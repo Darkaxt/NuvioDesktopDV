@@ -39,6 +39,11 @@ internal data class EnhancementStartPlan(
         val needed = pathOf(wanted) ?: return false
         return needed != GraphicsPath.Rtx && needed != path // whether RTX runs was compared above
     }
+
+    /** True when a player made with this plan starts with exactly what [wanted] needs. */
+    fun startsWith(wanted: Set<EnhancementFeature>): Boolean =
+        rtxVsr == (EnhancementFeature.RtxVsr in wanted) && rtxHdr == (EnhancementFeature.RtxHdr in wanted) &&
+            path == (pathOf(wanted) ?: GraphicsPath.Ordinary)
 }
 
 /**
@@ -140,7 +145,7 @@ internal class PlayerEnhancements(
     /** [planned], or a newer plan when the choices changed while the previous player was taken down. */
     fun latestPlan(planned: EnhancementStartPlan): EnhancementStartPlan {
         val wanted = resolve()
-        return if (planned.needsReopenFor(wanted.running)) planFor(wanted) else planned
+        return if (planned.startsWith(wanted.running)) planned else planFor(wanted)
     }
 
     private fun planFor(decision: EnhancementDecision): EnhancementStartPlan {
@@ -209,6 +214,11 @@ internal class PlayerEnhancements(
         optionsRefused = emptySet()
         rtxMissing = emptySet()
         rtxMissingSamples = 0
+        measureAgain()
+    }
+
+    /** Live figures and advice describe one load; nothing of them is kept for the next. */
+    private fun measureAgain() {
         heavy = null
         watch.forget()
         startWindowAgain()
@@ -220,6 +230,7 @@ internal class PlayerEnhancements(
     }
 
     override fun choose(feature: EnhancementFeature, choice: EnhancementChoice) {
+        worker.execute { measureAgain() }
         // On again after a failure is another try.
         if (choice != EnhancementChoice.Off) {
             refused = refused - feature
@@ -233,13 +244,14 @@ internal class PlayerEnhancements(
     }
 
     override fun chooseTargetRate(divisor: Int) {
+        worker.execute { measureAgain() }
         store?.chooseTargetRate(divisor)
         tick(live = false)
     }
 
     override fun showOriginal(show: Boolean) {
         showOriginal = show
-        worker.execute { watch.forget() }
+        worker.execute { measureAgain() }
         tick(live = false)
     }
 
@@ -295,6 +307,12 @@ internal class PlayerEnhancements(
         val due = live && ++ticks % SAMPLE_TICKS == 0
         applyFilters(started, wanted)
         applyImageOptions(wanted, due)
+        if (due) checkRtx(wanted)
+        // Before the menu is drawn, so it never shows another load's figures.
+        if (watch.changed(loadOf(wanted))) {
+            heavy = null
+            startWindowAgain()
+        }
         if (due) sample(wanted)
         // The live figures change once a second; a choice shows at once.
         val key = if (menuOpen) listOf(choices(), wanted, showOriginal) else null
@@ -314,14 +332,13 @@ internal class PlayerEnhancements(
         }
         if (started.animeJaNai != null) {
             val feature = EnhancementFeature.AnimeJaNai
-            val fits = feature in wanted.running && EnhancementResolver.unsuitable(feature, stream) == null
-            animeJaNai.setWanted(fits, isOn(feature), retry = again == feature)
+            animeJaNai.setWanted(feature in wanted.fitting, isOn(feature), retry = again == feature)
         }
     }
 
     private fun applyImageOptions(wanted: EnhancementDecision, due: Boolean) {
         val initial = base ?: readBase() ?: return
-        options.apply(ImageOptions.of(wanted.running, initial, EnhancementShaders::path, showOriginal), retry = due)
+        options.apply(ImageOptions.of(wanted.fitting, initial, EnhancementShaders::path, showOriginal), retry = due)
         optionsRefused = options.refused.flatMapTo(mutableSetOf()) { ImageOptions.OWNERS.getValue(it) }
         compareFilters()
     }
@@ -355,28 +372,26 @@ internal class PlayerEnhancements(
         )
     }
 
-    /** RTX's filter is built by the native player; its chain shows whether that worked. */
+    /** RTX's filter is built by the native player; its chain shows whether that worked, also while paused. */
     private fun checkRtx(wanted: EnhancementDecision) {
         if (!plan.rtxVsr && !plan.rtxHdr) return
         val filters = stringProperty("vf")
-        val missing = RTX_OPTIONS.filter { (feature, option) ->
-            feature in wanted.running && EnhancementResolver.unsuitable(feature, stream) == null && option !in filters
-        }.keys
+        val missing = RTX_PARTS.filter { (feature, parts) -> feature in wanted.fitting && parts.any { it !in filters } }.keys
         rtxMissingSamples = if (missing.isEmpty()) 0 else rtxMissingSamples + 1
         if (missing.isEmpty()) rtxMissing = emptySet() else if (rtxMissingSamples >= RTX_MISSING_SAMPLES) rtxMissing = missing
     }
 
+    private fun loadOf(wanted: EnhancementDecision): Any = listOf(
+        wanted.active, stream, choices().targetDivisor, svp.status.value.outputFps,
+        animeJaNai.status.value.slot, animeJaNai.status.value.kind, showOriginal,
+    )
+
     private fun sample(wanted: EnhancementDecision) {
-        val load = listOf(wanted.active, stream, svp.status.value.outputFps, animeJaNai.status.value.slot, animeJaNai.status.value.kind, showOriginal)
-        if (!watch.continues(load, stringProperty("time-pos").trim().toDoubleOrNull(), number("speed") ?: 1.0, System.currentTimeMillis())) {
-            heavy = null
-            startWindowAgain()
-        }
+        if (watch.jumped(stringProperty("time-pos").trim().toDoubleOrNull(), number("speed") ?: 1.0, System.currentTimeMillis())) startWindowAgain()
         val steady = stringProperty("core-idle").trim() == "no" && stringProperty("seeking").trim() == "no" &&
             isPresenting(number("display-fps"), number("estimated-display-fps")) && !showOriginal
         val outputFps = number("estimated-vf-fps")
         if (!steady || outputFps == null) return startWindowAgain()
-        checkRtx(wanted)
         val current = window.add(
             PerformanceSample(
                 atMillis = System.currentTimeMillis(),
@@ -387,6 +402,7 @@ internal class PlayerEnhancements(
             ),
         )
         report = current
+        if (current != null && window.isFine(current)) heavy = null
         if (current == null || !window.drawingIsTooSlow(current)) return
         // Which part of the combination costs how much is not known: Auto gives up its own part first.
         val costly = COSTLY_FIRST.filter { it in wanted.active }
@@ -541,8 +557,11 @@ internal class PlayerEnhancements(
         const val ROOM_FOR_IT = "Estimate: this computer has room for it here, with finer detail"
         const val TOO_HEAVY = "Frames are being lost with this combination. Turning this off makes it lighter."
         val ENGINES = listOf(EnhancementFeature.Svp, EnhancementFeature.OpticalFlow, EnhancementFeature.AnimeJaNai)
-        /** What player_bridge.cpp's filter contains for each. */
-        val RTX_OPTIONS = mapOf(EnhancementFeature.RtxVsr to "scaling-mode=nvidia", EnhancementFeature.RtxHdr to "nvidia-true-hdr")
+        /** What player_bridge.cpp's filters contain for each. */
+        val RTX_PARTS = mapOf(
+            EnhancementFeature.RtxVsr to listOf("scaling-mode=nvidia"),
+            EnhancementFeature.RtxHdr to listOf("nvidia-true-hdr", "@nuviortxformat"),
+        )
         const val RTX_MISSING_SAMPLES = 4
         val COSTLY_FIRST = listOf(
             EnhancementFeature.Fsrcnnx, EnhancementFeature.RtxVsr, EnhancementFeature.EwaLanczos, EnhancementFeature.Sharpening,

@@ -35,14 +35,15 @@ internal class LoadWatch {
     private var position = Double.NaN
     private var atMillis = 0L
 
-    /** True when [current] and [seconds] continue the reading before. */
-    fun continues(current: Any, seconds: Double?, speed: Double, now: Long): Boolean {
+    /** True when [current] is another load than before. */
+    fun changed(current: Any): Boolean = (load != current).also { load = current }
+
+    /** True when the video is not where playing since the last reading would have brought it. */
+    fun jumped(seconds: Double?, speed: Double, now: Long): Boolean {
         val expected = position + (now - atMillis) / 1000.0 * speed
-        val same = load == current && (seconds == null || kotlin.math.abs(seconds - expected) <= JUMP_SECONDS)
-        load = current
         position = seconds ?: Double.NaN
         atMillis = now
-        return same
+        return seconds != null && !(kotlin.math.abs(seconds - expected) <= JUMP_SECONDS)
     }
 
     fun forget() {
@@ -90,6 +91,9 @@ internal class PerformanceWindow {
         val gpu = report.gpuMillis ?: return false
         return report.seconds >= JUDGE_SECONDS && report.lostShare >= LOST_SHARE && gpu >= report.budgetMillis * GPU_SHARE
     }
+
+    /** A whole window without that problem: an earlier warning no longer describes this playback. */
+    fun isFine(report: PerformanceReport): Boolean = report.seconds >= JUDGE_SECONDS && !drawingIsTooSlow(report)
 
     /** No frame lost for a whole window, and drawing took at most a third of the time per frame. */
     fun hasRoom(report: PerformanceReport): Boolean {

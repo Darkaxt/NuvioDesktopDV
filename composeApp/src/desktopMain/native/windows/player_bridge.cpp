@@ -1603,7 +1603,6 @@ private:
     std::atomic_bool stopping = false;
     bool rtxSuperResolution = false;
     bool rtxHdr = false;
-    // Last asked for, also when refused.
     std::string appliedVideoFilter;
     std::string upcomingVideoFilter;
     bool rtxFilterInserted = false;
@@ -2318,6 +2317,7 @@ private:
             return mpvApi().command(mpv, arguments) >= 0;
         };
         // The PQ tag never stays without the conversion it describes.
+        appliedVideoFilter = "-";
         if (rtxFormatInserted && !filter("remove", "@nuviortxformat")) return;
         rtxFormatInserted = false;
         if (rtxFilterInserted && !filter("remove", "@nuviortx")) return;
