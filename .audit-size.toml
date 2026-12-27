@@ -2,4 +2,5 @@
 # Release ledgers and specifications are documents, read by section, not source:
 # they are not ratcheted (maintainer ruling on audit issues #28, #41 and #42).
 # Upstream's translated catalogs and store metadata are never edited here.
-exclude = ["*.md", "docs/**", "composeApp/src/commonMain/composeResources/values-*/**", "store*.json"]
+# translation-packs.json is a generated list of pinned files.
+exclude = ["*.md", "docs/**", "composeApp/src/commonMain/composeResources/values-*/**", "store*.json", "composeApp/src/desktopMain/resources/translation/translation-packs.json"]

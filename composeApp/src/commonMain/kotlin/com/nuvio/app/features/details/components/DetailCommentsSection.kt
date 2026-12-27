@@ -39,6 +39,8 @@ import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.nuvioHorizontalScrollBleed
 import com.nuvio.app.core.ui.withDuplicateSafeLazyKeys
 import com.nuvio.app.features.trakt.TraktCommentReview
+import com.nuvio.app.features.translation.CommentTranslationNote
+import com.nuvio.app.features.translation.rememberTranslatedComment
 import kotlinx.coroutines.flow.distinctUntilChanged
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
@@ -178,10 +180,11 @@ private fun CommentCard(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val isAmoled = colorScheme.background == Color.Black && colorScheme.surface == Color(0xFF050505)
+    val translated = rememberTranslatedComment(review, readable = !review.hasSpoilerContent)
     val bodyText = if (review.hasSpoilerContent) {
         stringResource(Res.string.detail_comments_spoiler_card)
     } else {
-        review.comment
+        translated?.text ?: review.comment
     }
 
     BoxWithConstraints {
@@ -230,7 +233,7 @@ private fun CommentCard(
                     modifier = Modifier.weight(1f, fill = false),
                 )
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     review.rating?.let { rating ->
                         Text(
                             text = stringResource(Res.string.detail_comments_badge_rating, rating),
@@ -246,6 +249,10 @@ private fun CommentCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    translated?.let {
+                        Spacer(modifier = Modifier.weight(1f))
+                        CommentTranslationNote(it, compact = true)
+                    }
                 }
             }
         }

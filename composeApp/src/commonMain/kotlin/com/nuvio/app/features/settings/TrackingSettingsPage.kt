@@ -449,6 +449,7 @@ private fun TrackingViewingAndDiscovery(
             isTablet = isTablet,
             onCheckedChange = onCommentsEnabledChange,
         )
+        CommentTranslationSettingRows(isTablet = isTablet, commentsShown = traktConnected && commentsEnabled)
     }
 
     when (activePicker) {

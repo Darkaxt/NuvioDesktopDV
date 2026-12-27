@@ -15,6 +15,8 @@ data class TraktCommentReview(
     val rating: Int? = null,
     val createdAt: String? = null,
     val updatedAt: String? = null,
+    /** Trakt's tag for the language it was written in. */
+    val language: String? = null,
 ) {
     val hasSpoilerContent: Boolean get() = spoiler || containsInlineSpoilers
 }
@@ -40,6 +42,7 @@ internal data class TraktCommentDto(
     @SerialName("likes") val likes: Int? = null,
     @SerialName("created_at") val createdAt: String? = null,
     @SerialName("updated_at") val updatedAt: String? = null,
+    @SerialName("language") val language: String? = null,
     @SerialName("user_stats") val userStats: TraktCommentUserStatsDto? = null,
     @SerialName("user") val user: TraktCommentUserDto? = null,
 )

@@ -9,6 +9,11 @@ on:
         description: Optional test filter, for example com.nuvio.app.features.player.*
         required: false
         type: string
+      translation_live:
+        description: Also download the comment translator with three languages and translate with it
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -71,6 +76,7 @@ jobs:
         shell: pwsh
         env:
           TEST_FILTER: ${{ inputs.tests }}
+          NUVIO_TRANSLATION_LIVE: ${{ inputs.translation_live }}
         run: |
           $arguments = @(':composeApp:desktopTest', "-Pnuvio.webview2.dir=$env:WEBVIEW2_ROOT", '--no-configuration-cache', '--no-daemon', '--stacktrace')
           if (-not [string]::IsNullOrWhiteSpace($env:TEST_FILTER)) { $arguments += @('--tests', $env:TEST_FILTER) }

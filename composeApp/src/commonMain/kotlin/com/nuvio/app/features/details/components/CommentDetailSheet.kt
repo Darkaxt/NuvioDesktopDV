@@ -41,6 +41,8 @@ import androidx.compose.ui.unit.sp
 import com.nuvio.app.core.ui.NuvioModalBottomSheet
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.trakt.TraktCommentReview
+import com.nuvio.app.features.translation.CommentTranslationNote
+import com.nuvio.app.features.translation.rememberTranslatedComment
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 
@@ -62,6 +64,8 @@ fun CommentDetailSheet(
         mutableStateOf(!comment.hasSpoilerContent)
     }
     val isSpoilerHidden = comment.hasSpoilerContent && !isSpoilerRevealed.value
+
+    val translated = rememberTranslatedComment(comment, readable = !isSpoilerHidden)
 
     LaunchedEffect(comment.id) {
         scrollState.scrollTo(0)
@@ -177,7 +181,7 @@ fun CommentDetailSheet(
                     text = if (isSpoilerHidden) {
                         stringResource(Res.string.detail_comments_spoiler_hidden_sheet)
                     } else {
-                        comment.comment
+                        translated?.text ?: comment.comment
                     },
                     style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp),
                     color = if (isSpoilerHidden) {
@@ -193,6 +197,11 @@ fun CommentDetailSheet(
                         },
                     ),
                 )
+            }
+
+            translated?.let {
+                Spacer(modifier = Modifier.height(12.dp))
+                CommentTranslationNote(it, compact = false)
             }
 
             Spacer(modifier = Modifier.height(16.dp))

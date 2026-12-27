@@ -242,6 +242,7 @@ private fun toReviewModel(dto: TraktCommentDto): TraktCommentReview {
         rating = dto.userStats?.rating,
         createdAt = dto.createdAt,
         updatedAt = dto.updatedAt,
+        language = dto.language,
     )
 }
 
