@@ -1,6 +1,13 @@
 # NuvioDesktop Personal Fork Parity Specification
 
 
+## 2026-12-27 Enhancements menu with a choice per feature -> 0.1.45-nuviodv.59
+- #109, #110, #111 (docs/ENHANCEMENTS_MENU_SPEC.md): Auto / Off / On for each feature while watching, SVP Off with FSRCNNX On, advice from live performance inside the column only, target frame rate, Show original.
+- Tests: GitHub run 52150235540 at 5f95420f4 3098/0 (16 skipped); page tests 16/16 (no page file changed after them); 12 contract tests OK at 5f95420f4. TMDB key count 0. The retry of a partly removed RTX filter was only read. No app run.
+- Matching frames, shrunk to 56% and enlarged by the shipped player library: FSRCNNX keeps the most detail, EWA Lanczos Sharp with anti-ringing the fewest halos (figures in the menu's specification).
+- Audited by Astra at 5f95420f4: AUTHORIZE after three rounds (16 findings fixed, 0 declined).
+- Bump 8ff83f5b1 (0.1.45-nuviodv.59, VERSION_CODE 109). Publish run 52151650077 (Windows only) success; normal Latest release targeting 8ff83f5b1; MSI sha256 e2e21f2faee1f94f9f488b711e0a283659aa9b5aafa6f7972185af10cd59a51b matches SHA256SUMS. Packaged AppVersionConfig 0.1.45-nuviodv.59, five config classes present, updater references NuvioDesktopDV.
+
 ## 2026-12-27 Upstream Dev 56d73f7df, chosen app icon kept after updating -> 0.1.45-nuviodv.58
 - Merge ae0d0162a of upstream 56d73f7df: 5777d3455 keeps the chosen icon on the Windows shortcuts after an update; 56d73f7df is macOS only.
 - db5d5615c (#112): each shortcut gets its own icon back, if that icon file still exists.
