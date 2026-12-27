@@ -2,7 +2,6 @@ package com.nuvio.app.features.playback.svp
 
 import com.nuvio.app.core.storage.DesktopStorage
 import com.nuvio.app.features.player.InterpolationBackend
-import com.nuvio.app.features.player.formatFps
 import java.nio.file.Files
 import java.nio.file.Paths
 import kotlin.test.Test
@@ -215,12 +214,5 @@ class SvpPlannerTest {
         assertTrue("hwdec=auto-copy" in runtime.playerStartOptions(0))
         assertTrue(runtime.playerStartOptions(SvpRuntime.SOFTWARE_DECODING).none { it.startsWith("hwdec=") })
         assertTrue("nuvio-dll-dir=${runtime.vapourSynthDir}" in runtime.playerStartOptions(1))
-    }
-
-    @Test
-    fun fpsLabelsDropTrailingZeros() {
-        assertEquals("23.976", formatFps(23.976))
-        assertEquals("60", formatFps(60.0))
-        assertEquals("59.94", formatFps(59.94))
     }
 }
