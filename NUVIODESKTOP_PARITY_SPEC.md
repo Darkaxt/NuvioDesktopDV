@@ -1,6 +1,13 @@
 # NuvioDesktop Personal Fork Parity Specification
 
 
+## 2026-12-28 Media labels larger, at the top left of the player -> 0.1.45-nuviodv.63
+- The labels are in the header, level with the buttons, at 30 px art at 1080p and 40 px at 1440p (22 px before) times the badge size setting. Those that do not fit beside the buttons get lines of their own; lines that would reach the Skip button or the title are left out. Hidden with the controls, the info panel, errors, picture in picture and the parental guide.
+- Below 1400 px the party pill starts at the left, clear of the buttons (older bug). The player page tests now run in the Desktop test workflow.
+- Tests: 19 of 19 player page tests at 9f5ff0824; GitHub run 52217614009 at 8ccc37ff9 passed (host suite and page job), no Kotlin changed after it. TMDB key count 0. Pictures inspected at five window sizes, with party, guide and picture in picture. No app run.
+- Audited by Astra at 9f5ff0824: AUTHORIZE after four rounds (7 findings fixed, 0 declined).
+- Bump 035a30911 (0.1.45-nuviodv.63, VERSION_CODE 113). Publish run 52218249325 (Windows only) success, upgrade test passed; normal Latest release targeting 035a30911; ProductVersion 1.2.113; MSI sha256 85dedf82dc29b33125420ce0d0f9f5a267a2e39f2cd72d4ac5884253191f07b4 matches SHA256SUMS. Packaged AppVersionConfig 0.1.45-nuviodv.63, five config classes present, updater references NuvioDesktopDV.
+
 ## 2026-12-28 Release count past 99, restarted per upstream version -> 0.1.45-nuviodv.62
 - The installer version is 1.2.<VERSION_CODE> instead of the count packed into two digits (release 100 could not be built). check_nuviodv_release_version.py holds the name and code against the published tags; the workflow passes the checked code to the MSI build (#139, #140, #142, #143). #141 declined: an unpublished attempt is no upgrade baseline.
 - Tests: GitHub run 52204148694 at a59718039: contracts and updater tests passed; 18 contract tests OK locally. The complete host suite was not repeated: no shipped Kotlin changed since run 52189160098. TMDB key count 0. No app run.
