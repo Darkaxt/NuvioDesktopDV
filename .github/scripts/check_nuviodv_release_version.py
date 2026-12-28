@@ -37,10 +37,16 @@ def check(name, code, published):
         raise ValueError(f"VERSION_CODE {code} must be above {highest} and at most {MAX_CODE}")
 
 
+def parse_file(text):
+    entries = sorted(re.findall(r"(?m)^\s*(VERSION_NAME|VERSION_CODE)\s*=\s*(\S+)", text))
+    if [key for key, _ in entries] != ["VERSION_CODE", "VERSION_NAME"]:
+        raise ValueError(f"{VERSION_FILE} must have one VERSION_NAME and one VERSION_CODE")
+    return entries[1][1], int(entries[0][1])
+
+
 def read(ref):
     text = subprocess.run(["git", "show", f"{ref}:{VERSION_FILE}"], check=True, capture_output=True, text=True).stdout
-    values = dict(re.findall(r"(?m)^\s*(VERSION_NAME|VERSION_CODE)\s*=\s*(\S+)", text))
-    return values["VERSION_NAME"], int(values["VERSION_CODE"])
+    return parse_file(text)
 
 
 def published_releases():
