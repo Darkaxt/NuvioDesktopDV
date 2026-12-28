@@ -23,6 +23,22 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  player-page:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Test the player page in Edge
+        shell: bash
+        env:
+          PLAYER_EXECUTABLE: C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe
+        run: |
+          npm install --prefix "${RUNNER_TEMP}/playwright" --no-save --no-audit --no-fund playwright-core@1.54.1
+          NODE_PATH="${RUNNER_TEMP}/playwright/node_modules" node --test composeApp/src/desktopTest/player-ui/controls.test.cjs
+
   test:
     runs-on: windows-latest
     timeout-minutes: 90

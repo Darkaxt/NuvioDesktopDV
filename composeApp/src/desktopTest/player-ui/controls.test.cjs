@@ -212,6 +212,48 @@ test("a source row that grows after a late badge font pushes the rows below it d
   assert.ok(Math.abs((second.top - first.top - first.height) - (before1.top - before0.top - before0.height)) <= 1);
 });
 
+test("the media labels never cover a button, the party pill, the skip button or the title", async t => {
+  const page = await player(t);
+  const names = ["1080p", "12-BIT COLOR", "WEB", "AVC", "DOLBY DIGITAL PLUS WITH ATMOS", "2.0", "ENGLISH"];
+  for (const [width, height, size, party] of [
+    [3440, 1440, 32, true], [1920, 1080, 32, true], [1280, 720, 32, true], [700, 420, 22, true], [560, 350, 32, false], [490, 350, 32, true],
+  ]) {
+    const at = JSON.stringify([width, height, size, party]);
+    await page.setViewportSize({ width, height });
+    await page.evaluate(([names, size, party]) => {
+      window.playerControls({ title: "A title", episodeText: "S1 E3", badgeImageHeight: size, skipPromptVisible: true, skipPromptLabel: "Skip",
+        badges: names.map(name => ({ name, tagStyle: "filled", tagColor: "#334155" })) });
+      document.querySelectorAll(".header-actions .header-button").forEach(button => { button.hidden = false; });
+      document.getElementById("playerRoot").classList.toggle("party-pill-visible", party);
+      document.getElementById("partyPill").classList.toggle("visible", party);
+      document.getElementById("partyPillText").textContent = "Waiting for four other people to be ready to play this";
+    }, [names, size, party]);
+    const { labels, others, overlaps } = await page.evaluate(() => {
+      const clip = document.getElementById("playerBadges").getBoundingClientRect();
+      const labels = [...document.querySelectorAll(".player-badge")].map(el => el.getBoundingClientRect())
+        .filter(box => box.top < clip.bottom - 1);
+      const partlyCut = labels.filter(box => box.bottom > clip.bottom + 1 || box.right > innerWidth);
+      const pill = document.querySelector(".party-pill.visible");
+      const others = [...document.querySelectorAll(".header-actions, #skipPrompt, #title")]
+        .concat(pill || []).map(el => [el.id || el.className, el.getBoundingClientRect()]);
+      const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+      const actions = document.querySelector(".header-actions").getBoundingClientRect();
+      return {
+        labels: labels.length, others: others.length,
+        overlaps: others.filter(([, box]) => labels.some(label => hit(label, box))).map(([name]) => name)
+          .concat(partlyCut.length ? "cut label" : [], pill && hit(pill.getBoundingClientRect(), actions) ? "pill on buttons" : []),
+      };
+    });
+    assert.deepEqual(overlaps, [], at);
+    assert.ok(labels >= (height < 400 ? 1 : names.length) && others >= 3, `${at} ${labels}`);
+    if (height === 420) {
+      await page.evaluate(() => { window.events.length = 0; });
+      await page.mouse.dblclick(645, 130);
+      assert.ok((await commands(page)).includes("toggleFullscreen"), at);
+    }
+  }
+});
+
 test("the media labels sit at the top left, grow with the window and keep clear of the buttons", async t => {
   const page = await player(t, { viewport: { width: 3440, height: 1440 } });
   const names = ["1080p", "12-BIT", "WEB", "AVC", "AAC", "2.0", "ENGLISH"];

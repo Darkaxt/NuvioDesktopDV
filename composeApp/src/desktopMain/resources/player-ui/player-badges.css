@@ -1,20 +1,36 @@
 /* NuvioDV: the media labels at the top left of the player, level with the buttons at the top right. */
 
+/* Labels that do not fit beside the buttons get their own line below them. */
+.header {
+  flex-wrap: wrap-reverse;
+  align-items: center;
+  gap: 8px 18px;
+}
+
+.header-actions {
+  margin-left: auto;
+}
+
 /* The size follows Settings > Streams > Badge size (22 = nuviobadges.com) and grows with the window: a quarter
-   larger than on the stream cards, more in tall windows (22 is 30 px at 1080p and 40 px at 1440p). */
+   larger than on the stream cards, more in tall windows (22 is 30 px at 1080p and 40 px at 1440p), less in low
+   ones. Rows that would reach the skip button or the title are left out. */
 .player-badges {
   --player-badge-size: 22;
-  --player-badge-height: max(calc(var(--player-badge-size) * 1.25px), calc(var(--player-badge-size) * .125vh));
+  --player-badge-height: calc(var(--player-badge-size) * max(min(1.25px, .25vh), .125vh));
+  --player-badge-gap: calc(var(--player-badge-height) * .27);
+  --player-badge-row: calc(var(--player-badge-height) + 6px + var(--player-badge-gap));
   display: flex;
   flex: 0 1 auto;
   flex-wrap: wrap;
   align-items: center;
-  align-content: center;
-  gap: calc(var(--player-badge-height) * .27);
+  align-content: flex-start;
+  gap: var(--player-badge-gap);
   min-width: 0;
-  min-height: var(--header-button);
-  margin-right: auto;
-  transition: opacity 160ms ease;
+  max-height: calc(max(var(--player-badge-row), round(down, 100vh - 300px, var(--player-badge-row))) - var(--player-badge-gap));
+  overflow: hidden;
+  transition:
+    opacity 160ms ease,
+    visibility 160ms;
 }
 
 .player-badge-divider {
@@ -30,6 +46,7 @@
   flex: none;
   box-sizing: border-box;
   height: calc(var(--player-badge-height) + 6px);
+  max-width: 100%;
   padding: 3px 4px;
   display: flex;
   align-items: center;
@@ -42,24 +59,51 @@
   display: block;
   height: var(--player-badge-height);
   min-width: calc(var(--player-badge-height) * 46 / 22);
-  max-width: calc(var(--player-badge-height) * 140 / 22);
+  max-width: min(100%, calc(var(--player-badge-height) * 140 / 22));
   object-fit: contain;
   border-radius: 8px;
 }
 
 /* Badges without art show their name (filled text badges, or art that failed to load). */
 .player-badge.player-badge-text {
+  display: block;
   padding: 0 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--theme-text-primary);
   font-size: calc(var(--player-badge-height) * 12 / 22);
   font-weight: 700;
-  line-height: 1;
+  line-height: calc(var(--player-badge-height) + 4px);
   white-space: nowrap;
 }
 
-/* Wraps before the party pill in the middle of the top edge. */
+/* The party pill (at most 560 px) is in the middle of the top edge: the labels stop before it, or go below it. */
 .player.party-pill-visible .player-badges {
-  max-width: max(200px, calc(50% - 300px));
+  max-width: calc(50% - 300px);
+}
+
+@media (max-width: 1899px) {
+  .player.party-pill-visible .player-badges {
+    flex-basis: 100%;
+    max-width: 100%;
+  }
+}
+
+/* Seven buttons leave no room for a centred pill: it starts at the left and ends before them. */
+@media (max-width: 1399px) {
+  .party-pill {
+    left: var(--hp);
+    max-width: calc(100% - 2 * var(--hp) - 7 * (var(--header-button) + 10px));
+    transform: translate3d(0, -6px, 0);
+  }
+
+  .party-pill.visible {
+    transform: none;
+  }
+
+  .player.party-pill-visible .parental-guide {
+    margin-top: calc(var(--header-button) + 8px);
+  }
 }
 
 /* The parental guide shows in the same corner for a few seconds when a video starts. */
@@ -68,7 +112,7 @@
 .player.info-open .player-badges,
 .player.error-active .player-badges {
   opacity: 0;
-  pointer-events: none;
+  visibility: hidden;
 }
 
 .player.pip-mode .player-badges {

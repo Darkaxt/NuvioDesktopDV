@@ -8,7 +8,7 @@ How to test, release and merge upstream in this fork, and the traps found so far
 - Contracts: `python -m unittest discover -s .github/scripts -p "test_*.py"`.
 - Read the counts from the XML files. A test task can come from the build cache without running.
 - Tests use `build/desktop-test-storage` (`nuviodv.storage.root`), never the real profile.
-- The player page tests (`controls.test.cjs`) need node, playwright-core and `PLAYER_EXECUTABLE` pointing at Edge.
+- The player page tests (`controls.test.cjs`) run in the Desktop test workflow; locally they need node, playwright-core and `PLAYER_EXECUTABLE` pointing at Edge.
 
 ## Release (Windows only)
 

@@ -3842,8 +3842,8 @@ const isControlsSurfaceEvent = event => {
   const infoClick = mediaInfo.some(info => info.checkVisibility() && info.contains(event.target));
   if (infoClick) return true;
 
-  const header = document.querySelector(".header");
-  if (header && event.clientY <= header.getBoundingClientRect().bottom + 10) {
+  const headerActions = document.querySelector(".header-actions");
+  if (headerActions && event.clientY <= headerActions.getBoundingClientRect().bottom + 10) {
     return true;
   }
 
