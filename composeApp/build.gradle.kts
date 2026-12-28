@@ -395,42 +395,12 @@ fun newestDirectory(root: File): File? =
         ?.listFiles(File::isDirectory)
         ?.maxByOrNull { semanticVersionSortKey(it.name) }
 
-fun jpackageCompatibleVersion(version: String): String {
-    val versionCore = version.substringBefore('-').substringBefore('+').trim()
-    val parts = versionCore.split('.').filter { it.isNotBlank() }
-    require(parts.isNotEmpty() && parts.size <= 3) {
-        "Desktop package version must use one to three numeric components: $version"
-    }
-    val numbers = parts.map { part ->
-        part.toIntOrNull() ?: error("Desktop package version component is not numeric: $version")
-    }.toMutableList()
-    require(numbers.all { it >= 0 }) {
-        "Desktop package version components must not be negative: $version"
-    }
-    while (numbers.size < 3) {
-        numbers += 0
-    }
-    numbers[0] = numbers[0].coerceAtLeast(1)
-
-    val forkRevision = Regex("(?:^|-)nuviodv\\.(\\d+)(?:$|[+-])", RegexOption.IGNORE_CASE)
-        .find(version)
-        ?.groupValues
-        ?.get(1)
-        ?.toIntOrNull()
-    if (forkRevision != null) {
-        require(forkRevision in 1..99) {
-            "NuvioDV package revision must be between 1 and 99: $version"
-        }
-        // MSI compares only three numeric fields. Encode the fork revision in
-        // the build field so consecutive NuvioDV releases remain upgradable.
-        val encodedBuild = numbers[2] * 100 + forkRevision
-        require(encodedBuild <= 65535) {
-            "NuvioDV package version exceeds the Windows Installer build limit: $version"
-        }
-        numbers[2] = encodedBuild
-    }
-
-    return numbers.joinToString(".")
+// Windows Installer compares three numbers, at most 255, 255 and 65535, so our release count does not fit
+// beside upstream's version. VERSION_CODE rises with every release (release-metadata.sh checks it).
+// 1.2 is above 1.1.x, the installers up to 0.1.45-nuviodv.61.
+fun installerVersion(versionCode: Int): String {
+    require(versionCode in 1..65535) { "VERSION_CODE must be between 1 and 65535: $versionCode" }
+    return "1.2.$versionCode"
 }
 
 plugins {
@@ -505,7 +475,7 @@ val desktopReleaseVersionCode = (
     ?.takeIf { it.isNotBlank() }
     ?.toIntOrNull()
     ?: 1
-val desktopReleasePackageVersion = jpackageCompatibleVersion(desktopReleaseVersionName)
+val desktopReleasePackageVersion = installerVersion(desktopReleaseVersionCode)
 val windowsMsiUpgradeUuid = "9710d835-a9d6-5e42-a15f-6ff37d179456"
 val iosDistribution = (
     providers.gradleProperty("nuvio.ios.distribution").orNull

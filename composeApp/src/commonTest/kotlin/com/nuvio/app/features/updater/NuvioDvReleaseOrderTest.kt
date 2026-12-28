@@ -30,7 +30,7 @@ class NuvioDvReleaseOrderTest {
         if (channel == UpdateChannel.STABLE) release(order.max())
         else order.joinToString(prefix = "[", postfix = "]", transform = ::release)
 
-    private fun assertOffered(order: List<Int>, expected: Int) {
+    private fun assertOffered(order: List<Int>, expected: Int, installed: String = this.installed) {
         UpdateChannel.entries.forEach { channel ->
             val update = AppUpdaterRepository.selectUpdate(
                 responseBody = responseFor(channel, order),
@@ -54,4 +54,9 @@ class NuvioDvReleaseOrderTest {
 
     @Test
     fun nineSeesTenOnEveryChannel() = assertOffered(liveOrderTo10, 10)
+
+    @Test
+    fun theReleaseCountMayGrowDigits() = listOf(99 to 100, 255 to 256, 999 to 1000).forEach { (old, new) ->
+        assertOffered(listOf(old, new), new, installed = "0.1.42-nuviodv.$old")
+    }
 }

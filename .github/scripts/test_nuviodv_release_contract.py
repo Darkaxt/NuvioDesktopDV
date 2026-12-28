@@ -40,6 +40,12 @@ class NuvioDvReleaseContractTest(unittest.TestCase):
         self.assertRegex(properties, r"(?m)^VERSION_NAME=0\.1\.\d+-nuviodv\.\d+$")
         self.assertRegex(properties, r"(?m)^VERSION_CODE=\d+$")
 
+    def test_installer_version_does_not_limit_the_release_count(self):
+        # The installer version once held the release count in two digits: release 100 could not be built.
+        build = BUILD.read_text(encoding="utf-8")
+        self.assertIn("val desktopReleasePackageVersion = installerVersion(desktopReleaseVersionCode)", build)
+        self.assertIn('return "1.2.$versionCode"', build)
+
     def test_updater_targets_renamed_fork_and_normal_releases(self):
         updater = UPDATER.read_text(encoding="utf-8")
         self.assertIn('owner = "Darkaxt"', updater)
