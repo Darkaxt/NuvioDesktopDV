@@ -1,6 +1,12 @@
 # NuvioDesktop Personal Fork Parity Specification
 
 
+## 2026-12-28 Release count past 99, restarted per upstream version -> 0.1.45-nuviodv.62
+- The installer version is 1.2.<VERSION_CODE> instead of the count packed into two digits (release 100 could not be built). check_nuviodv_release_version.py holds the name and code against the published tags; the workflow passes the checked code to the MSI build (#139, #140, #142, #143). #141 declined: an unpublished attempt is no upgrade baseline.
+- Tests: GitHub run 52204148694 at a59718039: contracts and updater tests passed; 18 contract tests OK locally. The complete host suite was not repeated: no shipped Kotlin changed since run 52189160098. TMDB key count 0. No app run.
+- Audited by Astra at a59718039: AUTHORIZE after three rounds (4 findings fixed, 1 declined).
+- Bump ebe753a67 (0.1.45-nuviodv.62, VERSION_CODE 112). Publish run 52204532110 (Windows only) success, upgrade test from 1.1.1 and 1.1.4451 passed; normal Latest release targeting ebe753a67; ProductVersion 1.2.112; MSI sha256 c459fcd22901e2fa6b41f70d27099485289c1d0ab845c92bfbbfe34f5cbd15e2 matches SHA256SUMS. Packaged AppVersionConfig 0.1.45-nuviodv.62, five config classes present, updater references NuvioDesktopDV.
+
 ## 2026-12-28 Fork code moved out of upstream's files -> 0.1.45-nuviodv.61
 - No change in behaviour intended. Own texts, player badge helpers and the own parts of the player screen and main screen are in their own files (NUVIODV_MAINTENANCE.md, "Where our code goes"); SVP status text comes from SvpFacts only (#68). Lines differing from upstream: strings.xml 139 -> 9, MainAppContent.kt 83 -> 33, PlayerScreenRuntimeUi.kt 118 -> 72, controls.js 288 -> 239.
 - a5c82db27 (#138): a contract test checks that every file the player page loads is exported.
