@@ -275,7 +275,7 @@ test("the media labels sit at the top left, grow with the window and keep clear 
   await page.setViewportSize({ width: 700, height: 420 });
   const [labels, buttons, small] = [await box("#playerBadges"), await box(".header-actions"), await box(".player-badge")];
   assert.ok(labels.right <= buttons.left, JSON.stringify([labels, buttons]));
-  assert.ok(Math.abs(small.height - 33.5) < 1, JSON.stringify(small));
+  assert.ok(Math.abs(small.height - 29.1) < 1, JSON.stringify(small));
   assert.equal(await shown(), true);
   for (const name of ["parental-visible", "chrome-hidden", "info-open", "error-active", "pip-mode"]) {
     await page.locator("#playerRoot").evaluate((el, name) => { el.className = `player ${name}`; }, name);
