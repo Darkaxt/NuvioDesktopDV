@@ -232,8 +232,10 @@ test("the media labels never cover a button, the party pill, the skip button or 
       document.getElementById("partyPillText").textContent = "Waiting for four other people to be ready to play this";
       document.getElementById("partyPillStack").style.cssText = "width: 100px; height: 28px";
     }, [names, size, party]);
-    await page.clock.runFor(400);
-    await page.waitForTimeout(300);
+    // Moving keeps the controls from hiding while the sizes are checked.
+    await page.mouse.move(width / 2, height / 2 - 1);
+    await page.mouse.move(width / 2, height / 2);
+    await page.waitForTimeout(400);
     const { labels, others, overlaps } = await page.evaluate(() => {
       const clip = document.getElementById("playerBadges").getBoundingClientRect();
       const labels = [...document.querySelectorAll(".player-badge")].filter(el => getComputedStyle(el).visibility === "visible")
