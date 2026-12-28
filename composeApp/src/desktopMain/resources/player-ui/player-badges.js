@@ -66,4 +66,6 @@ window.addEventListener("DOMContentLoaded", () => {
   [root, playerBadges, playbackMetadata, document.querySelector(".progress")].forEach(element => observer.observe(element));
   new MutationObserver(fitPlayerBadges).observe(playerBadges, { childList: true, subtree: true });
   skipPrompt.addEventListener("transitionend", fitPlayerBadges);
+  // Late art widens its label, which can add a row below the cut without resizing anything above.
+  playerBadges.addEventListener("load", fitPlayerBadges, true);
 });

@@ -264,6 +264,27 @@ test("the media labels never cover a button, the party pill, the skip button or 
   }
 });
 
+test("labels whose art loads late still all show", async t => {
+  const page = await player(t, { viewport: { width: 700, height: 420 } });
+  let arrive;
+  const arrived = new Promise(resolve => { arrive = resolve; });
+  await page.route("https://badges.test/**", async route => {
+    await arrived;
+    await route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="22"/>' });
+  });
+  await page.evaluate(() => {
+    window.playerControls({ badgeImageHeight: 22, badges: [1, 2, 3, 4, 5, 6, 7].map(i => ({ name: `Label ${i}`, imageUrl: `https://badges.test/${i}.svg` })) });
+    document.getElementById("playerRoot").classList.add("party-pill-visible");
+  });
+  const clipped = () => page.locator("#playerBadges").evaluate(el => el.scrollHeight - el.clientHeight);
+  arrive();
+  await page.waitForFunction(() => [...document.querySelectorAll(".player-badge img")].every(image => image.naturalWidth > 0));
+  await page.waitForTimeout(100);
+  const rows = await page.$$eval(".player-badge", chips => new Set(chips.map(chip => chip.offsetTop)).size);
+  assert.ok(rows > 1, `${rows}`);
+  assert.ok(await clipped() <= 1, `${await clipped()}`);
+});
+
 test("the media labels sit at the top left, grow with the window and keep clear of the buttons", async t => {
   const page = await player(t, { viewport: { width: 3440, height: 1440 } });
   const names = ["1080p", "12-BIT", "WEB", "AVC", "AAC", "2.0", "ENGLISH"];
