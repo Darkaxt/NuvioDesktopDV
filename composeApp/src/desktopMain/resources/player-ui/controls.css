@@ -494,48 +494,6 @@ button:disabled {
   font-style: italic;
 }
 
-/* Sized like the stream cards: art height from Settings > Streams > Badge size (22 px = nuviobadges.com). */
-.player-badges {
-  --player-badge-height: 22px;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  max-width: min(760px, 100%);
-  width: fit-content;
-  padding: 6px 0;
-}
-
-.player-badge-divider {
-  flex: none;
-  width: 1px;
-  height: calc(var(--player-badge-height) * 0.8);
-  margin: 0 4px;
-  background: var(--theme-border-default);
-  opacity: 0.8;
-}
-
-.player-badge {
-  flex: none;
-  box-sizing: border-box;
-  height: calc(var(--player-badge-height) + 6px);
-  padding: 3px 4px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid transparent;
-  border-radius: 8px;
-}
-
-.player-badge img {
-  display: block;
-  height: var(--player-badge-height);
-  min-width: calc(var(--player-badge-height) * 46 / 22);
-  max-width: calc(var(--player-badge-height) * 140 / 22);
-  object-fit: contain;
-  border-radius: 8px;
-}
-
 .parental-guide {
   position: absolute;
   top: calc(var(--slider-bottom) + env(safe-area-inset-top));
@@ -3949,16 +3907,6 @@ svg {
   display: flex;
   align-items: center;
   gap: 6px;
-}
-
-/* Badges without art show their name (filled text badges, or art that failed to load). */
-.player-badge.player-badge-text {
-  padding: 0 8px;
-  color: var(--theme-text-primary);
-  font-size: calc(var(--player-badge-height) * 12 / 22);
-  font-weight: 700;
-  line-height: 1;
-  white-space: nowrap;
 }
 
 .stream-badge-chip-container.stream-badge-chip-text {

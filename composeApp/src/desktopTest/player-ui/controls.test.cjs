@@ -212,6 +212,35 @@ test("a source row that grows after a late badge font pushes the rows below it d
   assert.ok(Math.abs((second.top - first.top - first.height) - (before1.top - before0.top - before0.height)) <= 1);
 });
 
+test("the media labels sit at the top left, grow with the window and keep clear of the buttons", async t => {
+  const page = await player(t, { viewport: { width: 3440, height: 1440 } });
+  const names = ["1080p", "12-BIT", "WEB", "AVC", "AAC", "2.0", "ENGLISH"];
+  await page.evaluate(names => window.playerControls({ title: "Title", badgeImageHeight: 22, badges: names.map((name, i) => ({
+    name, tagStyle: "filled", tagColor: "#334155", section: i < 4 ? "video" : "audio",
+  })) }), names);
+  const box = selector => page.locator(selector).first().evaluate(el => {
+    const { left, top, right, bottom, height } = el.getBoundingClientRect();
+    return { left, top, right, bottom, height };
+  });
+  const shown = () => page.locator("#playerBadges").evaluate(el => {
+    getComputedStyle(el).opacity;
+    el.getAnimations().forEach(animation => animation.finish());
+    return el.checkVisibility() && getComputedStyle(el).opacity !== "0";
+  });
+  const tall = await box(".player-badge");
+  assert.ok(tall.left < 60 && tall.bottom < 90, JSON.stringify(tall));
+  assert.ok(Math.abs(tall.height - 45.6) < 1, JSON.stringify(tall));
+  await page.setViewportSize({ width: 700, height: 420 });
+  const [labels, buttons, small] = [await box("#playerBadges"), await box(".header-actions"), await box(".player-badge")];
+  assert.ok(labels.right <= buttons.left, JSON.stringify([labels, buttons]));
+  assert.ok(Math.abs(small.height - 33.5) < 1, JSON.stringify(small));
+  assert.equal(await shown(), true);
+  for (const name of ["parental-visible", "chrome-hidden", "info-open", "error-active", "pip-mode"]) {
+    await page.locator("#playerRoot").evaluate((el, name) => { el.className = `player ${name}`; }, name);
+    assert.equal(await shown(), false, name);
+  }
+});
+
 const enhancement = (overrides = {}) => ({
   visible: true, panelTitle: "Enhancements", picture: "1920×1080 SDR → 3440×1440", performance: "Last 10 s: 0 dropped, 0 late",
   recommendedLabel: "Recommended for this video", choiceLabels: ["Auto", "Off", "On"], originalLabel: "Hold to show the original",

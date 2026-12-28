@@ -1,0 +1,86 @@
+/* NuvioDV: the media labels at the top left of the player, level with the buttons at the top right. */
+
+/* The size follows Settings > Streams > Badge size (22 = nuviobadges.com) and grows with the window: a quarter
+   larger than on the stream cards, more in tall windows (22 is 30 px at 1080p and 40 px at 1440p). */
+.player-badges {
+  --player-badge-size: 22;
+  --player-badge-height: max(calc(var(--player-badge-size) * 1.25px), calc(var(--player-badge-size) * .125vh));
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: center;
+  gap: calc(var(--player-badge-height) * .27);
+  min-width: 0;
+  min-height: var(--header-button);
+  margin-right: auto;
+  transition: opacity 160ms ease;
+}
+
+.player-badge-divider {
+  flex: none;
+  width: 1px;
+  height: calc(var(--player-badge-height) * 0.8);
+  margin: 0 4px;
+  background: var(--theme-border-default);
+  opacity: 0.8;
+}
+
+.player-badge {
+  flex: none;
+  box-sizing: border-box;
+  height: calc(var(--player-badge-height) + 6px);
+  padding: 3px 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: 8px;
+}
+
+.player-badge img {
+  display: block;
+  height: var(--player-badge-height);
+  min-width: calc(var(--player-badge-height) * 46 / 22);
+  max-width: calc(var(--player-badge-height) * 140 / 22);
+  object-fit: contain;
+  border-radius: 8px;
+}
+
+/* Badges without art show their name (filled text badges, or art that failed to load). */
+.player-badge.player-badge-text {
+  padding: 0 8px;
+  color: var(--theme-text-primary);
+  font-size: calc(var(--player-badge-height) * 12 / 22);
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+/* Wraps before the party pill in the middle of the top edge. */
+.player.party-pill-visible .player-badges {
+  max-width: max(200px, calc(50% - 300px));
+}
+
+/* The parental guide shows in the same corner for a few seconds when a video starts. */
+.player.parental-visible .player-badges,
+.player.chrome-hidden .player-badges,
+.player.info-open .player-badges,
+.player.error-active .player-badges {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.player.pip-mode .player-badges {
+  display: none;
+}
+
+.player.native-resizing .player-badges {
+  transition-duration: 1ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .player-badges {
+    transition: none;
+  }
+}

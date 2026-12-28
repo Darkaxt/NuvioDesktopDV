@@ -923,12 +923,12 @@ let playerBadgesSignature = "";
 
 const renderPlayerBadges = () => {
   const badges = Array.isArray(state.badges) ? state.badges : [];
-  // Same art height as the stream cards (Settings > Streams > Badge size).
+  // The stream cards' art height (Settings > Streams > Badge size); player-badges.css grows it with the window.
   const height = Number(state.badgeImageHeight) > 0 ? Number(state.badgeImageHeight) : 22;
   const signature = height + JSON.stringify(badges);
   if (signature === playerBadgesSignature) return;
   playerBadgesSignature = signature;
-  playerBadges.style.setProperty("--player-badge-height", `${height}px`);
+  playerBadges.style.setProperty("--player-badge-size", String(height));
   playerBadges.textContent = "";
   badges.forEach((badge) => {
     const chip = document.createElement("span");
