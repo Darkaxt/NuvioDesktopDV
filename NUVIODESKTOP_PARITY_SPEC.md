@@ -1,6 +1,13 @@
 # NuvioDesktop Personal Fork Parity Specification
 
 
+## 2026-12-28 Fork code moved out of upstream's files -> 0.1.45-nuviodv.61
+- No change in behaviour intended. Own texts, player badge helpers and the own parts of the player screen and main screen are in their own files (NUVIODV_MAINTENANCE.md, "Where our code goes"); SVP status text comes from SvpFacts only (#68). Lines differing from upstream: strings.xml 139 -> 9, MainAppContent.kt 83 -> 33, PlayerScreenRuntimeUi.kt 118 -> 72, controls.js 288 -> 239.
+- a5c82db27 (#138): a contract test checks that every file the player page loads is exported.
+- Tests: GitHub run 52189160098 at c7297b09d 3119/0 (17 skipped); after it only documentation and contract tests changed; 13 contract tests OK. TMDB key count 0. No app run.
+- Audited by Fable at 4bd559a76: AUTHORIZE (1 maintenance finding fixed, 0 declined).
+- Bump ee4e93265 (0.1.45-nuviodv.61, VERSION_CODE 111). Publish run 52190375577 (Windows only) success; normal Latest release targeting ee4e93265; MSI sha256 68bb8ec4eb72d5d15ceb89d33a8359eba422e227c7fdb3311d8a531fe1453d38 matches SHA256SUMS. Packaged AppVersionConfig 0.1.45-nuviodv.61, five config classes present, updater references NuvioDesktopDV.
+
 ## 2026-12-27 Trakt comments translated on the computer -> 0.1.45-nuviodv.60
 - #108 (docs/COMMENT_TRANSLATION_SPEC.md): comments in other languages are translated in the title page's row and in the sheet with translateLocally and Mozilla's packs; the text never leaves the computer. Paragraphs of a comment are kept.
 - Tests: GitHub run 52157361441 at e3cc70676 3117/0 (16 skipped) with the live translator (Malayalam to English, a mixed comment, Portuguese to German); 12 contract tests OK. TMDB key count 0. No app run with real comments.
