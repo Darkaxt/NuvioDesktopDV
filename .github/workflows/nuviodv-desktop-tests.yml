@@ -33,6 +33,9 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Test the release contracts
+        run: python -B -m unittest discover -s .github/scripts -p "test_*.py"
+
       - name: Test the player gestures
         run: node --test .github/scripts/pointer-gestures.test.js
 

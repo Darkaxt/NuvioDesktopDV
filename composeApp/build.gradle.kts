@@ -396,7 +396,7 @@ fun newestDirectory(root: File): File? =
         ?.maxByOrNull { semanticVersionSortKey(it.name) }
 
 // Windows Installer compares three numbers, at most 255, 255 and 65535, so our release count does not fit
-// beside upstream's version. VERSION_CODE rises with every release (release-metadata.sh checks it).
+// beside upstream's version. VERSION_CODE rises with every release (check_nuviodv_release_version.py).
 // 1.2 is above 1.1.x, the installers up to 0.1.45-nuviodv.61.
 fun installerVersion(versionCode: Int): String {
     require(versionCode in 1..65535) { "VERSION_CODE must be between 1 and 65535: $versionCode" }
@@ -472,9 +472,8 @@ val desktopReleaseVersionCode = (
         ?: supabaseProps.getProperty("NUVIO_DESKTOP_VERSION_CODE")
         ?: desktopVersionProps.getProperty("VERSION_CODE")
     )?.trim()
-    ?.takeIf { it.isNotBlank() }
     ?.toIntOrNull()
-    ?: 1
+    ?: error("The desktop VERSION_CODE is missing or not a number.")
 val desktopReleasePackageVersion = installerVersion(desktopReleaseVersionCode)
 val windowsMsiUpgradeUuid = "9710d835-a9d6-5e42-a15f-6ff37d179456"
 val iosDistribution = (

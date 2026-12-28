@@ -87,13 +87,6 @@ if (( 10#$current_build <= 10#$previous_build )); then
     exit 1
 fi
 
-# NuvioDV: our release count restarts at 1 with every new upstream version.
-if [[ "$current_version" == *-nuviodv.* && "${current_version%%-*}" != "${previous_version%%-*}" \
-    && "${current_version##*-nuviodv.}" != 1 ]]; then
-    echo "The first release on upstream ${current_version%%-*} must be ${current_version%%-*}-nuviodv.1, not ${current_version}." >&2
-    exit 1
-fi
-
 release_title="$current_version"
 version_core="${current_version%%-*}"
 version_suffix=""

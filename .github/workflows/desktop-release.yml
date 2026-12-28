@@ -42,6 +42,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.release.outputs.version }}
+      build: ${{ steps.release.outputs.build }}
       tag: ${{ steps.release.outputs.version }}
       release_commit: ${{ steps.release.outputs.release_commit }}
       current_bump: ${{ steps.release.outputs.current_bump }}
@@ -63,6 +64,10 @@ jobs:
           VERSION_BUILD_KEY: VERSION_CODE
           VERSION_FIRST_PARENT: "true"
         run: ./scripts/release-metadata.sh "${GITHUB_SHA}" >> "${GITHUB_OUTPUT}"
+
+      - name: Check the version against the published releases
+        if: inputs.mode != 'build-only'
+        run: python3 .github/scripts/check_nuviodv_release_version.py "${GITHUB_SHA}"
 
       - name: Validate release state
         env:
@@ -489,6 +494,8 @@ jobs:
 
       - name: Build MSI
         shell: pwsh
+        env:
+          RELEASE_BUILD: ${{ needs.metadata.outputs.build }}
         run: |
           $releaseTasks = @(':composeApp:packageReleaseMsi')
           if (-not [string]::IsNullOrWhiteSpace($env:SENTRY_AUTH_TOKEN)) {
@@ -498,6 +505,7 @@ jobs:
           & .\gradlew.bat `
             @releaseTasks `
             "-Pnuvio.webview2.dir=$env:WEBVIEW2_ROOT" `
+            "-Pnuvio.desktop.versionCode=$env:RELEASE_BUILD" `
             "-Pcompose.desktop.packaging.checkJdkVendor=false" `
             --no-configuration-cache `
             --no-daemon `
