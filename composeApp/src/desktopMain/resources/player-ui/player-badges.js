@@ -48,3 +48,22 @@ const removePlayerBadge = (chip) => {
       previous.nextElementSibling.dataset.section !== previous.dataset.section)) previous.remove();
   else if (isDivider(next) && (!next.previousElementSibling || isDivider(next.previousElementSibling))) next.remove();
 };
+
+// Shows the rows of labels that end above the skip button and the title, whole rows only.
+const fitPlayerBadges = () => {
+  const box = playerBadges.getBoundingClientRect();
+  const inTheWay = [skipPrompt.classList.contains("visible") && skipPrompt, playbackMetadata].filter(Boolean)
+    .map(element => element.getBoundingClientRect()).filter(rect => rect.height > 0).map(rect => rect.top);
+  const room = Math.min(window.innerHeight, ...inTheWay) - 8 - box.top;
+  const rowEnds = [...playerBadges.querySelectorAll(".player-badge")].map(chip => chip.getBoundingClientRect().bottom - box.top);
+  const height = Math.max(0, ...rowEnds.filter(end => end <= room));
+  playerBadges.style.maxHeight = `${height}px`;
+  playerBadges.classList.toggle("no-room", rowEnds.length > 0 && height === 0);
+};
+
+window.addEventListener("DOMContentLoaded", () => {
+  const observer = new ResizeObserver(fitPlayerBadges);
+  [root, playerBadges, playbackMetadata, document.querySelector(".progress")].forEach(element => observer.observe(element));
+  new MutationObserver(fitPlayerBadges).observe(playerBadges, { childList: true, subtree: true });
+  skipPrompt.addEventListener("transitionend", fitPlayerBadges);
+});

@@ -215,23 +215,29 @@ test("a source row that grows after a late badge font pushes the rows below it d
 test("the media labels never cover a button, the party pill, the skip button or the title", async t => {
   const page = await player(t);
   const names = ["1080p", "12-BIT COLOR", "WEB", "AVC", "DOLBY DIGITAL PLUS WITH ATMOS", "2.0", "ENGLISH"];
-  for (const [width, height, size, party] of [
-    [3440, 1440, 32, true], [1920, 1080, 32, true], [1280, 720, 32, true], [700, 420, 22, true], [560, 350, 32, false], [490, 350, 32, true],
+  // The last value: how many of the seven labels must show at least.
+  for (const [width, height, size, party, atLeast] of [
+    [3440, 1440, 32, true, 7], [1920, 1080, 32, true, 7], [1280, 720, 32, true, 7], [1280, 720, 32, false, 7],
+    [700, 420, 22, true, 7], [560, 350, 32, false, 0], [490, 350, 32, true, 0], [560, 280, 32, true, 0], [400, 600, 22, true, 1],
   ]) {
     const at = JSON.stringify([width, height, size, party]);
     await page.setViewportSize({ width, height });
     await page.evaluate(([names, size, party]) => {
-      window.playerControls({ title: "A title", episodeText: "S1 E3", badgeImageHeight: size, skipPromptVisible: true, skipPromptLabel: "Skip",
+      window.playerControls({ title: "A title that is long enough for a second line in a small window ".repeat(2), episodeText: "S1 E3",
+        badgeImageHeight: size, skipPromptVisible: true, skipPromptLabel: "Skip",
         badges: names.map(name => ({ name, tagStyle: "filled", tagColor: "#334155" })) });
       document.querySelectorAll(".header-actions .header-button").forEach(button => { button.hidden = false; });
       document.getElementById("playerRoot").classList.toggle("party-pill-visible", party);
       document.getElementById("partyPill").classList.toggle("visible", party);
       document.getElementById("partyPillText").textContent = "Waiting for four other people to be ready to play this";
+      document.getElementById("partyPillStack").style.cssText = "width: 100px; height: 28px";
     }, [names, size, party]);
+    await page.clock.runFor(400);
+    await page.waitForTimeout(300);
     const { labels, others, overlaps } = await page.evaluate(() => {
       const clip = document.getElementById("playerBadges").getBoundingClientRect();
-      const labels = [...document.querySelectorAll(".player-badge")].map(el => el.getBoundingClientRect())
-        .filter(box => box.top < clip.bottom - 1);
+      const labels = [...document.querySelectorAll(".player-badge")].filter(el => getComputedStyle(el).visibility === "visible")
+        .map(el => el.getBoundingClientRect()).filter(box => box.top < clip.bottom - 1);
       const partlyCut = labels.filter(box => box.bottom > clip.bottom + 1 || box.right > innerWidth);
       const pill = document.querySelector(".party-pill.visible");
       const others = [...document.querySelectorAll(".header-actions, #skipPrompt, #title")]
@@ -245,10 +251,12 @@ test("the media labels never cover a button, the party pill, the skip button or 
       };
     });
     assert.deepEqual(overlaps, [], at);
-    assert.ok(labels >= (height < 400 ? 1 : names.length) && others >= 3, `${at} ${labels}`);
+    assert.ok(labels >= atLeast && others >= 3, `${at} ${labels}`);
+    assert.equal(await page.locator("#skipPrompt").evaluate(el => el.classList.contains("visible")), true, at);
     if (height === 420) {
       await page.evaluate(() => { window.events.length = 0; });
-      await page.mouse.dblclick(645, 130);
+      await page.evaluate(() => window.playerControls({ badges: [{ name: "WEB", tagStyle: "filled", tagColor: "#334155" }] }));
+      await page.mouse.dblclick(645, 80);
       assert.ok((await commands(page)).includes("toggleFullscreen"), at);
     }
   }
@@ -275,7 +283,7 @@ test("the media labels sit at the top left, grow with the window and keep clear 
   await page.setViewportSize({ width: 700, height: 420 });
   const [labels, buttons, small] = [await box("#playerBadges"), await box(".header-actions"), await box(".player-badge")];
   assert.ok(labels.right <= buttons.left, JSON.stringify([labels, buttons]));
-  assert.ok(Math.abs(small.height - 29.1) < 1, JSON.stringify(small));
+  assert.ok(Math.abs(small.height - 33.5) < 1, JSON.stringify(small));
   assert.equal(await shown(), true);
   for (const name of ["parental-visible", "chrome-hidden", "info-open", "error-active", "pip-mode"]) {
     await page.locator("#playerRoot").evaluate((el, name) => { el.className = `player ${name}`; }, name);

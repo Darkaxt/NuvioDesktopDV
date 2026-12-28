@@ -3,8 +3,8 @@
 /* Labels that do not fit beside the buttons get their own line below them. */
 .header {
   flex-wrap: wrap-reverse;
-  align-items: center;
-  gap: 8px 18px;
+  align-items: flex-end;
+  gap: 0 18px;
 }
 
 .header-actions {
@@ -12,13 +12,12 @@
 }
 
 /* The size follows Settings > Streams > Badge size (22 = nuviobadges.com) and grows with the window: a quarter
-   larger than on the stream cards, more in tall windows (22 is 30 px at 1080p and 40 px at 1440p), less in low
-   ones. Rows that would reach the skip button or the title are left out. */
+   larger than on the stream cards, more in tall windows (22 is 30 px at 1080p and 40 px at 1440p).
+   player-badges.js leaves out rows that would reach the skip button or the title. */
 .player-badges {
   --player-badge-size: 22;
-  --player-badge-height: calc(var(--player-badge-size) * max(min(1.25px, .25vh), .125vh));
+  --player-badge-height: calc(var(--player-badge-size) * max(1.25px, .125vh));
   --player-badge-gap: calc(var(--player-badge-height) * .27);
-  --player-badge-row: calc(var(--player-badge-height) + 6px + var(--player-badge-gap));
   display: flex;
   flex: 0 1 auto;
   flex-wrap: wrap;
@@ -26,7 +25,8 @@
   align-content: flex-start;
   gap: var(--player-badge-gap);
   min-width: 0;
-  max-height: calc(max(var(--player-badge-row), round(down, 100vh - 300px, var(--player-badge-row))) - var(--player-badge-gap));
+  /* Centres the first row on the buttons. */
+  margin-block: max(0px, calc((var(--header-button) - var(--player-badge-height) - 6px) / 2));
   overflow: hidden;
   transition:
     opacity 160ms ease,
@@ -94,6 +94,7 @@
   .party-pill {
     left: var(--hp);
     max-width: calc(100% - 2 * var(--hp) - 7 * (var(--header-button) + 10px));
+    overflow: hidden;
     transform: translate3d(0, -6px, 0);
   }
 
@@ -110,7 +111,8 @@
 .player.parental-visible .player-badges,
 .player.chrome-hidden .player-badges,
 .player.info-open .player-badges,
-.player.error-active .player-badges {
+.player.error-active .player-badges,
+.player-badges.no-room {
   opacity: 0;
   visibility: hidden;
 }

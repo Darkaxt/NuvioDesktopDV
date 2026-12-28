@@ -2662,6 +2662,7 @@ const syncSkipPromptPlacement = showSkip => {
       skipPrompt.classList.remove("lift-down");
     }, 240);
   }
+  fitPlayerBadges();
 };
 
 const renderNativePlaybackPrompts = () => {
@@ -3827,7 +3828,7 @@ window.playerControls = nextState => {
 
 const isControlsSurfaceEvent = event => {
   if (activeModal) return true;
-  if (event.target.closest("button, input, textarea, select, a, .action-pill, .volume-control, .modal-layer, .skip-prompt, .next-episode-card")) {
+  if (event.target.closest("button, input, textarea, select, a, .action-pill, .volume-control, .modal-layer, .skip-prompt, .next-episode-card, .player-badge")) {
     return true;
   }
 
@@ -3837,7 +3838,7 @@ const isControlsSurfaceEvent = event => {
   }
 
   const metaRow = document.querySelector(".meta-row");
-  const mediaInfo = [title, episode, metaRow, playerBadges, chapterTitle];
+  const mediaInfo = [title, episode, metaRow, chapterTitle];
 
   const infoClick = mediaInfo.some(info => info.checkVisibility() && info.contains(event.target));
   if (infoClick) return true;
