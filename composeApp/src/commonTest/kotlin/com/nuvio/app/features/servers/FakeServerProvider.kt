@@ -28,6 +28,7 @@ internal class FakeServerProvider(
     val titleQueries = mutableListOf<ServerTitleQuery>()
     val episodes = mutableMapOf<Pair<Int, Int>, ServerEpisode>()
     val reported = mutableListOf<ServerPlaybackEventType>()
+    private val prepared = mutableListOf<ServerPlaybackSession>()
     val playbackRequests = mutableListOf<ServerPlaybackRequest>()
     val searches = mutableListOf<Pair<ServerMediaKind, List<String>>>()
     val playedChanges = mutableListOf<Pair<String, Boolean>>()
@@ -97,6 +98,10 @@ internal class FakeServerProvider(
 
     override suspend fun preparePlayback(session: ServerSession, request: ServerPlaybackRequest): ServerPlaybackSession {
         playbackRequests += request
+        return playback(request).also { synchronized(lock) { prepared += it } }
+    }
+
+    private fun playback(request: ServerPlaybackRequest): ServerPlaybackSession {
         if (transcodes) {
             val audio = request.audioStreamIndex ?: 1
             val subtitle = request.subtitleStreamIndex
@@ -135,7 +140,8 @@ internal class FakeServerProvider(
     }
 
     override suspend fun report(session: ServerSession, playback: ServerPlaybackSession, event: ServerPlaybackEvent) {
-        reported += event.type
+        // An earlier test's last report can still come in.
+        if (synchronized(lock) { prepared.any { it === playback } }) reported += event.type
     }
 
     override suspend fun externalIdIndex(
