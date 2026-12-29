@@ -34,7 +34,6 @@ class TraktLibraryPersistenceTest {
 
     private lateinit var store: MemoryLibraryStore
     private val defaultHttp = TraktLibraryRepository.http
-    private val defaultHeaders = TraktLibraryRepository.headers
 
     @BeforeTest
     fun setUp() {
@@ -45,9 +44,8 @@ class TraktLibraryPersistenceTest {
     @AfterTest
     fun tearDown() {
         store.payload = null
-        TraktLibraryRepository.onProfileChanged()
+        stopTraktLibrary()
         TraktLibraryRepository.http = defaultHttp
-        TraktLibraryRepository.headers = defaultHeaders
     }
 
     private suspend fun change(id: String, vararg lists: Pair<String, Boolean>) = TraktLibraryRepository.applyMembershipChanges(
