@@ -30,6 +30,7 @@ class AnimeReviewsLiveTest {
             "IMDb tt0213338 (Cowboy Bebop)" to MetaDetails(id = "tt0213338", type = "series", name = "Cowboy Bebop", genres = listOf("Animation")),
             "TMDB film 378064 (A Silent Voice)" to MetaDetails(id = "tmdb:378064", type = "movie", name = "A Silent Voice", genres = listOf("Animation")),
             "IMDb tt22248376 (Frieren)" to MetaDetails(id = "tt22248376", type = "series", name = "Frieren", genres = listOf("Animation")),
+            "TMDB 209867 (Frieren)" to MetaDetails(id = "tmdb:209867", type = "series", name = "Frieren", genres = listOf("Animation")),
             "MAL 400 (Outlaw Star - needs MAL fallback)" to MetaDetails(id = "mal:400", type = "anime", name = "Outlaw Star"),
         )
 
