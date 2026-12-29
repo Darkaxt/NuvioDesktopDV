@@ -18,6 +18,8 @@ internal data class MalFetchResult(
     /** What is still to be asked, the next page first. Empty after the last page of the last season. */
     val pending: List<MalPage> = emptyList(),
     val finishedPages: Int = 0,
+    /** The pages that failed, or did not end within a time of their own. They are still in [pending]. */
+    val failed: Map<MalPage, Throwable> = emptyMap(),
 )
 
 // Pages asked for one page of comments, so the fallback stays fast and polite to MyAnimeList.
@@ -72,7 +74,7 @@ internal object MyAnimeListReviewsSource {
         fetcher: suspend (MalPage) -> String? = ::defaultFetchPage,
     ): MalFetchResult {
         val queue = ArrayDeque(pending)
-        val failed = mutableListOf<MalPage>()
+        val failed = linkedMapOf<MalPage, Throwable>()
         val combined = mutableListOf<TraktCommentReview>()
         var firstError: Throwable? = null
         var rateLimited: RateLimitedException? = null
@@ -97,7 +99,7 @@ internal object MyAnimeListReviewsSource {
                         log.w(e) { "Failed to load MyAnimeList reviews for $next" }
                         if (firstError == null) firstError = e
                         // Asked again after the others, so one broken season does not hide them.
-                        failed += queue.removeFirst()
+                        failed[queue.removeFirst()] = e
                         continue
                     }
                     queue.removeFirst()
@@ -114,15 +116,19 @@ internal object MyAnimeListReviewsSource {
             }
         } catch (e: TimeoutCancellationException) {
             log.w { "MyAnimeList reviews timed out after ${timeoutMs}ms (kept ${combined.size} reviews)" }
-            if (firstError == null) firstError = IllegalStateException("MyAnimeList timed out", e)
+            val error = IllegalStateException("MyAnimeList timed out", e)
+            if (firstError == null) firstError = error
+            // A page that shared its time with others before it may just have started late.
+            if (asked == 1) queue.firstOrNull()?.let { failed[it] = error }
         }
 
         return MalFetchResult(
             items = combined.sortedByDescending { it.likes },
             error = firstError,
             rateLimited = rateLimited,
-            pending = queue + failed,
+            pending = queue + failed.keys.filter { it !in queue },
             finishedPages = finished,
+            failed = failed,
         )
     }
 
