@@ -17,21 +17,19 @@ import kotlin.test.assertTrue
 
 /** A media server's title opens by an id of the server; its real numbers come beside it (#180). */
 class ServerTitleReviewsTest {
-    private val armRequest = AnimeIdResolver.request
+    private val realList = AnimeIdResolver.list
+    private val platform = FakeAnimeListPlatform()
     private val traktRequest = TraktCommentsRepository.request
     private val traktHeaders = TraktCommentsRepository.authorizedHeaders
 
-    private val armUrls = mutableListOf<String>()
     private val traktUrls = mutableListOf<String>()
     private val aniListAsked = mutableListOf<ResolvedAnimeIds>()
     private val malAsked = mutableListOf<Int>()
-    private var arm: (String) -> RawHttpResponse = { response("[]") }
 
     @BeforeTest
-    fun watchTheServices() = runTest {
-        AnimeIdResolver.clearCache()
+    fun watchTheServices() {
+        AnimeIdResolver.list = platform.store()
         TraktCommentsRepository.clearCache()
-        AnimeIdResolver.request = { url -> armUrls += url.substringAfter("/v2/"); arm(url) }
         TraktCommentsRepository.authorizedHeaders = { emptyMap() }
         TraktCommentsRepository.request = { url, _ ->
             traktUrls += url.substringAfter("trakt.tv/").substringBefore('?')
@@ -41,16 +39,15 @@ class ServerTitleReviewsTest {
     }
 
     @AfterTest
-    fun restore() = runTest {
-        AnimeIdResolver.request = armRequest
+    fun restore() {
+        AnimeIdResolver.list = realList
         TraktCommentsRepository.request = traktRequest
         TraktCommentsRepository.authorizedHeaders = traktHeaders
-        AnimeIdResolver.clearCache()
         TraktCommentsRepository.clearCache()
     }
 
-    private fun response(body: String, status: Int = 200) =
-        RawHttpResponse(status = status, statusText = "", url = "", body = body, headers = emptyMap())
+    private fun response(body: String) =
+        RawHttpResponse(status = 200, statusText = "", url = "", body = body, headers = emptyMap())
 
     private fun serverId(item: String = "9f3c", connection: String = "home") = ServerItemRef(connection, item).encode()
 
@@ -61,6 +58,8 @@ class ServerTitleReviewsTest {
         genres: List<String> = emptyList(),
         imdbId: String? = null,
     ) = MetaDetails(id = id, type = type, name = "Title", imdbId = imdbId, genres = genres, externalIds = numbers)
+
+    private val attackOnTitan = listOf(16498, 20958, 99147, 104578, 110277, 131681, 18397)
 
     private fun review(id: Long, source: CommentSource) =
         TraktCommentReview(id = id, authorDisplayName = "U$id", comment = "text $id", source = source)
@@ -77,17 +76,16 @@ class ServerTitleReviewsTest {
 
     @Test
     fun aniListNumberAloneIsEnoughAlsoWhileTheLookupFails() = runTest {
-        arm = { response("", status = 503) }
+        platform.status = 503
         val title = title(TrackingExternalIds(anilist = 16498))
         assertTrue(AnimeIdResolver.isAnimeCandidate(title))
         assertEquals(listOf(1L), repository().getCommentsPage(title).items.map { it.id })
         assertEquals(listOf(16498), aniListAsked.single().anilistIds)
-        assertEquals(listOf("ids?source=anilist&id=16498"), armUrls)
     }
 
     @Test
     fun myAnimeListNumberAloneIsEnoughAlsoWhileTheLookupFails() = runTest {
-        arm = { response("", status = 503) }
+        platform.status = 503
         val title = title(TrackingExternalIds(mal = 25777))
         assertTrue(AnimeIdResolver.isAnimeCandidate(title))
         assertEquals(listOf(1L, 2L), repository().getCommentsPage(title).items.map { it.id })
@@ -97,30 +95,24 @@ class ServerTitleReviewsTest {
 
     @Test
     fun kitsuNumberAloneIsLookedUp() = runTest {
-        arm = { response("""{"anilist":16498,"myanimelist":16498,"kitsu":7442,"imdb":"tt2560140","media":"TV"}""") }
         val title = title(TrackingExternalIds(kitsu = 7442))
         assertTrue(AnimeIdResolver.isAnimeCandidate(title))
         repository(trakt = true).getCommentsPage(title)
-        assertEquals(listOf("ids?source=kitsu&id=7442"), armUrls)
         assertEquals(listOf(16498), aniListAsked.single().anilistIds)
         assertEquals(listOf("shows/tt2560140/comments/likes"), traktUrls)
     }
 
     @Test
     fun tmdbNumberAloneReachesTheLookupAndTrakt() = runTest {
-        arm = { response("""[{"anilist":16498,"themoviedb":1429,"media":"TV","themoviedb-season":1}]""") }
         repository(trakt = true).getCommentsPage(title(TrackingExternalIds(tmdb = 1429), genres = listOf("Animation")))
-        assertEquals(listOf("themoviedb?id=1429"), armUrls)
-        assertEquals(listOf(16498), aniListAsked.single().anilistIds)
+        assertEquals(attackOnTitan, aniListAsked.single().anilistIds)
         assertEquals(listOf("search/tmdb/1429", "shows/77/comments/likes"), traktUrls)
     }
 
     @Test
     fun imdbNumberAloneReachesTheLookupAndTrakt() = runTest {
-        arm = { response("""[{"anilist":16498,"imdb":"tt2560140","media":"TV"}]""") }
         repository(trakt = true).getCommentsPage(title(TrackingExternalIds(imdb = "tt2560140"), genres = listOf("Animation")))
-        assertEquals(listOf("imdb?id=tt2560140"), armUrls)
-        assertEquals(listOf(16498), aniListAsked.single().anilistIds)
+        assertEquals(attackOnTitan, aniListAsked.single().anilistIds)
         assertEquals(listOf("shows/tt2560140/comments/likes"), traktUrls)
     }
 
@@ -129,7 +121,7 @@ class ServerTitleReviewsTest {
         repository(trakt = true).getCommentsPage(title(TrackingExternalIds(tmdb = 603), type = "movie"))
         repository(trakt = true).getCommentsPage(title(TrackingExternalIds(imdb = "tt0133093"), type = "movie"))
         assertEquals(listOf("search/tmdb/603", "movies/77/comments/likes", "movies/tt0133093/comments/likes"), traktUrls)
-        assertTrue(armUrls.isEmpty())
+        assertTrue(platform.asked.isEmpty())
     }
 
     @Test
@@ -150,15 +142,14 @@ class ServerTitleReviewsTest {
     }
 
     @Test
-    fun sameNumbersUnderTwoServerIdsShareTheLookupAndNewNumbersAreNotAnsweredFromTheOldOnes() = runTest {
-        arm = { response("""[{"anilist":16498,"themoviedb":1429,"media":"TV","themoviedb-season":1}]""") }
+    fun sameNumbersUnderTwoServerIdsShareTheListAndNewNumbersAreNotAnsweredFromTheOldOnes() = runTest {
         val repository = repository()
         val numbers = TrackingExternalIds(tmdb = 1429)
         val animation = listOf("Animation")
         for (id in listOf(serverId("a"), serverId("b", connection = "attic"))) {
             assertEquals(1L, repository.getCommentsPage(title(numbers, id, genres = animation)).items.first().id)
         }
-        assertEquals(1, armUrls.size)
+        assertEquals(1, platform.asked.size)
         assertEquals(2, aniListAsked.size)
 
         repository.getCommentsPage(title(TrackingExternalIds(anilist = 5), serverId("a"), genres = animation))
@@ -178,7 +169,7 @@ class ServerTitleReviewsTest {
             val title = title(null, id, genres = listOf("Animation"))
             assertTrue(repository(trakt = true).getCommentsPage(title).items.isEmpty(), id)
         }
-        assertTrue(armUrls.isEmpty() && traktUrls.isEmpty(), "$armUrls $traktUrls")
+        assertTrue(platform.asked.isEmpty() && traktUrls.isEmpty(), "$traktUrls")
     }
 
     @Test
@@ -188,9 +179,9 @@ class ServerTitleReviewsTest {
         assertEquals(8, AnimeIdResolver.knownIds(title(given, id = "tmdb:8")).tmdb)
         assertEquals(8, TraktCommentsRepository.resolveTmdbCandidate(title(given, id = "tmdb:8")))
         // A bare number names no service, the other one does.
-        repository(trakt = true).getCommentsPage(title(TrackingExternalIds(tmdb = 7), id = "1429", genres = listOf("Animation")))
-        assertEquals("search/tmdb/7", traktUrls.first())
-        assertEquals(listOf("themoviedb?id=7"), armUrls)
+        repository(trakt = true).getCommentsPage(title(TrackingExternalIds(tmdb = 209867), id = "1429", genres = listOf("Animation")))
+        assertEquals("search/tmdb/209867", traktUrls.first())
+        assertEquals(listOf(154587, 182255, 209939), aniListAsked.single().anilistIds)
     }
 
     @Test
@@ -198,7 +189,7 @@ class ServerTitleReviewsTest {
         val title = title(null, id = "tmdb:1429", genres = listOf("Animation"), imdbId = "tt2560140")
         assertEquals(KnownIds(imdb = "tt2560140", tmdb = 1429), AnimeIdResolver.knownIds(title))
         repository(trakt = true).getCommentsPage(title)
-        assertEquals(listOf("imdb?id=tt2560140", "themoviedb?id=1429"), armUrls)
+        assertEquals(attackOnTitan, aniListAsked.single().anilistIds)
         assertEquals(listOf("shows/tt2560140/comments/likes"), traktUrls)
         assertFalse(AnimeIdResolver.isAnimeCandidate(title(null, id = "tt0133093", type = "movie", genres = listOf("Action"))))
         assertEquals(listOf(16498), AnimeIdResolver.directIds(title(null, id = "mal:16498")).malIds)
