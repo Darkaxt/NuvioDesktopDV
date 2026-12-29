@@ -36,6 +36,16 @@ object RpdbSettingsRepository {
         loadFromDisk()
     }
 
+    /** Under the lock, as a [publish] that MDBList's settings caused would else show the old key again. */
+    fun clearLocalState() = synchronized(publishLock) {
+        hasLoaded = false
+        stored = null
+        rpdbSwitch = null
+        apiKey = ""
+        _uiState.value = RpdbSettings()
+        CustomPosterUrlRepository.updateUsedPattern()
+    }
+
     fun snapshot(): RpdbSettings {
         ensureLoaded()
         return _uiState.value
