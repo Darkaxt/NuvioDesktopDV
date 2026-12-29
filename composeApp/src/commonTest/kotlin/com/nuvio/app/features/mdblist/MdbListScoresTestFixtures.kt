@@ -160,6 +160,9 @@ internal class MdbListTestDevice(
         MdbListTestDevice(scope, server, clock, storage, key, ownServer = ownServer, ownServerHttp = ownServerHttp)
 }
 
+internal val MdbListScoresState.isLoading get() = lists.values.any { it.isLoading }
+internal val MdbListScoresState.failed get() = lists.values.any { !it.isLoading }
+
 /** Posters of [titles] are on the screen until the job is cancelled, or the test ends. */
 @OptIn(ExperimentalCoroutinesApi::class)
 internal fun TestScope.showPosters(

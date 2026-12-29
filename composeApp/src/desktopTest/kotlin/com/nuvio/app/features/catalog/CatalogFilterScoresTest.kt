@@ -11,6 +11,8 @@ import com.nuvio.app.features.mdblist.MdbListServer
 import com.nuvio.app.features.mdblist.MdbListTestDevice
 import com.nuvio.app.features.mdblist.MdbListTestScoresServer
 import com.nuvio.app.features.mdblist.MdbListTestServer
+import com.nuvio.app.features.mdblist.failed
+import com.nuvio.app.features.mdblist.isLoading
 import com.nuvio.app.features.mdblist.mdbListRef
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
@@ -38,6 +40,7 @@ class CatalogFilterScoresTest {
         ownServer = MdbListServer.of("https://scores.example", "server-key"),
     )
     private val items = (1..3).map { MetaPreview(id = "tt$it", type = "movie", name = "Film $it") }
+    private val titles = items.map { requireNotNull(it.mdbListRef()) }
     private var sortsByScore by mutableStateOf(true)
     private fun now() = 1_800_000_000_000L + test.currentTime
 
@@ -51,8 +54,8 @@ class CatalogFilterScoresTest {
         }
         compose.setContent {
             val state by device.store.state.collectAsState()
-            val pending = if (sortsByScore) items.filter { state.scores[it.mdbListRef()] == null } else emptyList()
-            AskForCatalogScores(items, pending, state, { true }, device::request, { device.showFilterBar(it) })
+            val pending = if (sortsByScore) titles.filter { state.scores[it] == null } else emptyList()
+            AskForCatalogScores(device.bar, items, pending, state, { true }, device::request, { device.showFilterBar(it) })
         }
         pass(MdbListScoresStore.JOIN_MS)
         assertEquals(listOf(1, 1, 1), asked())
@@ -67,6 +70,39 @@ class CatalogFilterScoresTest {
         pass(120_000)
         assertEquals(listOf(5, 1, 1), asked())
         assertTrue(device.store.state.value.failed)
+    }
+
+    @Test
+    fun aGenreThatWasNotAskedAboutNeverShowsTheFailureOfAnother() {
+        server.entry = {
+            if (it.endsWith("tt1")) MdbListTestScoresServer.without(it, "pending") else MdbListTestScoresServer.ok(it, 60)
+        }
+        var genre by mutableStateOf("A")
+        val failures = mutableSetOf<String>()
+        compose.setContent {
+            val state by device.store.state.collectAsState()
+            val pending = titles.filter { (it.id == "tt1") == (genre == "A") && state.scores[it] == null }
+            AskForCatalogScores(device.bar, items, pending, state, { true }, device::request, { device.showFilterBar(it) })
+            if (pending.isNotEmpty() && state.lists[device.bar]?.hasFailed(pending) == true) failures += genre
+        }
+        pass(120_000)
+        assertEquals(setOf("A"), failures)
+        assertEquals(listOf(4, 0, 0), asked())
+
+        failures.clear()
+        compose.runOnIdle { genre = "B" }
+        pass(5_000)
+        assertEquals(emptySet(), failures)
+        assertEquals(listOf(4, 1, 1), asked())
+
+        compose.runOnIdle { genre = "A" }
+        pass(120_000)
+        assertEquals(setOf("A"), failures)
+        assertEquals(listOf(4, 1, 1), asked())
+
+        compose.runOnIdle { device.store.retry(device.bar) }
+        pass(120_000)
+        assertEquals(listOf(8, 1, 1), asked())
     }
 
     private fun asked() = (1..3).map { id -> server.questions.count { "imdb:movie:tt$id" in it.titles } }

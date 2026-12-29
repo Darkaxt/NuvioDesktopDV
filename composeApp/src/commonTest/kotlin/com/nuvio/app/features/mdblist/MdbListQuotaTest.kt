@@ -132,7 +132,7 @@ class MdbListQuotaTest {
 
         now += 1_000
         server.status = 200
-        device.store.retry()
+        device.store.retry(device.bar)
         device.request(imdbTitles(3..3))
         settle()
         assertFalse(device.store.state.value.failed)

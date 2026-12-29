@@ -34,11 +34,23 @@ internal object DesktopStorage {
         stores.getOrPut(name) { Store(rootDir.resolve("$name.properties")) }
     }
 
-    fun wipe() {
-        synchronized(stores) {
-            stores.values.forEach(Store::clearInMemory)
-            stores.clear()
+    /**
+     * Deletes everything. The stores stay registered, because their users keep them as long as the app runs, and none
+     * can write between the deletion of its file and that of its values.
+     */
+    fun wipe() = synchronized(stores) {
+        val all = stores.values.toList()
+        val wipeAll: () -> Unit = {
+            try {
+                deleteFiles()
+            } finally {
+                all.forEach(Store::reset)
+            }
         }
+        all.fold(wipeAll) { inner, store -> { store.hold(inner) } }()
+    }
+
+    private fun deleteFiles() {
         if (!rootDir.exists()) return
         Files.walk(rootDir).use { stream ->
             stream
@@ -206,6 +218,19 @@ internal object DesktopStorage {
         fun clearInMemory() = synchronized(lock) {
             properties.clear()
             loaded = false
+        }
+
+        /** Runs [block] while nobody else reads or changes the store. */
+        fun hold(block: () -> Unit) = synchronized(lock, block)
+
+        /** Starts empty after the files were deleted; one that could not be deleted is emptied. */
+        fun reset() = synchronized(lock) {
+            clearInMemory()
+            isDurable = true
+            if (file.exists()) {
+                loaded = true
+                persist()
+            }
         }
 
         private fun ensureLoaded() {

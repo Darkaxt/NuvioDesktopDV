@@ -380,7 +380,7 @@ class MdbListServerScoresTest {
         assertEquals(1 to 1, asked)
         now += MdbListServerSource.NO_CONNECTION_MS
         server.status = 200
-        device.store.retry()
+        device.store.retry(device.bar)
         device.request(listOf(title))
         settle()
         assertEquals(2 to 1, asked)
@@ -446,7 +446,7 @@ class MdbListServerScoresTest {
         assertEquals(4 to 0, asked)
         assertTrue(device.store.state.value.failed)
 
-        device.store.retry()
+        device.store.retry(device.bar)
         device.request(listOf(title))
         settle()
         assertEquals(5 to 0, asked)

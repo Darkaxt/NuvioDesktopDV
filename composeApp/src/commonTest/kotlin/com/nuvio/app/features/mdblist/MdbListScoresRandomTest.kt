@@ -231,9 +231,11 @@ class MdbListScoresRandomTest {
                 16 -> check()
                 in 17..19 -> views.filter { it.kind == Kind.FILTER_BAR }.randomOrNull(random)?.let(::filter)
                 20 -> if (random.nextInt(3) == 0) wipe()
+                21 -> views.filter { it.kind == Kind.FILTER_BAR }.randomOrNull(random)?.let { device.store.retry(it.bar) }
                 else -> Unit
             }
             settle(listOf(0L, 50L, 300L, 1_000L, 3_000L, 10_000L, if (random.nextInt(4) == 0) 400_000L else 0L).random(random))
+            views.filter { it.kind == Kind.FILTER_BAR }.forEach(::checkList)
             if (views.size > 7) leave(views.first())
         }
 
@@ -269,6 +271,16 @@ class MdbListScoresRandomTest {
             device.request(missing, view.bar)
         }
 
+        /** A list waits, or it shows Retry for exactly the titles that failed. */
+        private fun checkList(view: View) {
+            if (device.ownServer == null && device.key == null) return
+            val missing = view.titles.filter { !isFresh(it) }
+            val state = device.store.state.value.lists[view.bar]
+            if (missing.isEmpty() && state != null) fault("${view.name} needs nothing and is $state")
+            if (missing.isEmpty() || state?.isLoading == true) return
+            if (state?.hasFailed(missing) != true) fault("${view.name} neither waits for $missing nor did they fail: $state")
+        }
+
         /** The user sorts or filters differently, or by nothing that needs scores. */
         private fun filter(view: View) {
             view.titles = if (random.nextBoolean()) emptyList() else pool.shuffled(random).take(random.nextInt(1, 5))
@@ -293,7 +305,6 @@ class MdbListScoresRandomTest {
             steps += "${test.currentTime}: ${view.kind} ${view.name} is left"
             views -= view
             view.jobs.forEach { it.cancel() }
-            if (device.store.state.value.failed && views.none { it.kind == Kind.FILTER_BAR }) device.store.retry()
         }
 
         private fun restart(view: View) {
@@ -303,11 +314,11 @@ class MdbListScoresRandomTest {
         }
 
         private fun changeAccount() {
-            steps += "${test.currentTime}: the account changes"
             change {
                 val before = device.ownServer
                 device.ownServer = if (isCalm) servers.random(random) else (servers + null).random(random)
                 device.key = listOf("key-one", "key-two", null).random(random)
+                steps += "${test.currentTime}: the account changes to server ${device.ownServer?.address} and ${device.key}"
                 device.ownServer?.takeIf { it != before }?.let(device.serverSource::release)
             }
         }

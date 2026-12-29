@@ -144,7 +144,8 @@ answering from storage; it recovers by itself.
 | 401 or 403 | the settings say that the key is wrong; directly under L5a until address or key change |
 
 **One owner per title.** A session is one profile with one server and credential. In it a title is in one state, and in one question at a
-time. What may be sent is decided when it is sent, not when it was wanted.
+time. What may be sent is decided when it is sent, not when it was wanted. What is on the screen while there is no account or server
+asks as soon as there is one, as after any other change of session.
 
 | Event | Not wanted | Wanted, not sent yet | In a question (of posters, filter bar, hero or page) | Accepted (`pending`), repeat to come |
 |---|---|---|---|---|
@@ -166,6 +167,9 @@ them or the page, and lifts only a hold that was there when it began, a limit on
 other question, apart from a single timeout. Saving a pair ends the failures of that pair, not a wait the server named, and nothing of another
 pair. A filter bar counts only for the titles it needs at this moment: none when its sort or filter is cleared. A list that needs others now
 ends its older request without a word, does not wait for it, and does not ask again about titles it needed all along.
+Each list waits and fails for itself, title by title. Titles that failed wait for the Retry of that list, also when it needed others in
+between; titles it has not asked about yet are asked. So a genre that shares some failed titles with the one before asks about its other
+titles only, and shows Retry when those are done.
 
 **Removing the account.** Scores, daily limits and the numbers of server titles are each cleared by their owner, in one step with what it has in
 memory. A question or write from before that stores nothing afterwards.
