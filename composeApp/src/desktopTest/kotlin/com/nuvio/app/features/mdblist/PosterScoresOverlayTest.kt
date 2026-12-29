@@ -176,7 +176,7 @@ class PosterScoresOverlayTest {
         compose.waitUntil(5_000) { source.wants.get() == 2 }
 
         // An add-on's poster that already has scores printed on it.
-        compose.runOnIdle { poster = "file:///aioratings.com/none.jpg" }
+        compose.runOnIdle { poster = "none://aioratings.com/none.jpg" }
         compose.waitForIdle()
         val drawn = compose.onAllNodes(isScores).fetchSemanticsNodes()
         assertTrue(drawn.isEmpty())
