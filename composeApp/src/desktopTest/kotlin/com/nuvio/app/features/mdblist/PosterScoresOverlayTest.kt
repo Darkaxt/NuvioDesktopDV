@@ -96,7 +96,7 @@ class PosterScoresOverlayTest {
         }
     }
 
-    private val isCard = SemanticsMatcher("poster card") { 
+    private val isCard = SemanticsMatcher("poster card") {
         it.title() != null && SemanticsActions.OnClick in it.config
     }
 
