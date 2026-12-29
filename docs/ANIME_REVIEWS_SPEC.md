@@ -41,7 +41,8 @@ Status lives in the issues of each app, not here.
   sources, in every language of the app that has them.
 - **R10 Translation (Desktop).** The reviews go through the automatic translation as Trakt's comments do, also without a Trakt
   login, with its settings. The sources name no language. Of AniList's 300 latest reviews 271 were English, the rest Spanish,
-  Portuguese or French: the language is told by its common words, and English is assumed when that is not clear.
+  Portuguese or French: the language is told by its common words. When that is not clear, no language is
+  given and the review stays in the original, so a language the user excluded is never translated by a wrong guess.
 
 ## Where it applies
 
@@ -68,8 +69,8 @@ Status lives in the issues of each app, not here.
 |---|---|
 | 1. Desktop: numbers and readers | shortened real answers: the case of R3, a real film, one number for film and series, several parts of one season, lookup failing with and without a direct number; real pages with spoiler, emoji, 20,000 characters, changed markup: right reviews or none |
 | 2. Desktop: joining | fake clock and separate delays: late Trakt, one source failing, 429 with and without a time, equal numbers in two sources with one spoiler, paging after the last review, leaving and profile change: nothing lost, doubled or shown for another profile |
-| 3. Desktop: page and settings | row, open comment, next and previous, Retry, settings and their search, translation; with and without Trakt; one run against the real services |
-| 4. Phone and tablet, then TV | the tests of 1 and 2 in each app; both title layouts on phone; TV: the switch between title and episode, with and without Trakt, focus on the new reviews |
+| 3. Desktop: page and settings | row, open comment, next and previous, Retry, settings and their search; the Comments switch found and used without Trakt, and restored on another device of the platform; translation without Trakt: a clearly English review, an unclear one and an excluded language stay right, nothing before the spoiler is revealed; one run against the real services |
+| 4. Phone and tablet, then TV | the tests of 1 and 2 in each app; both title layouts on phone; the Comments switch found and used without Trakt (phone greys it out today, TV hides it) and restored on another device of the same platform; TV: the switch between title and episode, with and without Trakt, focus on the new reviews |
 | 5. Release of each app | full test run, audit, build, checks of the published files |
 
 ## Review focus

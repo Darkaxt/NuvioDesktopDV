@@ -59,8 +59,11 @@ labels do.
   |---|---|---|
   | An own address of a rating service | Rating service | Rating service |
   | RPDB on | Our own labels | Rating service |
-  | RPDB off with a stored key | Off | Off |
-  | Nothing set | Our own labels | Off; our own labels as soon as MDBList is connected, until a choice is made |
+  | RPDB switched off (the switch is stored as off), with or without a key | Off | Off |
+  | Switch never used, no key | Our own labels | Off; our own labels as soon as MDBList is connected, until a choice is made |
+
+  A stored "off" and a switch that was never used are different things; both are read from the storage itself, as the loaded
+  settings show "off" for both.
 
   RPDB on becomes our own labels because that is what the owner asked for; the way back is this one setting, and the key
   is kept. A choice once made is never changed by an update. Settings from an older app, or restored without this
@@ -78,7 +81,7 @@ labels do.
   by the newest answer of any MDBList call, with a key as with an account. An answer without that number counts against a
   limit of 200 poster questions a day on this device. After "too many requests" nothing is asked until the end that MDBList
   names, else for an hour. Both are remembered over a restart and hold for all profiles with the same key or account. This
-  keeps a reserve; it is no guarantee, as devices do not talk to each other.
+  keeps a reserve of about 40%; it is no guarantee, as devices do not talk to each other.
 - **L6 Fresh where it is seen.** Opening a title asks for its scores as today. A new answer goes into the shared store and the
   labels follow; an older answer never replaces a newer one. The sorted number of L2 stays until the list is sorted anew.
 - **L7 Out of the way.** No error message over posters. Scrolling stays smooth: no work on the interface thread, no request per
@@ -106,8 +109,8 @@ labels do.
 
 | Stage | Covers | Verification |
 |---|---|---|
-| 1. Desktop: scores store | L4a, L5, L5a, L6, L8: one store for posters and filter bar, in features/mdblist | unit tests with a fake client and clock: joining, a day's memory, restart, account change, late older answer; three independent stores on one fake quota of 1,000, each scrolling 1,000 titles, films and series mixed, IMDb and TMDB numbers: 400 stay for the rest; headers missing; key and account |
-| 2. Desktop: labels and settings | L1 to L4, L7, L9 | drawn pictures of the poster card at 96, 130, 180 and 260 dp, light and dark poster, one to three scores, large text; two lists with one title and different numbers, then title page and back; every row of the L3a table, restore from an older app and without the key; downloads row and menu with a rating service's address; a full test run |
+| 1. Desktop: scores store | L4a, L5, L5a, L6, L8: one store for posters and filter bar, in features/mdblist | unit tests with a fake client and clock: joining, a day's memory, restart, account change, late older answer; three independent stores on one fake quota of 1,000, each scrolling 1,000 titles, films and series mixed, IMDb and TMDB numbers: about 400 stay for the rest; a question for 200 titles against the real service costs one request; headers missing; key and account |
+| 2. Desktop: labels and settings | L1 to L4, L7, L9 | drawn pictures of the poster card at 96, 130, 180 and 260 dp, light and dark poster, one to three scores, large text; two lists with one title and different numbers, then title page and back; every row of the L3a table, "off" stored against never used, each also after a restore from an older app, without the key, and when MDBList is connected later; downloads row and menu with a rating service's address; a full test run |
 | 3. Phone and TV | all, with Desktop's code | the same tests in each app, pictures at each app's poster sizes |
 | 4. Release of each app | all | audit, build, checks of the published files |
 
