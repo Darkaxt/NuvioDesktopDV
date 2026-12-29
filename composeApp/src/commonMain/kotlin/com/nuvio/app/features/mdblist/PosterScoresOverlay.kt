@@ -38,7 +38,8 @@ internal fun BoxScope.PosterScoresOverlay(
     listScore: ListScore? = null,
 ) {
     if (item.posterShape != PosterShape.Poster) return
-    val title = remember(item) { item.mdbListRef() }
+    val numbers = item.externalIds ?: rememberServerTitleNumbers(item.id)
+    val title = remember(item, numbers) { mdbListRef(item.id, item.type, numbers) }
     PosterScoresOverlay(title, posterUrl, loadedAround, listScore)
 }
 
@@ -51,7 +52,8 @@ internal fun BoxScope.PosterScoresOverlay(
     bottomInset: Dp = 0.dp,
 ) {
     if (item.isEpisodeThumbnail(posterUrl)) return
-    val title = remember(item.parentMetaId, item.parentMetaType) { mdbListRef(item.parentMetaId, item.parentMetaType) }
+    val numbers = rememberServerTitleNumbers(item.parentMetaId)
+    val title = remember(item.parentMetaId, item.parentMetaType, numbers) { item.mdbListRef(numbers) }
     PosterScoresOverlay(title, posterUrl, loadedAround, listScore = null, bottomInset = bottomInset)
 }
 

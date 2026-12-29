@@ -92,7 +92,8 @@ fun MetaDetails.toLibraryItem(savedAtEpochMs: Long): LibraryItem =
         imdbRating = imdbRating,
         genres = genres,
         posterShape = PosterShape.Poster,
-        imdbId = id.takeIf { it.startsWith("tt") },
+        imdbId = id.takeIf { it.startsWith("tt") } ?: externalIds?.imdb,
+        tmdbId = externalIds?.tmdb?.takeIf { it in 1..Int.MAX_VALUE }?.toInt(),
         savedAtEpochMs = savedAtEpochMs,
     )
 
@@ -109,7 +110,8 @@ fun MetaPreview.toLibraryItem(savedAtEpochMs: Long): LibraryItem =
         imdbRating = imdbRating,
         genres = genres,
         posterShape = posterShape,
-        imdbId = id.takeIf { it.startsWith("tt") },
+        imdbId = id.takeIf { it.startsWith("tt") } ?: externalIds?.imdb,
+        tmdbId = externalIds?.tmdb?.takeIf { it in 1..Int.MAX_VALUE }?.toInt(),
         savedAtEpochMs = savedAtEpochMs,
     )
 

@@ -199,7 +199,7 @@ Its storage is bounded, survives restarts and is separate from the manga data. `
 | Title page | already shows the scores from MDBList |
 | Desktop, phone and tablet, TV | yes, each with the same rules; TV also where it uses custom poster addresses |
 | TV: rows and recommendations on Android TV's own home screen | drawn by the system, which only takes a picture's address: they keep what they show today |
-| Titles from own media servers | yes when they have an IMDb or TMDB number |
+| Titles from own media servers | yes when they have an IMDb or TMDB number, also in the library and in continue watching: a saved title keeps its numbers in its entry; those of played and opened titles stay on this device by the server's id, apart from the progress, and are not synchronised |
 | Settings, their search, and their synchronisation between devices of one platform | yes; platforms do not share these settings, before or after |
 
 ## Plan

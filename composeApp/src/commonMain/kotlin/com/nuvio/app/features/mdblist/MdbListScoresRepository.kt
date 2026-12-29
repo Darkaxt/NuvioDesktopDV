@@ -54,6 +54,7 @@ internal object MdbListScoresRepository {
     fun wipe() {
         if (lazyStore.isInitialized()) store.wipe()
         PlatformMdbListScoresStorage.clear()
+        ServerTitleNumbers.app.clear()
         MdbListTracker.quota.forget()
     }
 }

@@ -2,6 +2,7 @@ package com.nuvio.app.features.mdblist
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -53,6 +54,9 @@ import com.nuvio.app.core.ui.PosterCardStyleUiState
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.components.HomePosterCard
 import com.nuvio.app.features.home.components.HomePosterPreviewCard
+import com.nuvio.app.features.servers.ServerItemRef
+import com.nuvio.app.features.tracking.TrackingExternalIds
+import com.nuvio.app.features.watchprogress.ContinueWatchingItem
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -143,6 +147,33 @@ class PosterScoresOverlayTest {
         assertEquals("IMDb 81%, TMDB 72%", cards["T1"])
         assertEquals(null, cards["T2"])
         assertEquals("This list 64%", cards["T3"])
+    }
+
+    @Test
+    fun continueWatchingShowsTheScoresOfAServerTitleAlsoWhenItsNumberIsFoundLater() {
+        val source = source(listOf("imdb"), 1 to mapOf("imdb" to 81), 2 to mapOf("imdb" to 72))
+        val served = ServerItemRef("c", "overlay-test").encode()
+        fun entry(id: String) = ContinueWatchingItem(
+            parentMetaId = id, parentMetaType = "movie", videoId = id, title = id, subtitle = "", imageUrl = null,
+            resumePositionMs = 0, durationMs = 0, progressFraction = 0f,
+        )
+        compose.setContent {
+            Cards(source) {
+                Row {
+                    listOf("tt1", served).forEach { id -> Box(Modifier.size(130.dp, 195.dp)) { PosterScoresOverlay(entry(id), null) } }
+                }
+            }
+        }
+        fun labels() = compose.onAllNodes(SemanticsMatcher("scores") { it.scores() != null }, useUnmergedTree = true)
+            .fetchSemanticsNodes().map { it.scores() }
+        assertEquals(listOf<String?>("IMDb 81%"), labels())
+        try {
+            compose.runOnIdle { ServerTitleNumbers.app.see(mapOf(served to TrackingExternalIds(imdb = "tt2"))) }
+            compose.waitForIdle()
+            assertEquals(listOf<String?>("IMDb 81%", "IMDb 72%"), labels())
+        } finally {
+            ServerTitleNumbers.app.clear()
+        }
     }
 
     @Test

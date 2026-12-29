@@ -54,7 +54,7 @@ private val tmdbIdPattern = Regex("tmdb:([0-9]+)", RegexOption.IGNORE_CASE)
  * Null without a sure number. The number that opens the title comes first, as its page and the hero know that one too;
  * titles of media servers, which open by an id of the server, bring theirs in [MetaPreview.externalIds].
  */
-internal fun MetaPreview.mdbListRef(): MdbListTitleRef? = mdbListRef(id, type, externalIds)
+internal fun MetaPreview.mdbListRef(): MdbListTitleRef? = mdbListRef(id, type, externalIds ?: ServerTitleNumbers.of(id))
 
 internal fun mdbListRef(id: String, type: String, externalIds: TrackingExternalIds? = null): MdbListTitleRef? {
     val mediaType = when (type.trim().lowercase()) {

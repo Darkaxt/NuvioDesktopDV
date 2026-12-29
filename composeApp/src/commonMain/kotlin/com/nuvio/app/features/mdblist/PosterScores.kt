@@ -57,7 +57,7 @@ class PosterScoresList private constructor(private val items: List<*>, refs: () 
             PosterScoresList(items) { items.mapNotNull { preview(it).mdbListRef() } }
 
         fun ofContinueWatching(items: List<ContinueWatchingItem>) =
-            PosterScoresList(items) { items.mapNotNull { mdbListRef(it.parentMetaId, it.parentMetaType) } }
+            PosterScoresList(items) { items.mapNotNull { it.mdbListRef() } }
     }
 }
 

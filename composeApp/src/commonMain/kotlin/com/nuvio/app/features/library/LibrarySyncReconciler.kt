@@ -2,6 +2,7 @@ package com.nuvio.app.features.library
 
 import com.nuvio.app.features.library.sync.LibraryDeltaEvent
 import com.nuvio.app.features.library.sync.LibrarySyncKey
+import com.nuvio.app.features.servers.ServerItemRef
 
 internal data class LibrarySnapshotReconciliation(
     val itemsByKey: MutableMap<String, LibraryItem>,
@@ -26,6 +27,8 @@ internal fun reconcileLibrarySnapshot(
         val key = libraryItemKey(item.id, item.type)
         key to item.withPreservedLocalStatus(localItemsByKey[key])
     }
+    // Titles of media servers are never sent, so their absence says nothing.
+    serverItemsByKey += localItemsByKey.filterValues { ServerItemRef.isServerId(it.id) }
     val pendingUpserts = pendingUpsertKeysByKey.toMutableMap()
     val pendingDeletes = pendingDeleteKeysByKey.toMutableMap()
     pendingDeletes.keys.forEach(serverItemsByKey::remove)
