@@ -20,7 +20,7 @@ private const val SOURCE_TIMEOUT_MS = 8_000L
 private const val MAL_FALLBACK_THRESHOLD = 5
 
 internal class CommentsRepositoryImpl(
-    private val isTraktConnected: () -> Boolean = { TraktAuthRepository.authorizedHeaders() != null },
+    private val isTraktConnected: suspend () -> Boolean = { TraktAuthRepository.authorizedHeaders() != null },
     private val fetchTrakt: suspend (MetaDetails, Int, Boolean) -> TraktCommentsPage = { meta, page, force ->
         TraktCommentsRepository.getCommentsPage(meta, page = page, forceRefresh = force)
     },
