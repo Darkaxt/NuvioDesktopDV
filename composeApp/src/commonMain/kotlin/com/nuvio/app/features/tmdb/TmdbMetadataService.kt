@@ -790,6 +790,7 @@ object TmdbMetadataService {
             ageRating = enrichment.ageRating,
             runtime = enrichment.runtimeMinutes?.formatRuntime(),
             genres = enrichment.genres,
+            animationGenres = animationGenres(emptyList(), enrichment),
             director = enrichment.director,
             writer = enrichment.writer,
             cast = enrichment.people,
@@ -829,6 +830,7 @@ object TmdbMetadataService {
                 imdbRating = updated.imdbRating?.takeIf { it.isNotBlank() }
                     ?: enrichment.rating?.formatRating(),
                 genres = enrichment.genres.ifEmpty { updated.genres },
+                animationGenres = updated.animationGenres + animationGenres(updated.genres, enrichment),
             )
         }
 
@@ -1055,6 +1057,7 @@ object TmdbMetadataService {
             originalTitle = details.originalTitle ?: details.originalName,
             description = description,
             genres = genres,
+            isAnimation = details.genres.includeAnimation(),
             backdrop = buildImageUrl(details.backdropPath, "w1280"),
             logo = buildImageUrl(images?.logos.orEmpty().selectBestLocalizedImagePath(normalizedLanguage), "w500"),
             poster = buildImageUrl(details.posterPath, "w500"),
@@ -1443,6 +1446,7 @@ internal data class TmdbEnrichment(
     val collectionItems: List<MetaPreview> = emptyList(),
     val moreLikeThis: List<MetaPreview> = emptyList(),
     val trailers: List<MetaTrailer> = emptyList(),
+    val isAnimation: Boolean = false,
 ) {
     fun hasContent(): Boolean =
         localizedTitle != null ||
@@ -1915,8 +1919,9 @@ private fun TmdbVideoResult.toMetaTrailer(
 }
 
 @Serializable
-private data class TmdbNamedItem(
+internal data class TmdbNamedItem(
     val name: String? = null,
+    val id: Int? = null,
 )
 
 @Serializable

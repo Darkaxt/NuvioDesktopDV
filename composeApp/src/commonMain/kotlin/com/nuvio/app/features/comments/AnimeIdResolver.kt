@@ -1,8 +1,10 @@
 package com.nuvio.app.features.comments
 
 import co.touchlab.kermit.Logger
+import com.nuvio.app.features.addons.RawHttpResponse
 import com.nuvio.app.features.addons.httpRequestRaw
 import com.nuvio.app.features.details.MetaDetails
+import com.nuvio.app.features.trakt.TraktPlatformClock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -127,6 +129,13 @@ object AnimeIdResolver {
     private val cacheMutex = Mutex()
     /** ARM's answers as they came: whether an entry fits is decided for each title. */
     private val sessionCache = mutableMapOf<String, List<ArmEntry>>()
+    /** Until when ARM is not asked, after it refused (429). Answers from before and direct numbers go on. */
+    private var pausedUntilMs = 0L
+
+    internal var nowMs: () -> Long = { TraktPlatformClock.nowEpochMs() }
+    internal var request: suspend (String) -> RawHttpResponse = { url ->
+        httpRequestRaw(method = "GET", url = url, headers = mapOf("Accept" to "application/json"), body = "")
+    }
 
     fun isAnimeCandidate(meta: MetaDetails): Boolean {
         val id = meta.id.trim().lowercase()
@@ -139,7 +148,7 @@ object AnimeIdResolver {
             return true
         }
         if (meta.type.trim().equals("anime", ignoreCase = true)) return true
-        return meta.genres.any { genre ->
+        return (meta.genres + meta.animationGenres).any { genre ->
             val g = genre.trim()
             g.equals("anime", ignoreCase = true) || g.equals("animation", ignoreCase = true)
         }
@@ -203,9 +212,8 @@ object AnimeIdResolver {
             }
             if (id.startsWith("tt") && id.length >= 7) {
                 imdbCandidate = MediaExternalId.Imdb(id.substringBefore(":"))
-            } else if (parts.size == 1 && id.all { it.isDigit() }) {
-                id.toIntOrNull()?.let { tmdbCandidate = MediaExternalId.Tmdb(it) }
             } else {
+                // A number alone names no service, so it is nobody's: any guess can bring another title's reviews.
                 for (part in parts) {
                     val trimmed = part.trim()
                     if (trimmed.startsWith("tt") && trimmed.length >= 7) {
@@ -329,7 +337,10 @@ object AnimeIdResolver {
     }
 
     internal suspend fun clearCache() {
-        cacheMutex.withLock { sessionCache.clear() }
+        cacheMutex.withLock {
+            sessionCache.clear()
+            pausedUntilMs = 0L
+        }
     }
 
     private suspend fun lookUp(externalId: MediaExternalId, fetcher: suspend (String) -> String?): List<ArmEntry> {
@@ -341,11 +352,25 @@ object AnimeIdResolver {
             is MediaExternalId.Imdb -> "https://arm.haglund.dev/api/v2/imdb?id=${externalId.id}"
             is MediaExternalId.Tmdb -> "https://arm.haglund.dev/api/v2/themoviedb?id=${externalId.id}"
         }
-        val body = fetcher(url)
+        checkPause()
+        val body = try {
+            fetcher(url)
+        } catch (e: RateLimitedException) {
+            val pauseMs = e.retryAfterSeconds?.times(1000L) ?: DEFAULT_RATE_LIMIT_COOLDOWN_MS
+            cacheMutex.withLock { pausedUntilMs = maxOf(pausedUntilMs, nowMs() + pauseMs) }
+            throw e
+        }
         val entries = if (body.isNullOrBlank()) emptyList() else parseArmBody(body, externalId.isDirectAnimeId)
         // Only real answers (200 or 404/empty) are kept, never failures.
         cacheMutex.withLock { sessionCache[externalId.cacheKey] = entries }
         return entries
+    }
+
+    private suspend fun checkPause() {
+        val remainingMs = cacheMutex.withLock { pausedUntilMs } - nowMs()
+        if (remainingMs <= 0L) return
+        val seconds = (remainingMs + 999L) / 1000L
+        throw RateLimitedException("ARM rate limit active (${seconds}s remaining)", retryAfterSeconds = seconds)
     }
 
     internal fun parseArmBody(body: String, isSingleObject: Boolean): List<ArmEntry> {
@@ -363,13 +388,11 @@ object AnimeIdResolver {
     }
 
     private suspend fun defaultArmFetch(url: String): String? {
-        val response = httpRequestRaw(
-            method = "GET",
-            url = url,
-            headers = mapOf("Accept" to "application/json"),
-            body = "",
-        )
+        val response = request(url)
         if (response.status == 404) return null
+        if (response.status == 429) {
+            throw RateLimitedException("ARM rate limit exceeded", parseRetryAfterSeconds(response.headers))
+        }
         if (response.status !in 200..299) {
             throw IllegalStateException("ARM request failed with HTTP ${response.status}")
         }

@@ -162,7 +162,7 @@ fun countryTokensToIso(country: String?): Set<String> =
 fun MetaDetails.toTitleFacts(libraryMediaCategory: String? = null, services: Set<String> = emptySet()): TitleFacts =
     TitleFacts(
         categories = if (isNuvioAnimeCategory(id, type, libraryMediaCategory)) setOf("anime") else emptySet(),
-        genres = genres.toSet(),
+        genres = genres.toSet() + animationGenres,
         services = services,
         networks = networks.map { it.name }.toSet(),
         originCountries = countryTokensToIso(country),
