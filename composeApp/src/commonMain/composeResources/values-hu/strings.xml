@@ -626,7 +626,7 @@
     <string name="detail_comments_badge_rating">%1$d/10</string>
     <string name="detail_comments_badge_review">Kritika</string>
     <string name="detail_comments_badge_spoiler">Spoiler</string>
-    <string name="detail_comments_empty">Még nincsenek Trakt-, AniList- & MyAnimeList-kritikák.</string>
+    <string name="detail_comments_empty">Még nincsenek Trakt-, AniList- &amp; MyAnimeList-kritikák.</string>
     <string name="detail_comments_likes">%1$d kedvelés</string>
     <string name="detail_comments_spoiler_card">Ez a hozzászólás spoilert tartalmaz.</string>
     <string name="detail_comments_spoiler_hidden_sheet">Ez a hozzászólás spoilert tartalmaz, ezért elrejtettük.</string>
@@ -1381,7 +1381,7 @@
     <string name="settings_trakt_approval_redirect">Jóváhagyás után automatikusan visszairányítunk az alkalmazásba.</string>
     <string name="settings_trakt_authentication">HITELESÍTÉS</string>
     <string name="settings_trakt_comments">Hozzászólások</string>
-    <string name="settings_trakt_comments_description">Trakt-, AniList- & MyAnimeList-kritikák megjelenítése az adatlapon</string>
+    <string name="settings_trakt_comments_description">Trakt-, AniList- &amp; MyAnimeList-kritikák megjelenítése az adatlapon</string>
     <string name="settings_trakt_connect">Trakt csatlakoztatása</string>
     <string name="settings_trakt_connected_as">Csatlakoztatva %1$s néven</string>
     <string name="settings_trakt_default_user">Trakt-felhasználó</string>
@@ -1704,7 +1704,7 @@
     <string name="meta_section_cast_description">Főbb szereplők listája.</string>
     <string name="meta_section_collection_description">Kapcsolódó gyűjtemények vagy franchise-ok sora.</string>
     <string name="meta_section_collection_title">Gyűjtemény</string>
-    <string name="meta_section_comments_description">Trakt-, AniList- & MyAnimeList-hozzászólások.</string>
+    <string name="meta_section_comments_description">Trakt-, AniList- &amp; MyAnimeList-hozzászólások.</string>
     <string name="meta_section_details_description">Játékidő, állapot, megjelenés, nyelv és kapcsolódó információk.</string>
     <string name="meta_section_details_title">Részletek</string>
     <string name="meta_section_episodes_description">Évadok és epizódok listája a sorozatoknál.</string>
