@@ -112,7 +112,7 @@ class MdbListServerSettingsTest {
         compose.onAllNodes(hasText(title) and !hasSetTextAction())[0].performClick()
 
         fun saveServer() = compose.onAllNodes(hasText(save)).let { nodes ->
-            nodes[nodes.fetchSemanticsNodes().lastIndex].performClick()
+            nodes[nodes.fetchSemanticsNodes().lastIndex].performScrollTo().performClick()
         }
         compose.onNode(addressField).performScrollTo().performTextReplacement("http://scores.example")
         compose.onNodeWithText(invalid).assertExists()

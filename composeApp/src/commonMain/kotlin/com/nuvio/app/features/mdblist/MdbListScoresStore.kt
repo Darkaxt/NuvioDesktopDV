@@ -409,7 +409,7 @@ internal class MdbListScoresStore(
     }
 
     private fun record(session: Session, replies: Map<MdbListTitleRef, MdbListTitleReply>) {
-        if (replies.isEmpty()) return
+        if (replies.values.all { it.scores == null }) return
         var all = emptyMap<MdbListTitleRef, MdbListTitleScores>()
         val isCurrent = change(session) { known ->
             val found = LinkedHashMap<MdbListTitleRef, MdbListTitleScores>()
