@@ -2,6 +2,8 @@ package com.nuvio.app.features.mdblist
 
 import com.nuvio.app.features.mdblist.MdbListTestScoresServer.Companion.ok
 import com.nuvio.app.features.mdblist.MdbListTestScoresServer.Companion.without
+import com.nuvio.app.features.servers.ServerItemRef
+import com.nuvio.app.features.tracking.TrackingExternalIds
 import io.ktor.utils.io.errors.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -39,8 +41,9 @@ class MdbListScoresRandomTest {
 
     private enum class Kind { ROW, HERO, PAGE, FILTER_BAR }
 
-    private class View(val kind: Kind, val titles: List<MdbListTitleRef>, val around: List<MdbListTitleRef>, val name: Int) {
+    private class View(val kind: Kind, var titles: List<MdbListTitleRef>, val around: List<MdbListTitleRef>, val name: Int) {
         var jobs = emptyList<Job>()
+        var bar = MdbListScoresStore.FilterBar()
     }
 
     private class Run(private val test: TestScope, seed: Int, private val isCalm: Boolean) {
@@ -71,7 +74,7 @@ class MdbListScoresRandomTest {
         private val device = MdbListTestDevice(
             scope, mdbList, { now }, ownServer = servers[0], ownServerHttp = MdbListServerHttp(::answerOfTheServer),
         )
-        private val answers = MdbListTestScoresServer()
+        private val numbers = ServerTitleNumbers(device.storage, scope)
 
         private fun fault(text: String) {
             faults += "${test.currentTime}: $text"
@@ -85,9 +88,11 @@ class MdbListScoresRandomTest {
                 val server = servers.first { url.startsWith(it.address) }
                 val before = limits[server]
                 pause()
+                val isLimited = !isHealed && !isCalm && random.nextInt(3) == 0
                 // It ends the limit it found, and none that was learned meanwhile.
-                if (limits[server] === before) limits -= server
-                return MdbListHttpResponse(200, """{"titles":[],"upstream":"ok","retry_after":0}""")
+                if (isLimited) limit(server, 1_800) else if (limits[server] === before) limits -= server
+                val upstream = if (isLimited) "limit" else "ok"
+                return MdbListHttpResponse(200, """{"titles":[${ok(names[0], 60)}],"upstream":"$upstream","retry_after":1800}""")
             }
             val titles = names.map { name -> name.split(":").let { MdbListTitleRef(it[0], it[1], it[2]) } }
             val server = servers.first { url.startsWith(it.address) }
@@ -116,12 +121,7 @@ class MdbListScoresRandomTest {
                 else -> "ok"
             }
             val retryAfter = listOf(0, 20, 1_800).random(random)
-            if (upstream == "limit") {
-                val waitMs = if (retryAfter == 0) MdbListServerSource.NO_TIME_NAMED_MS
-                else (retryAfter * 1_000L).coerceAtMost(MdbListServerSource.LIMIT_WAIT_MS)
-                val old = limits[server]?.takeIf { now < it.second }
-                limits[server] = (old?.first ?: now) to maxOf(old?.second ?: 0, now + waitMs)
-            }
+            if (upstream == "limit") limit(server, retryAfter)
             val entries = titles.joinToString { title ->
                 val name = "${title.idProvider}:${title.mediaType}:${title.id}"
                 val state = if (isHealed) 0 else random.nextInt(if (isCalm) 6 else 10)
@@ -137,6 +137,13 @@ class MdbListScoresRandomTest {
                 }
             }
             return MdbListHttpResponse(200, """{"titles":[$entries],"upstream":"$upstream","retry_after":$retryAfter}""")
+        }
+
+        private fun limit(server: MdbListServer, retryAfter: Int) {
+            val waitMs = if (retryAfter == 0) MdbListServerSource.NO_TIME_NAMED_MS
+            else (retryAfter * 1_000L).coerceAtMost(MdbListServerSource.LIMIT_WAIT_MS)
+            val old = limits[server]?.takeIf { now < it.second }
+            if (old == null || old.second <= now + waitMs) limits[server] = (old?.first ?: now) to now + waitMs
         }
 
         private suspend fun answerOfMdbList(question: MdbListTestServer.Question) {
@@ -203,7 +210,7 @@ class MdbListScoresRandomTest {
             steps += "healed"
             settle(3 * MdbListScoresStore.MAX_PAUSE_MS)
             if (device.ownServer == null && device.key == null) change { device.ownServer = servers[0] }
-            change { device.serverSource.release() }
+            change { servers.forEach(device.serverSource::release) }
             views.toList().forEach(::restart)
             settle(5_000)
             views.filter { it.kind != Kind.FILTER_BAR }.flatMap { it.titles }.distinct().filter { !isFresh(it) }
@@ -214,7 +221,7 @@ class MdbListScoresRandomTest {
         private fun finish() = scope.cancel()
 
         private fun step() {
-            when (random.nextInt(20)) {
+            when (random.nextInt(24)) {
                 in 0..5 -> show(Kind.ROW, pool.shuffled(random).take(random.nextInt(1, 4)), pool.shuffled(random).take(5))
                 in 6..7 -> show(Kind.PAGE, listOf(pool.random(random)))
                 8 -> show(Kind.HERO, listOf(pool.random(random)))
@@ -222,6 +229,8 @@ class MdbListScoresRandomTest {
                 in 10..14 -> views.randomOrNull(random)?.let(::leave)
                 15 -> changeAccount()
                 16 -> check()
+                in 17..19 -> views.filter { it.kind == Kind.FILTER_BAR }.randomOrNull(random)?.let(::filter)
+                20 -> if (random.nextInt(3) == 0) wipe()
                 else -> Unit
             }
             settle(listOf(0L, 50L, 300L, 1_000L, 3_000L, 10_000L, if (random.nextInt(4) == 0) 400_000L else 0L).random(random))
@@ -244,20 +253,39 @@ class MdbListScoresRandomTest {
                     scope.launch { device.store.answer(view.titles[0], opened = view.kind == Kind.PAGE) },
                 )
                 Kind.FILTER_BAR -> {
-                    val bar = device.newBar()
+                    view.bar = device.newBar()
                     listOf(
-                        scope.launch { device.showFilterBar(bar) },
-                        // As the list does it: again when the loading of another list ends or the session changes.
-                        scope.launch {
-                            device.store.state.collect { state ->
-                                val missing = view.titles.filter { state.scores[it]?.isFresh(now) != true }
-                                if (missing.isEmpty() || state.isLoading || state.failed) return@collect
-                                accepted -= missing.toSet()
-                                device.request(missing, bar)
-                            }
-                        },
+                        scope.launch { device.showFilterBar(view.bar) },
+                        scope.launch { device.store.state.collect { ask(view) } },
                     )
                 }
+            }
+        }
+
+        /** As the list does it: with what is still missing, at each change of the filter, the scores or the session. */
+        private fun ask(view: View) {
+            val missing = view.titles.filter { !isFresh(it) }
+            accepted -= missing.toSet()
+            device.request(missing, view.bar)
+        }
+
+        /** The user sorts or filters differently, or by nothing that needs scores. */
+        private fun filter(view: View) {
+            view.titles = if (random.nextBoolean()) emptyList() else pool.shuffled(random).take(random.nextInt(1, 5))
+            steps += "${test.currentTime}: ${view.kind} ${view.name} needs ${view.titles.map { "${it.mediaType}:${it.id}" }}"
+            ask(view)
+            val demanded = views.filter { it.kind == Kind.FILTER_BAR }.flatMap { it.titles }
+            if (demanded.isEmpty() && device.store.state.value.isLoading) fault("nothing is needed and a filter bar waits")
+        }
+
+        /** The account is removed from the device while questions are open and titles are still to be written. */
+        private fun wipe() {
+            steps += "${test.currentTime}: a wipe"
+            change(isWipe = true) {
+                numbers.keep(ServerItemRef("c", "1").encode(), TrackingExternalIds(tmdb = 1))
+                device.store.wipe()
+                numbers.wipe()
+                device.quota.wipe()
             }
         }
 
@@ -280,17 +308,16 @@ class MdbListScoresRandomTest {
                 val before = device.ownServer
                 device.ownServer = if (isCalm) servers.random(random) else (servers + null).random(random)
                 device.key = listOf("key-one", "key-two", null).random(random)
-                if (before != device.ownServer) device.serverSource.release()
+                device.ownServer?.takeIf { it != before }?.let(device.serverSource::release)
             }
         }
 
-        private fun change(change: () -> Unit) {
+        private fun change(isWipe: Boolean = false, change: () -> Unit) {
             val before = device.store.state.value.session
             change.invoke()
-            limits.clear()
             device.store.sync()
             // What is open belongs to the old session, if this is a new one.
-            val isNew = device.key != sessionKey || device.ownServer != sessionServer
+            val isNew = isWipe || device.key != sessionKey || device.ownServer != sessionServer
             if (isNew) {
                 sessionKey = device.key
                 sessionServer = device.ownServer
@@ -301,6 +328,7 @@ class MdbListScoresRandomTest {
                 pendingAnswers.clear()
             }
             test.runCurrent()
+            if (isWipe && device.storage.files.isNotEmpty()) fault("${device.storage.files.keys} came back after a wipe")
             if (device.store.state.value.session != before) views.toList().forEach(::restart)
         }
 

@@ -36,6 +36,8 @@ internal class ServerTitleNumbers(
     data class Known(
         val kept: Map<String, TrackingExternalIds> = emptyMap(),
         val seen: Map<String, TrackingExternalIds> = emptyMap(),
+        /** How often all of it was wiped; what was read before the last time is not written any more. */
+        val generation: Int = 0,
     ) {
         fun of(id: String): TrackingExternalIds? = seen[id] ?: kept[id]
     }
@@ -68,6 +70,7 @@ internal class ServerTitleNumbers(
         val numbers = now.seen[id]?.takeIf { it != now.kept[id] } ?: return
         scope.launch {
             synchronized(lock) {
+                if (_known.value.generation != now.generation) return@synchronized
                 load()
                 val kept = (_known.value.kept - id + (id to numbers)).entries.toList().takeLast(maxKept).associate { it.key to it.value }
                 storage.write(
@@ -79,10 +82,11 @@ internal class ServerTitleNumbers(
         }
     }
 
-    /** Forgets what is in memory; the storage is cleared by its owner. */
-    fun clear() = synchronized(lock) {
+    /** Forgets all titles, on the device too, and those that were still to be written. */
+    fun wipe() = synchronized(lock) {
         isLoaded = true
-        _known.value = Known()
+        _known.update { Known(generation = it.generation + 1) }
+        storage.clear(MdbListScoresStorage.SERVER_TITLES)
     }
 
     private fun load() {

@@ -30,14 +30,18 @@ internal class MdbListQuota(
     private val lock = SynchronizedObject()
     private val json = Json { ignoreUnknownKeys = true }
     private var loaded: Map<String, Account>? = null
+    private var wipes = 0
 
-    fun observe(account: String, status: Int, header: (String) -> String?) {
+    /** To be taken before a request, whose answer counts only if nothing was wiped since. */
+    val generation: Int get() = synchronized(lock) { wipes }
+
+    fun observe(account: String, status: Int, askedIn: Int, header: (String) -> String?) {
         val now = nowEpochMs()
         fun number(name: String) = header(name)?.substringBefore(',')?.trim()?.toLongOrNull()?.takeIf { it >= 0 }
         val namedReset = number("x-ratelimit-reset")?.takeIf { it <= Long.MAX_VALUE / 1_000 }?.times(1_000)
         val reset = namedReset?.takeIf { isAhead(it, now) }
         val remaining = number("x-ratelimit-remaining")
-        update(account) { known ->
+        update(account, askedIn) { known ->
             var next = known
             // A late answer of the day before says nothing about this one.
             if (remaining != null && (namedReset == null || reset != null)) {
@@ -73,14 +77,16 @@ internal class MdbListQuota(
         remaining * 100 > newest.limit * POSTER_RESERVE_PERCENT
     }
 
-    fun countPosterQuestionWithoutNumber(account: String) = update(account) {
+    fun countPosterQuestionWithoutNumber(account: String, askedIn: Int) = update(account, askedIn) {
         val day = nowEpochMs() / DAY_MS
         it.copy(uncounted = it.uncountedOn(day) + 1, uncountedDay = day)
     }
 
-    /** After the storage was wiped. */
-    fun forget() = synchronized(lock) {
-        loaded = null
+    /** Forgets all accounts, on the device too, and the requests that still run. */
+    fun wipe() = synchronized(lock) {
+        wipes++
+        loaded = emptyMap()
+        storage.clear(MdbListScoresStorage.QUOTA)
     }
 
     private fun Account.uncountedOn(day: Long): Int = if (uncountedDay == day) uncounted else 0
@@ -92,7 +98,8 @@ internal class MdbListQuota(
         storage.read(MdbListScoresStorage.QUOTA)?.let { json.decodeFromString<Map<String, Account>>(it) }
     }.getOrNull().orEmpty().also { loaded = it }
 
-    private fun update(account: String, change: (Account) -> Account) = synchronized(lock) {
+    private fun update(account: String, askedIn: Int, change: (Account) -> Account) = synchronized(lock) {
+        if (askedIn != wipes) return@synchronized
         val known = stored()[account] ?: Account()
         val next = change(known)
         if (next == known) return@synchronized

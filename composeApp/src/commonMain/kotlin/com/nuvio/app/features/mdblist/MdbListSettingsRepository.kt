@@ -76,13 +76,14 @@ object MdbListSettingsRepository {
     internal fun setServer(address: String, key: String) {
         ensureLoaded()
         val normalized = MdbListServer.normalizeAddress(address).orEmpty()
-        MdbListServerStorage.save(normalized, key.trim())
+        // There is no key without an address.
+        MdbListServerStorage.save(normalized, if (normalized.isEmpty()) "" else key.trim())
         _serverAddress.value = normalized
         val next = MdbListServer.of(normalized, key)
         if (next == server) return
         server = next
+        next?.let(MdbListScoresRepository.server::release)
         publish()
-        MdbListScoresRepository.server.release()
         MdbListMetadataService.clearCache()
     }
 

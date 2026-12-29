@@ -21,7 +21,7 @@ internal actual object PlatformMdbListScoresStorage : MdbListScoresStorage {
         preferences(name)?.edit()?.putString(payloadKey, value)?.apply()
     }
 
-    actual override fun clear() = MdbListScoresStorage.names.forEach { name ->
+    actual override fun clear(name: String) {
         preferences(name)?.edit()?.clear()?.apply()
     }
 }

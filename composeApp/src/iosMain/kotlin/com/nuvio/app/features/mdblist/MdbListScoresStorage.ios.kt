@@ -11,7 +11,7 @@ internal actual object PlatformMdbListScoresStorage : MdbListScoresStorage {
         NSUserDefaults(suiteName = name).setObject(value, forKey = payloadKey)
     }
 
-    actual override fun clear() = MdbListScoresStorage.names.forEach { name ->
+    actual override fun clear(name: String) {
         NSUserDefaults(suiteName = name).removePersistentDomainForName(name)
     }
 }

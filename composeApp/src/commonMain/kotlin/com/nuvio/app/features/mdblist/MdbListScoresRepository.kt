@@ -11,6 +11,7 @@ internal object MdbListScoresRepository {
     /** The profile's scores server, for the settings too. */
     val server = MdbListServerSource(MdbListServerNetwork())
 
+    private val disk = MdbListScoresDisk(PlatformMdbListScoresStorage)
     private val lazyStore = lazy {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         MdbListScoresStore(
@@ -18,7 +19,7 @@ internal object MdbListScoresRepository {
                 server,
                 MdbListDirectSource(MdbListTracker.ratings, MdbListTracker.quota, MdbListTracker.store::quotaAccounts),
             ),
-            disk = MdbListScoresDisk(PlatformMdbListScoresStorage),
+            disk = disk,
             scope = scope,
             access = { MdbListSettingsRepository.snapshot().scoresAccess() },
             accountName = { it.accountName(MdbListTracker.store::quotaAccounts) },
@@ -51,10 +52,10 @@ internal object MdbListScoresRepository {
         store.sync()
     }
 
+    /** Each owner clears its own part, so that nothing it still has to write comes back. */
     fun wipe() {
-        if (lazyStore.isInitialized()) store.wipe()
-        PlatformMdbListScoresStorage.clear()
-        ServerTitleNumbers.app.clear()
-        MdbListTracker.quota.forget()
+        disk.clear { if (lazyStore.isInitialized()) store.clear() }
+        ServerTitleNumbers.app.wipe()
+        MdbListTracker.quota.wipe()
     }
 }

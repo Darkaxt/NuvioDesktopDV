@@ -17,8 +17,9 @@ internal class MdbListQuotaEngine(
             request.accessToken?.let(MdbListQuota::tokenAccount),
         )
         if (ratingsPath.containsMatchIn(request.path)) quota.checkNotStopped(accounts)
+        val askedIn = quota.generation
         val response = engine.execute(request)
-        accounts.firstOrNull()?.let { quota.observe(it, response.status, response::header) }
+        accounts.firstOrNull()?.let { quota.observe(it, response.status, askedIn, response::header) }
         return response
     }
 
@@ -38,8 +39,9 @@ internal class MdbListKeyHttp(
     suspend fun post(url: String, body: String): MdbListHttpResponse {
         val account = MdbListQuota.keyAccount(requireNotNull(Url(url).parameters["apikey"]))
         quota.checkNotStopped(listOf(account))
+        val askedIn = quota.generation
         val response = request(url, body).let { MdbListHttpResponse(it.status, it.body, it.headers) }
-        quota.observe(account, response.status, response::header)
+        quota.observe(account, response.status, askedIn, response::header)
         if (response.status !in 200..299) throw MdbListApiException(response.status)
         return response
     }
