@@ -15,23 +15,30 @@ import kotlinx.atomicfu.locks.synchronized
 internal object AccountWrites {
     private val lock = SynchronizedObject()
     private var account = 0L
+    private var cleanUps = 0
 
-    fun ticket(): Long = synchronized(lock) { account }
+    /** While a clean-up runs the account counts as gone, so a ticket taken then is worth nothing. */
+    fun ticket(): Long = synchronized(lock) { if (cleanUps > 0) NO_ACCOUNT else account }
 
     /** Runs [block] and gives its result, or gives null without running it if the account has gone since [ticket]. */
-    fun <T : Any> write(ticket: Long, block: () -> T): T? = synchronized(lock) {
+    fun <T : Any> write(ticket: Long, block: () -> T?): T? = synchronized(lock) {
         if (ticket == account) block() else null
     }
 
+    /** For a [block] that finds out itself, by what the clean-up clears, whether its account is still there. */
+    fun <T : Any> write(block: () -> T?): T? = synchronized(lock) { write(ticket(), block) }
+
     fun cleanUp(wipe: () -> Unit) {
-        endTickets()
+        synchronized(lock) {
+            account += 1L
+            cleanUps += 1
+        }
         try {
             wipe()
         } finally {
-            // Also those taken meanwhile: until the wipe is over the old account counts as signed in.
-            endTickets()
+            synchronized(lock) { cleanUps -= 1 }
         }
     }
 
-    private fun endTickets() = synchronized(lock) { account += 1L }
+    private const val NO_ACCOUNT = -1L
 }

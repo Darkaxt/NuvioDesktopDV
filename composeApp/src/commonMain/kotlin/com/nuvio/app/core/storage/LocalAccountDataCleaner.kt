@@ -74,6 +74,9 @@ internal object LocalAccountDataCleaner {
         } else {
             DownloadsRepository.runAccountStorageWipe(wipeStorage)
         }
+        // A screen can have read them again before their files were gone.
+        WatchProgressRepository.clearLocalState()
+        WatchedRepository.clearLocalState()
 
         ProfileRepository.clearInMemory()
         MemberAccessRepository.clearLocalState()

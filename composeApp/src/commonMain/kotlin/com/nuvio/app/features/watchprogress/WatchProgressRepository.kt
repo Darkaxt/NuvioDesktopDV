@@ -3,6 +3,7 @@ package com.nuvio.app.features.watchprogress
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.auth.AuthRepository
 import com.nuvio.app.core.auth.AuthState
+import com.nuvio.app.core.sync.AccountWrites
 import com.nuvio.app.core.tracking.ensureTrackingProvidersRegistered
 import com.nuvio.app.features.addons.AddonManifest
 import com.nuvio.app.features.addons.AddonRepository
@@ -325,9 +326,10 @@ object WatchProgressRepository {
     }
 
     suspend fun preload(profileId: Int) {
+        val account = AccountWrites.ticket()
         if (synchronized(persistLock) { pendingPersists[profileId] } != null) return
         val payload = withContext(Dispatchers.Default) { readStoredPayload(profileId) } ?: return
-        payloadPreload.put(profileId, payload)
+        payloadPreload.put(account, profileId, payload)
     }
 
     fun onProfileChanged(profileId: Int) {
@@ -359,6 +361,7 @@ object WatchProgressRepository {
         updateActiveSource(WatchProgressSource.NUVIO_SYNC)
         providerMetadataOverlay.clear()
         clearLocalEntries()
+        synchronized(persistLock) { pendingPersists.clear() }
         clearMetadataEnrichmentAttempts()
         lastSuccessfulPushEpochMs = 0L
         deltaCursorEventId = 0L
@@ -423,6 +426,17 @@ object WatchProgressRepository {
         currentProfileId == profileId &&
             profileGeneration == generation &&
             ProfileRepository.activeProfileId == profileId
+
+    /** The check and [save] are one step for a sign-out, whose clean-up waits for it or makes the check fail. */
+    private fun <T : Any> saveIfActive(profileId: Int, generation: Long, save: () -> T): T? =
+        AccountWrites.write { if (isActiveOperation(profileId, generation)) save() else null }
+
+    private fun saveDeltaCursor(profileId: Int, generation: Long, cursor: Long) =
+        saveIfActive(profileId, generation) {
+            deltaCursorEventId = cursor
+            deltaInitialized = true
+            persist()
+        }
 
     private fun isActiveMetadataTarget(
         profileId: Int,
@@ -643,13 +657,7 @@ object WatchProgressRepository {
             operationGeneration = operationGeneration,
             preserveLocalEntries = true,
         )
-        if (!isActiveOperation(profileId, operationGeneration)) return
-
-        if (cursorBeforeSnapshot != null) {
-            deltaCursorEventId = cursorBeforeSnapshot
-            deltaInitialized = true
-            persist()
-        }
+        if (cursorBeforeSnapshot != null) saveDeltaCursor(profileId, operationGeneration, cursorBeforeSnapshot)
     }
 
     private suspend fun pullSupabaseDeltaFromServer(
@@ -687,10 +695,7 @@ object WatchProgressRepository {
                 resetDeltaState = false,
                 operationGeneration = operationGeneration,
             )
-            if (!isActiveOperation(profileId, operationGeneration)) return
-            deltaCursorEventId = cursorBeforeSnapshot
-            deltaInitialized = true
-            persist()
+            saveDeltaCursor(profileId, operationGeneration, cursorBeforeSnapshot) ?: return
             log.d {
                 "Watch progress delta initialized for profile $profileId: cursor=$deltaCursorEventId " +
                     "entries=${localEntryCount()}"
@@ -740,16 +745,19 @@ object WatchProgressRepository {
                     "first=$firstEvent last=$lastEvent upserts=$eventUpserts deletes=$eventDeletes"
             }
 
-            val pageResult = applyWatchProgressDeltaEvents(events = events)
+            val pageCursor = maxOf(cursor, events.maxOf { it.eventId })
+            val pageResult = saveIfActive(profileId, operationGeneration) {
+                deltaCursorEventId = pageCursor
+                deltaInitialized = true
+                applyWatchProgressDeltaEvents(events = events)
+            } ?: return
             changed = pageResult.changed || changed
             totalUpserts += pageResult.appliedUpserts
             totalDeletes += pageResult.appliedDeletes
             preservedLocalItems = preservedLocalItems || pageResult.preservedLocalItems
             val previousCursor = cursor
-            cursor = maxOf(cursor, events.maxOf { it.eventId })
+            cursor = pageCursor
             cursorAdvanced = cursorAdvanced || cursor > previousCursor
-            deltaCursorEventId = cursor
-            deltaInitialized = true
             log.d {
                 "Watch progress delta page $page applied for profile $profileId: " +
                     "appliedUpserts=${pageResult.appliedUpserts} appliedDeletes=${pageResult.appliedDeletes} " +
@@ -760,6 +768,15 @@ object WatchProgressRepository {
             page += 1
         }
 
+        saveIfActive(profileId, operationGeneration) { finishDelta(changed, cursorAdvanced) } ?: return
+        log.d {
+            "Watch progress delta sync finished for profile $profileId: changed=$changed " +
+                "appliedUpserts=$totalUpserts appliedDeletes=$totalDeletes preservedLocal=$preservedLocalItems " +
+                "cursor=$deltaCursorEventId entries=${localEntryCount()}"
+        }
+    }
+
+    private fun finishDelta(changed: Boolean, cursorAdvanced: Boolean) {
         hasLoaded = true
         val remoteReadinessChanged = !hasLoadedNuvioRemoteProgress
         hasLoadedNuvioRemoteProgress = true
@@ -772,11 +789,6 @@ object WatchProgressRepository {
         if (changed) {
             resolveRemoteMetadata()
         }
-        log.d {
-            "Watch progress delta sync finished for profile $profileId: changed=$changed " +
-                "appliedUpserts=$totalUpserts appliedDeletes=$totalDeletes preservedLocal=$preservedLocalItems " +
-                "cursor=$deltaCursorEventId entries=${localEntryCount()}"
-        }
     }
 
     private suspend fun pullFullFromAdapter(
@@ -786,7 +798,17 @@ object WatchProgressRepository {
         preserveLocalEntries: Boolean = true,
     ) {
         val serverEntries = syncAdapter.pull(profileId = profileId)
-        if (!isActiveOperation(profileId, operationGeneration)) return
+        saveIfActive(profileId, operationGeneration) {
+            applySnapshot(profileId, serverEntries, resetDeltaState, preserveLocalEntries)
+        }
+    }
+
+    private fun applySnapshot(
+        profileId: Int,
+        serverEntries: List<ProgressSyncRecord>,
+        resetDeltaState: Boolean,
+        preserveLocalEntries: Boolean,
+    ) {
         log.d {
             "Watch progress snapshot fetched ${serverEntries.size} entries for profile $profileId " +
                 "resetDeltaState=$resetDeltaState preserveLocalEntries=$preserveLocalEntries"
@@ -1124,7 +1146,7 @@ object WatchProgressRepository {
                             val current = localEntry(entry.resolvedProgressKey()) ?: continue
                             val enriched = enrichWatchProgressEntry(current = current, meta = meta)
                             if (enriched == current) continue
-                            upsertLocalEntry(enriched)
+                            saveIfActive(targetProfileId, targetGeneration) { upsertLocalEntry(enriched) } ?: continue
                             appliedLocalEntries += 1
                         }
                         appliedLocalEntries
@@ -1196,14 +1218,7 @@ object WatchProgressRepository {
         syncRemote: Boolean = true,
         contentEndPercent: Double? = null,
     ) {
-        ensureLoaded()
-        upsert(
-            session = session,
-            snapshot = snapshot,
-            persist = true,
-            syncRemote = syncRemote,
-            contentEndPercent = contentEndPercent,
-        )
+        savePlayback(session, snapshot, syncRemote, contentEndPercent)
     }
 
     fun flushPlaybackProgress(
@@ -1212,14 +1227,20 @@ object WatchProgressRepository {
         syncRemote: Boolean = true,
         contentEndPercent: Double? = null,
     ) {
-        ensureLoaded()
-        upsert(
-            session = session,
-            snapshot = snapshot,
-            persist = true,
-            syncRemote = syncRemote,
-            contentEndPercent = contentEndPercent,
-        )
+        savePlayback(session, snapshot, syncRemote, contentEndPercent)
+    }
+
+    /** A player can report after the sign-out of the account that started it. */
+    private fun savePlayback(
+        session: WatchProgressPlaybackSession,
+        snapshot: PlayerPlaybackSnapshot,
+        syncRemote: Boolean,
+        contentEndPercent: Double?,
+    ) {
+        AccountWrites.write(session.account) {
+            ensureLoaded()
+            upsert(session, snapshot, persist = true, syncRemote = syncRemote, contentEndPercent = contentEndPercent)
+        }
     }
 
     fun applyExternalProgress(entries: List<WatchProgressEntry>) {
@@ -1528,14 +1549,11 @@ object WatchProgressRepository {
     private fun pushScrobbleToServer(entry: WatchProgressEntry, profileId: Int) {
         if (ServerItemRef.isServerId(entry.parentMetaId)) return
         val operationGeneration = profileGeneration.takeIf { profileId == currentProfileId }
+        val account = AccountWrites.ticket()
         accountScopeSnapshot().launch {
             runCatching {
                 syncAdapter.push(profileId = profileId, entries = listOf(entry))
-                recordSuccessfulPush(
-                    profileId = profileId,
-                    operationGeneration = operationGeneration,
-                    entries = listOf(entry),
-                )
+                AccountWrites.write(account) { recordSuccessfulPush(profileId, operationGeneration, listOf(entry)) }
             }.onFailure { e ->
                 log.e(e) { "Failed to push watch progress scrobble" }
             }
@@ -1569,6 +1587,8 @@ object WatchProgressRepository {
     }
 
     private fun persist() {
+        // Before the state is read: what a sign-out ended since then must not reach the next account's file.
+        val account = AccountWrites.ticket()
         val profileId = currentProfileId
         val snapshot = PendingWatchProgressPayload(
             entries = localEntriesSnapshot(),
@@ -1577,10 +1597,7 @@ object WatchProgressRepository {
             deltaInitialized = deltaInitialized,
             dirtyProgressKeys = dirtyProgressKeysSnapshot(),
         )
-        val pending = synchronized(persistLock) {
-            persistSequence += 1
-            snapshot.copy(sequence = persistSequence).also { pendingPersists[profileId] = it }
-        }
+        val pending = AccountWrites.write(account) { queuePersist(profileId, snapshot) } ?: return
         // The JSON encode and the SharedPreferences write run off the caller's dispatcher:
         // the player persists progress ticks from the main thread.
         syncScope.launch {
@@ -1591,13 +1608,22 @@ object WatchProgressRepository {
                 deltaInitialized = pending.deltaInitialized,
                 dirtyProgressKeys = pending.dirtyProgressKeys,
             )
-            synchronized(persistLock) {
-                if (pending.sequence <= persistedSequence) return@synchronized
-                persistedSequence = pending.sequence
-                WatchProgressStorage.savePayload(profileId, payload)
-                if (pendingPersists[profileId]?.sequence == pending.sequence) {
-                    pendingPersists.remove(profileId)
-                }
+            AccountWrites.write(account) { savePersist(profileId, pending, payload) }
+        }
+    }
+
+    private fun queuePersist(profileId: Int, snapshot: PendingWatchProgressPayload) = synchronized(persistLock) {
+        persistSequence += 1
+        snapshot.copy(sequence = persistSequence).also { pendingPersists[profileId] = it }
+    }
+
+    private fun savePersist(profileId: Int, pending: PendingWatchProgressPayload, payload: String) {
+        synchronized(persistLock) {
+            if (pending.sequence <= persistedSequence) return@synchronized
+            persistedSequence = pending.sequence
+            WatchProgressStorage.savePayload(profileId, payload)
+            if (pendingPersists[profileId]?.sequence == pending.sequence) {
+                pendingPersists.remove(profileId)
             }
         }
     }

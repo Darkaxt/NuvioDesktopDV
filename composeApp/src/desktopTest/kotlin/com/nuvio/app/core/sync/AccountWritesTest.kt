@@ -45,6 +45,8 @@ class AccountWritesTest {
             AccountWrites.cleanUp {
                 during = AccountWrites.ticket()
                 assertNull(AccountWrites.write(before) { "saved" })
+                assertNull(AccountWrites.write(during) { "saved" })
+                assertNull(AccountWrites.write { "saved" })
                 error("a step of the clean-up fails")
             }
         }

@@ -2,6 +2,7 @@ package com.nuvio.app.features.plugins
 
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.network.SupabaseProvider
+import com.nuvio.app.core.sync.AccountWrites
 import com.nuvio.app.features.addons.encodeUnsafeHttpUrlCharacters
 import com.nuvio.app.features.addons.httpGetText
 import com.nuvio.app.features.profiles.NuvioProfile
@@ -106,10 +107,11 @@ actual object PluginRepository {
     }
 
     actual suspend fun preload(profileId: Int) {
+        val account = AccountWrites.ticket()
         val profile = ProfileRepository.state.value.profiles.firstOrNull { it.profileIndex == profileId }
         val effectiveProfileId = effectiveProfileId(profile, profileId)
         val loadedState = withContext(Dispatchers.Default) { loadStateAsUiState(effectiveProfileId) }
-        statePreload.put(effectiveProfileId, loadedState)
+        statePreload.put(account, effectiveProfileId, loadedState)
     }
 
     actual fun onProfileChanged(profileId: Int) {
