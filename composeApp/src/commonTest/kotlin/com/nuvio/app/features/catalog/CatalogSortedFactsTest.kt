@@ -27,7 +27,10 @@ class CatalogSortedFactsTest {
         val facts = CatalogSortedFacts()
         val old = state(80, now - MdbListTitleScores.FRESH_MS)
         assertTrue(facts.of(listOf(item), old, now).isEmpty())
-        assertEquals(80, score(facts, old.copy(failed = true)))
+        // Only for the title that failed.
+        assertTrue(facts.of(listOf(item), old, now, setOf(MdbListTitleRef("imdb", "movie", "tt2"))).isEmpty())
+        val served = facts.of(listOf(item), old, now, setOf(MdbListTitleRef("imdb", "movie", "tt1")))
+        assertEquals(80, served["movie:tt1"]?.scores?.get("trakt"))
     }
 
     private fun score(facts: CatalogSortedFacts, state: MdbListScoresState) =

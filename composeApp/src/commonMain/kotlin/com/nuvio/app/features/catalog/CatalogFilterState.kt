@@ -86,10 +86,11 @@ internal fun rememberCatalogFilterState(
     val canUseMdbList = mdbListSettings.isActive
     // Saved, so the list is still sorted the same after a visit to a title page.
     val sortedList = rememberSaveable(baseTarget, localFilter) { CatalogSortedFacts.newList() }
+    val scoresBar = remember { MdbListScoresStore.FilterBar() }
     val facts = remember(uiState.items, sortedList, localFilter.isActive, scoresState) {
         if (localFilter.isActive) {
             CatalogSortedFacts.ofList(sortedList)
-                .of(uiState.items, scoresState, Clock.System.now().toEpochMilliseconds())
+                .of(uiState.items, scoresState, Clock.System.now().toEpochMilliseconds(), scoresState.lists[scoresBar]?.failed.orEmpty())
         } else {
             emptyMap()
         }
@@ -106,7 +107,6 @@ internal fun rememberCatalogFilterState(
     val listScores = remember(result, localFilter, facts, baseTarget) {
         catalogListScores(result.items, localFilter, facts, baseTarget.listScoreOrigin())
     }
-    val scoresBar = remember { MdbListScoresStore.FilterBar() }
     val pendingTitles = remember(result.pending) { result.pending.mapNotNull { it.mdbListRef() } }
     AskForCatalogScores(scoresBar, uiState.items, pendingTitles, scoresState, { CatalogRepository.uiState.value.items === uiState.items })
     val factsFailed = pendingTitles.isNotEmpty() && scoresState.lists[scoresBar]?.hasFailed(pendingTitles) == true
