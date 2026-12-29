@@ -235,7 +235,9 @@ class PosterScoresOverlayTest {
         compose.waitUntil(5_000) { source.wants.get() == 1 }
         assertEquals("Trakt 9%", cards()["T1"])
         // Recomposing asks nothing again, and a new session does.
-        source.state.value = source.state.value.copy(isLoading = true)
+        source.state.value = source.state.value.copy(
+            lists = mapOf(MdbListScoresStore.FilterBar() to MdbListListState(isLoading = true, failed = emptySet())),
+        )
         compose.waitForIdle()
         Thread.sleep(200)
         assertEquals(1, source.wants.get())
