@@ -90,6 +90,10 @@ labels do.
   ask anew, at most once an hour per title. It holds the MDBList key and the daily limit; when that is used up it gives its older answers.
   - The server gone, slow (3 seconds) or wrong: stored scores show, missing ones are asked at MDBList directly under L5a, and the
     server is tried again after 5 minutes. Without an address everything is as in L5a.
+  - The server waits 2.5 seconds for MDBList, then answers with what it has and names the ids still open; the question goes on and
+    its answer is stored for the next one. The app asks for those ids again later, not at MDBList.
+  - It is a module of the owner's Manga Scores server (same address, same key), switched off without an MDBList key file; a fault
+    in it never touches the manga part. Its storage is bounded and its own.
   - Only scores and age ratings go there. Lists, watched titles and scrobbling belong to an account and stay with MDBList.
   - The key is kept like MDBList's: on the device, not synchronised. Address and key are never in this repository or in logs, and
     the server does not log titles.
