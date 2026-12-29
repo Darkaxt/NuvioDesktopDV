@@ -33,15 +33,6 @@
     visibility 160ms;
 }
 
-.player-badge-divider {
-  flex: none;
-  width: 1px;
-  height: calc(var(--player-badge-height) * 0.8);
-  margin: 0 4px;
-  background: var(--theme-border-default);
-  opacity: 0.8;
-}
-
 .player-badge {
   flex: none;
   box-sizing: border-box;

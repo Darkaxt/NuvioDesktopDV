@@ -7,6 +7,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 
@@ -31,6 +32,11 @@ object MdbListSettingsRepository {
     private var useMal = true
     private var showOnHero = false
     private var ratingOrder: List<String> = MdbListMetadataService.PROVIDER_PRIORITY_ORDER
+
+    /** As the user left it; it only counts as set together with a key. */
+    private val _serverAddress = MutableStateFlow("")
+    internal val serverAddress: StateFlow<String> = _serverAddress.asStateFlow()
+    private var server: MdbListServer? = null
 
     fun ensureLoaded() {
         MdbListTracker.ensureLoaded()
@@ -63,6 +69,20 @@ object MdbListSettingsRepository {
         apiKey = normalized
         publish()
         MdbListSettingsStorage.saveApiKey(normalized)
+        MdbListMetadataService.clearCache()
+    }
+
+    /** The profile's scores server on this device; without a usable address and key none is asked. */
+    internal fun setServer(address: String, key: String) {
+        ensureLoaded()
+        val normalized = MdbListServer.normalizeAddress(address).orEmpty()
+        MdbListServerStorage.save(normalized, key.trim())
+        _serverAddress.value = normalized
+        val next = MdbListServer.of(normalized, key)
+        if (next == server) return
+        server = next
+        publish()
+        MdbListScoresRepository.server.release()
         MdbListMetadataService.clearCache()
     }
 
@@ -153,6 +173,8 @@ object MdbListSettingsRepository {
         useMal = MdbListSettingsStorage.loadUseMal() ?: true
         showOnHero = MdbListSettingsStorage.loadShowOnHero() ?: false
         ratingOrder = parseMdbListRatingOrder(MdbListSettingsStorage.loadRatingOrder())
+        _serverAddress.value = MdbListServerStorage.loadAddress().orEmpty()
+        server = MdbListServer.of(_serverAddress.value, MdbListServerStorage.loadKey().orEmpty())
         publish()
     }
 
@@ -170,6 +192,7 @@ object MdbListSettingsRepository {
             useMal = useMal,
             showOnHero = showOnHero,
             ratingOrder = ratingOrder,
+            server = server,
         )
     }
 }

@@ -123,8 +123,8 @@ class MdbListQuotaTest {
         settle()
         assertTrue(device.store.state.value.failed)
         assertEquals(1, server.questions.size)
-        val http = MdbListKeyHttp(device.quota) { _, _, _ -> error("must not ask") }
-        val refused = expectMdbListFailure<MdbListApiException> { http.get("https://api.mdblist.com/imdb/movie/tt1/?apikey=key-one") }
+        val http = MdbListKeyHttp(device.quota) { _, _ -> error("must not ask") }
+        val refused = expectMdbListFailure<MdbListApiException> { http.post("https://api.mdblist.com/imdb/movie/?apikey=key-one", "{}") }
         assertEquals(429, refused.status)
 
         now += 1_000
@@ -153,10 +153,10 @@ class MdbListQuotaTest {
         val storage = MdbListTestScoresStorage()
         val quota = MdbListQuota(storage) { harness.now }
         val api = MdbListApiClient(MdbListHttpClient(MdbListQuotaEngine(harness.engine, quota), { harness.now }), harness.auth, harness.store)
-        val source = MdbListDirectSource(MdbListRatingsClient(api, harness.store), quota, harness.store::quotaAccounts)
+        val source = MdbListDirectSource(MdbListRatingsClient(api, harness.store) { _, _ -> error("asked with a key") }, quota, harness.store::quotaAccounts)
         harness.connected()
         val credential = MdbListRatingsCredential.Account(harness.store.scope())
-        val question = MdbListScoresQuestion(imdbTitles(1..1), credential, isForPosters = true)
+        val question = MdbListScoresQuestion(imdbTitles(1..1), MdbListScoresAccess(null, credential), isForPosters = true)
 
         // A call of the library names what is left; the user is not known yet.
         harness.reply(headers = limits(300))

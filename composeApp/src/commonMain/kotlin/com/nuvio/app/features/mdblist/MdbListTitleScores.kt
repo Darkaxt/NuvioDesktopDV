@@ -16,6 +16,10 @@ internal data class MdbListTitleScores(
     val ageRating: String? = null,
     /** When MDBList gave this answer; never later than that. */
     val givenAtEpochMs: Long,
+    /** The scores that whole percents cannot hold, on the scale of their site. */
+    val exact: Map<String, Double> = emptyMap(),
+    /** "Certified Fresh" and "Verified Hot" of Rotten Tomatoes. */
+    val certified: Set<String> = emptySet(),
 ) {
     /** A time ahead of the clock means that the clock was set back; such an answer is asked for again. */
     fun isFresh(nowEpochMs: Long): Boolean =

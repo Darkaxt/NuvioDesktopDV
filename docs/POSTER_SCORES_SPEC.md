@@ -134,7 +134,7 @@ answering from storage; it recovers by itself.
 | What happens | Next |
 |---|---|
 | Entry `pending` | the same titles again after 3, 10 and 30 seconds, only while they are on the screen; then at the next view. Never MDBList directly |
-| `upstream` is `limit` | wait for `retry_after`; not directly either, as it is the same account |
+| `upstream` is `limit` | wait for `retry_after`, but at most 10 minutes, as the server still gives what it has stored; titles without an answer, opened ones included, never directly, as it is the same account |
 | `upstream` is `key_refused` or `unreachable` | wait for `retry_after`; opened titles may go directly under L5a |
 | No connection, 404 or 5xx | directly under L5a; the server again after 5 minutes, and at once after an address change |
 | No answer within 5 seconds | not known whether it was accepted: once more at the server after 5 seconds, then as "no connection" |

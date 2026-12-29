@@ -942,7 +942,7 @@ const renderPlayerBadges = () => {
     if (!badge.imageUrl) {
       if (!isTextBadge(badge, badge.imageUrl)) return;
       showBadgeName(chip, badge, "player-badge-text");
-      appendPlayerBadge(chip, badge.section);
+      playerBadges.appendChild(chip);
       return;
     }
     const image = document.createElement("img");
@@ -950,13 +950,13 @@ const renderPlayerBadges = () => {
     image.draggable = false;
     image.addEventListener("error", () => {
       if (badge.name) showBadgeName(chip, badge, "player-badge-text");
-      else removePlayerBadge(chip);
+      else chip.remove();
       playerBadges.hidden = !playerBadges.querySelector(".player-badge");
     });
     image.addEventListener("load", () => { playerBadges.hidden = !playerBadges.querySelector(".player-badge"); });
     image.src = badge.imageUrl;
     chip.appendChild(image);
-    appendPlayerBadge(chip, badge.section);
+    playerBadges.appendChild(chip);
   });
   playerBadges.hidden = !playerBadges.querySelector(".player-badge");
 };

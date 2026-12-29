@@ -1,9 +1,9 @@
 package com.nuvio.app.features.mdblist
 
-/** One question about 1 to 200 titles of one kind: one provider of numbers, all films or all series. */
+/** One question about 1 to 200 titles, of one kind unless the source takes mixed ones. */
 internal data class MdbListScoresQuestion(
     val titles: List<MdbListTitleRef>,
-    val credential: MdbListRatingsCredential,
+    val access: MdbListScoresAccess,
     /** Posters go without rather than use up the day's requests. */
     val isForPosters: Boolean = false,
     /** The user opened the page of this one title, so its scores should be new. */
@@ -34,23 +34,28 @@ internal data class MdbListTitleReply(
     val otherRefs: List<MdbListTitleRef> = emptyList(),
 )
 
-/** Which titles without a final answer may go to the next source. */
+/** One provider of numbers, all films or all series: what MDBList can be asked in one question. */
+internal val MdbListTitleRef.kind: Pair<String, String> get() = idProvider to mediaType
+
+/** Which titles without a final answer may go to the next source; pending ones never do. */
 internal enum class MdbListNextSource { NEVER, OPENED_ONLY, ALWAYS }
 
 internal data class MdbListScoresReply(
     /** A title that is missing here counts as unavailable. */
     val titles: Map<MdbListTitleRef, MdbListTitleReply>,
     val next: MdbListNextSource,
-    /** The source must not be asked again before; until then [next] holds for its titles. */
-    val notBeforeEpochMs: Long? = null,
 )
 
 /**
- * Where scores come from. The source itself knows how long to wait for an answer, and says with each one
- * what happens next. An exception is a failure after which the next source may be asked.
+ * Where scores come from. The source itself knows how long to wait for an answer and when it must be left
+ * alone, and says with each reply what happens next. An exception is a failure after which the next source may
+ * be asked.
  */
 internal fun interface MdbListScoresSource {
     suspend fun ask(question: MdbListScoresQuestion): MdbListScoresReply
+
+    /** Whether one question may hold titles of several kinds now. */
+    fun takesMixedKinds(access: MdbListScoresAccess): Boolean = false
 }
 
 /** MDBList itself, with its daily limit. */
@@ -61,18 +66,19 @@ internal class MdbListDirectSource(
     private val nowEpochMs: () -> Long = { kotlin.time.Clock.System.now().toEpochMilliseconds() },
 ) : MdbListScoresSource {
     override suspend fun ask(question: MdbListScoresQuestion): MdbListScoresReply {
-        val names = accounts(question.credential)
-        if (question.isForPosters && !quota.allowsPosters(names)) {
+        val credential = question.access.credential
+        val names = credential?.let(accounts).orEmpty()
+        if (credential == null || question.isForPosters && !quota.allowsPosters(names)) {
             val unavailable = MdbListTitleReply(MdbListTitleState.UNAVAILABLE)
             return MdbListScoresReply(question.titles.associateWith { unavailable }, MdbListNextSource.ALWAYS)
         }
-        client.checkCredential(question.credential)
+        client.checkCredential(credential)
         val kind = question.titles.first()
         val askedAt = nowEpochMs()
         var isCounted = false
         val body = try {
             val response = client.postMediaBatch(
-                kind.mediaType, question.titles.map { it.id }, question.credential, kind.idProvider,
+                kind.mediaType, question.titles.map { it.id }, credential, kind.idProvider,
             )
             isCounted = response.header("x-ratelimit-remaining") != null
             response.body
@@ -85,7 +91,7 @@ internal class MdbListDirectSource(
                 names.firstOrNull()?.let(quota::countPosterQuestionWithoutNumber)
             }
         }
-        client.checkCredential(question.credential)
+        client.checkCredential(credential)
         return MdbListScoresReply(
             parseMdbListTitleAnswers(body).repliesTo(question.titles, askedAt),
             MdbListNextSource.ALWAYS,
@@ -107,7 +113,7 @@ internal fun List<MdbListTitleAnswer>.repliesTo(
             )
         MdbListTitleReply(
             MdbListTitleState.OK,
-            MdbListTitleScores(answer.scores, answer.ageRating, askedAtEpochMs),
+            mdbListTitleScores(answer.ratings, answer.ageRating, askedAtEpochMs),
             answer.ids.map { (provider, id) -> ref.copy(idProvider = provider, id = id) } - ref,
         )
     }

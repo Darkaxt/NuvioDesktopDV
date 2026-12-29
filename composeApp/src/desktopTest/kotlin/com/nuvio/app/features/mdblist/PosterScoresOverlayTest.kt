@@ -54,6 +54,7 @@ import com.nuvio.app.features.home.components.HomePosterCard
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
@@ -83,8 +84,9 @@ class PosterScoresOverlayTest {
         override val state: MutableStateFlow<MdbListScoresState>,
     ) : PosterScoresSource {
         val wants = AtomicInteger()
-        override fun want(visible: List<MdbListTitleRef>, loadedAround: List<MdbListTitleRef>) {
+        override suspend fun show(visible: List<MdbListTitleRef>, loadedAround: List<MdbListTitleRef>): Nothing {
             wants.incrementAndGet()
+            awaitCancellation()
         }
     }
 
@@ -195,9 +197,9 @@ class PosterScoresOverlayTest {
             val source = object : PosterScoresSource {
                 override val sites = MutableStateFlow<List<String>?>(listOf("trakt"))
                 override val state = store.state
-                override fun want(visible: List<MdbListTitleRef>, loadedAround: List<MdbListTitleRef>) {
+                override suspend fun show(visible: List<MdbListTitleRef>, loadedAround: List<MdbListTitleRef>): Nothing {
                     wants.incrementAndGet()
-                    store.want(visible, loadedAround)
+                    store.show(visible, loadedAround)
                 }
             }
             val titles = (1..1_000).map { film(it).copy(type = if (it % 3 == 0) "series" else "movie") }

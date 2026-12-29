@@ -33,6 +33,7 @@ import com.nuvio.app.features.calendar.CalendarStorage
 import com.nuvio.app.features.library.LibraryStorage
 import com.nuvio.app.features.details.MetaScreenSettingsStorage
 import com.nuvio.app.features.home.HomeCatalogSettingsStorage
+import com.nuvio.app.features.mdblist.MdbListServerStorage
 import com.nuvio.app.features.mdblist.MdbListSettingsStorage
 import com.nuvio.app.features.rpdb.RpdbSettingsStorage
 import com.nuvio.app.features.notifications.EpisodeReleaseNotificationPlatform
@@ -135,6 +136,7 @@ open class MainActivity : AppCompatActivity() {
         CardDepthStyleStorage.initialize(applicationContext)
         DebridSettingsStorage.initialize(applicationContext)
         TmdbSettingsStorage.initialize(applicationContext)
+        MdbListServerStorage.initialize(applicationContext)
         MdbListSettingsStorage.initialize(applicationContext)
         RpdbSettingsStorage.initialize(applicationContext)
         TraktAuthStorage.initialize(applicationContext)

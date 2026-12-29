@@ -24,31 +24,6 @@ const showBadgeName = (container, badge, textClass) => {
   if (color) container.style.color = color;
 };
 
-// Video facts, then audio facts (the order comes from the app), with a divider between the two.
-const appendPlayerBadge = (chip, section) => {
-  const last = playerBadges.lastElementChild;
-  const lastSection = last ? last.dataset.section : null;
-  if (last && section && lastSection && section !== lastSection) {
-    const divider = document.createElement("span");
-    divider.className = "player-badge-divider";
-    divider.dataset.section = section;
-    playerBadges.appendChild(divider);
-  }
-  chip.dataset.section = section || "";
-  playerBadges.appendChild(chip);
-};
-
-// Removes a chip whose art failed without a name, and a divider it leaves at either end of a section.
-const removePlayerBadge = (chip) => {
-  const previous = chip.previousElementSibling;
-  const next = chip.nextElementSibling;
-  chip.remove();
-  const isDivider = (el) => el && el.classList.contains("player-badge-divider");
-  if (isDivider(previous) && (!previous.nextElementSibling || isDivider(previous.nextElementSibling) ||
-      previous.nextElementSibling.dataset.section !== previous.dataset.section)) previous.remove();
-  else if (isDivider(next) && (!next.previousElementSibling || isDivider(next.previousElementSibling))) next.remove();
-};
-
 // Shows the rows of labels that end above the skip button and the title, whole rows only.
 const fitPlayerBadges = () => {
   const box = playerBadges.getBoundingClientRect();

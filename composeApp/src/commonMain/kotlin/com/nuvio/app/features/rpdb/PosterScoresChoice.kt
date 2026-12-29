@@ -36,11 +36,16 @@ internal data class PosterScoresInputs(
     /** An own address of a rating service is set for at least one screen. */
     val hasRatingAddress: Boolean,
     val mdbListActive: Boolean,
+    /**
+     * MDBList is switched on without a key, an account or a server. After settings were restored its key can
+     * still be on the way, as keys come after the settings.
+     */
+    val mdbListAwaitsKey: Boolean = false,
 )
 
 internal data class PosterScoresDecision(
     val choice: PosterScoresChoice,
-    /** False while it still follows MDBList being connected. */
+    /** False while it still follows MDBList being connected; only a settled choice is stored. */
     val isSettled: Boolean,
 )
 
@@ -50,7 +55,7 @@ internal fun PosterScoresInputs.decide(): PosterScoresDecision = when {
     hasRatingAddress -> PosterScoresDecision(PosterScoresChoice.RATING_SERVICE, isSettled = true)
     rpdbSwitch == true -> PosterScoresDecision(
         if (mdbListActive) PosterScoresChoice.OWN_LABELS else PosterScoresChoice.RATING_SERVICE,
-        isSettled = true,
+        isSettled = !mdbListAwaitsKey,
     )
     rpdbSwitch == false -> PosterScoresDecision(PosterScoresChoice.OFF, isSettled = false)
     else -> PosterScoresDecision(

@@ -36,6 +36,20 @@ class PosterScoresChoiceTest {
     }
 
     @Test
+    fun rpdbOnWaitsForAKeyOfMdbListThatIsStillOnItsWay() {
+        val restored = PosterScoresInputs(null, true, hasRatingAddress = false, mdbListActive = false, mdbListAwaitsKey = true)
+        assertEquals(PosterScoresDecision(RATING_SERVICE, isSettled = false), restored.decide())
+        assertEquals(
+            PosterScoresDecision(OWN_LABELS, isSettled = true),
+            restored.copy(mdbListActive = true, mdbListAwaitsKey = false).decide(),
+        )
+        assertEquals(PosterScoresDecision(RATING_SERVICE, isSettled = true), restored.copy(mdbListAwaitsKey = false).decide())
+        // The other rows do not wait.
+        assertEquals(PosterScoresDecision(RATING_SERVICE, isSettled = true), restored.copy(hasRatingAddress = true).decide())
+        assertEquals(OFF, restored.copy(rpdbSwitch = false).decide().choice)
+    }
+
+    @Test
     fun aStoredChoiceStaysWhateverElseChanges() {
         for (stored in PosterScoresChoice.entries) for (address in listOf(true, false)) {
             for (switch in listOf(true, false, null)) for (mdbList in listOf(true, false)) {

@@ -16,6 +16,8 @@ data class MdbListSettings(
     val showOnHero: Boolean = false,
     val ratingOrder: List<String> = MdbListMetadataService.PROVIDER_PRIORITY_ORDER,
     val accountScope: MdbListAuthScope? = null,
+    /** The user's own scores server, asked before MDBList; it needs no key or account of MDBList here. */
+    val server: MdbListServer? = null,
 ) {
     val hasApiKey: Boolean
         get() = apiKey.isNotBlank()
@@ -24,7 +26,7 @@ data class MdbListSettings(
         get() = hasApiKey || accountScope != null
 
     val isActive: Boolean
-        get() = enabled && hasCredentials
+        get() = enabled && (hasCredentials || server != null)
 
     internal val credential: MdbListRatingsCredential?
         get() = apiKey.trim().takeIf { it.isNotEmpty() }?.let { MdbListRatingsCredential.ApiKey(it) }

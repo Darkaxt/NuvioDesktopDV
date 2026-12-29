@@ -10,8 +10,12 @@ import com.nuvio.app.features.details.MetaDetailsRepository
 import com.nuvio.app.features.details.MetaExternalRating
 import com.nuvio.app.features.details.MetaScreenSettingsRepository
 import com.nuvio.app.features.mdblist.MdbListMetadataService
+import com.nuvio.app.features.mdblist.MdbListScoresRepository
 import com.nuvio.app.features.mdblist.MdbListSettings
 import com.nuvio.app.features.mdblist.MdbListSettingsRepository
+import com.nuvio.app.features.mdblist.MdbListTitleRef
+import com.nuvio.app.features.mdblist.ratings
+import com.nuvio.app.features.mdblist.rememberLiveScores
 import com.nuvio.app.features.tmdb.TmdbSettingsRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -26,7 +30,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 
 internal data class HomeHeroState(
     val items: List<MetaPreview>,
@@ -37,7 +40,8 @@ internal data class HomeHeroState(
 
 internal data class HomeHeroMeta(
     val details: MetaDetails? = null,
-    val ratings: List<MetaExternalRating> = emptyList(),
+    /** The title its scores are kept under. */
+    val scoresTitle: MdbListTitleRef? = null,
 )
 
 internal object HomeHeroMetaRepository {
@@ -65,10 +69,10 @@ internal object HomeHeroMetaRepository {
         coroutineScope {
             val details = async { permits.withPermit { fetchDetails(item) } }
             launch {
-                val ratings = ratingSettings
-                    ?.let { settings -> fetchRatings(item, settings) { details.await() } }
-                    .orEmpty()
-                update(key) { meta -> meta.copy(ratings = ratings) }
+                val title = ratingSettings?.let { settings -> scoresTitle(item, settings) { details.await() } }
+                update(key) { meta -> meta.copy(scoresTitle = title) }
+                // The hero shows what the store has, also when an answer comes later.
+                title?.let { MdbListScoresRepository.answer(it, opened = false) }
             }
             val resolved = details.await() ?: return@coroutineScope
             update(key) { meta -> meta.copy(details = resolved) }
@@ -87,33 +91,22 @@ internal object HomeHeroMetaRepository {
             null
         }
 
-    private suspend fun fetchRatings(
+    private suspend fun scoresTitle(
         item: MetaPreview,
         settings: MdbListSettings,
         details: suspend () -> MetaDetails?,
-    ): List<MetaExternalRating> {
+    ): MdbListTitleRef? {
+        if (settings.enabledProvidersInPriorityOrder().isEmpty()) return null
         val preview = MetaDetails(id = item.id, type = item.type, name = item.name)
-        val meta = if (MdbListMetadataService.shouldFetchForMeta(preview, item.id, settings)) {
-            preview
-        } else {
-            details() ?: return emptyList()
-        }
-        return try {
-            withTimeoutOrNull(RATINGS_TIMEOUT_MS) {
-                MdbListMetadataService.enrichMeta(
-                    meta = meta,
-                    fallbackItemId = item.id,
-                    settings = settings,
-                ).externalRatings
-            }.orEmpty()
-        } catch (error: Throwable) {
-            if (error is CancellationException) throw error
-            emptyList()
-        }
+        return MdbListMetadataService.titleRef(preview, item.id)
+            ?: details()?.let { MdbListMetadataService.titleRef(it, item.id) }
     }
 }
 
-internal fun MetaPreview.withHeroMeta(meta: HomeHeroMeta): MetaPreview {
+internal fun MetaPreview.withHeroMeta(
+    meta: HomeHeroMeta,
+    ratings: List<MetaExternalRating> = emptyList(),
+): MetaPreview {
     val details = meta.details
     return copy(
         genres = details?.genres?.takeIf { it.isNotEmpty() } ?: genres,
@@ -122,7 +115,7 @@ internal fun MetaPreview.withHeroMeta(meta: HomeHeroMeta): MetaPreview {
         status = details?.status?.takeIf { it.isNotBlank() } ?: status,
         ageRating = details?.ageRating?.takeIf { it.isNotBlank() } ?: ageRating,
         language = details?.language?.takeIf { it.isNotBlank() } ?: language,
-        externalRatings = meta.ratings,
+        externalRatings = ratings,
     )
 }
 
@@ -157,8 +150,17 @@ internal fun rememberHomeHeroState(items: List<MetaPreview>): HomeHeroState {
     val metas by HomeHeroMetaRepository.metas.collectAsStateWithLifecycle()
     val showMdbListRatings = mdbListSettings.isActive && mdbListSettings.showOnHero
 
-    val heroItems = remember(items, metas) {
-        items.map { item -> metas[item.stableKey()]?.let(item::withHeroMeta) ?: item }
+    val titles = if (showMdbListRatings) {
+        items.mapNotNull { metas[it.stableKey()]?.scoresTitle }
+    } else {
+        emptyList()
+    }
+    val scores = rememberLiveScores(titles)
+    val heroItems = remember(items, metas, scores, mdbListSettings) {
+        items.map { item ->
+            val meta = metas[item.stableKey()] ?: return@map item
+            item.withHeroMeta(meta, scores[meta.scoresTitle]?.ratings(mdbListSettings.enabledProvidersInPriorityOrder()).orEmpty())
+        }
     }
     return HomeHeroState(
         items = heroItems,
@@ -169,5 +171,4 @@ internal fun rememberHomeHeroState(items: List<MetaPreview>): HomeHeroState {
 }
 
 private const val DETAILS_FETCH_CONCURRENCY = 4
-private const val RATINGS_TIMEOUT_MS = 5_000L
 private const val LOAD_DEBOUNCE_MS = 400L

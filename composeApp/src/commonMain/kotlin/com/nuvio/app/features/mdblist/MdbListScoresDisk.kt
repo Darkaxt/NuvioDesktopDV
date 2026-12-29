@@ -18,6 +18,8 @@ internal class MdbListScoresDisk(
         val at: Long,
         val scores: Map<String, Int> = emptyMap(),
         val age: String? = null,
+        val exact: Map<String, Double> = emptyMap(),
+        val certified: Set<String> = emptySet(),
     )
 
     private val log = Logger.withTag("MdbListScores")
@@ -48,7 +50,9 @@ internal class MdbListScoresDisk(
                 json.decodeFromString<Map<String, List<StoredTitle>>>(payload).mapValues { (_, titles) ->
                     titles.mapNotNull { title ->
                         val ref = title.ref.toRef() ?: return@mapNotNull null
-                        ref to MdbListTitleScores(title.scores.filterValues { it in 0..100 }, title.age, title.at)
+                        ref to MdbListTitleScores(
+                            title.scores.filterValues { it in 0..100 }, title.age, title.at, title.exact, title.certified,
+                        )
                     }.toMap()
                 }
             }
@@ -60,7 +64,9 @@ internal class MdbListScoresDisk(
             .take(maxTitles)
             .groupBy({ it.first }) { (_, title) ->
                 val (ref, scores) = title
-                StoredTitle(ref.encode(), scores.givenAtEpochMs, scores.scores, scores.ageRating)
+                StoredTitle(
+                    ref.encode(), scores.givenAtEpochMs, scores.scores, scores.ageRating, scores.exact, scores.certified,
+                )
             }
         runCatching { storage.write(MdbListScoresStorage.TITLES, json.encodeToString(kept)) }
             .onFailure { log.w { "Scores could not be saved" } }

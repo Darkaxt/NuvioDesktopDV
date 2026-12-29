@@ -12,52 +12,72 @@ import com.nuvio.app.features.mdblist.MdbListMetadataService.PROVIDER_TRAKT
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private val ratingJson = Json { ignoreUnknownKeys = true }
 
-internal fun parseMdbListRatings(payload: String): List<MetaExternalRating> =
-    ratingJson.decodeFromString<MediaRatings>(payload).toRatings()
-
-internal fun parseMdbListRatingsBatch(payload: String): Map<String, List<MetaExternalRating>> =
-    ratingJson.decodeFromString<List<MediaRatings>>(payload).mapNotNull { media ->
-        val imdbId = media.imdbId ?: media.imdbid ?: media.ids?.get("imdb")?.contentOrNull
-        imdbId?.let { it to media.toRatings() }
-    }.toMap()
-
-/** Scores in percent and the age rating of a title, with its IMDb and TMDB numbers by provider. */
+/** The scores and the age rating of a title, with its IMDb and TMDB numbers by provider. */
 internal data class MdbListTitleAnswer(
     val ids: Map<String, String>,
-    val scores: Map<String, Int>,
+    val ratings: List<MetaExternalRating>,
     val ageRating: String?,
 )
 
 internal fun parseMdbListTitleAnswers(payload: String): List<MdbListTitleAnswer> =
     ratingJson.decodeFromString<List<MediaRatings>>(payload).map { it.toAnswer() }
 
-internal fun parseMdbListTitleAnswer(payload: String): MdbListTitleAnswer =
-    ratingJson.decodeFromString<MediaRatings>(payload).toAnswer()
+/** The ratings of the scores server: MDBList's own form, with "certified" instead of its keywords. */
+internal fun parseMdbListServerRatings(ratings: JsonArray): List<MetaExternalRating> =
+    MediaRatings(ratings = ratingJson.decodeFromJsonElement<List<SourceRating>>(ratings)).toRatings()
 
 private fun MediaRatings.toAnswer(): MdbListTitleAnswer {
     val imdb = ids?.get("imdb")?.contentOrNull ?: imdbId ?: imdbid
     val tmdb = ids?.get("tmdb")?.contentOrNull
     return MdbListTitleAnswer(
         ids = listOfNotNull(imdb?.let { "imdb" to it.lowercase() }, tmdb?.let { "tmdb" to it }).toMap(),
-        scores = toRatings().associate { it.source to it.percent() },
+        ratings = toRatings(),
         ageRating = certification?.takeIf(String::isNotBlank),
     )
 }
 
-private fun MetaExternalRating.percent(): Int =
-    when (source) {
-        PROVIDER_IMDB, PROVIDER_MAL -> value * 10
-        PROVIDER_LETTERBOXD -> value * 20
-        else -> value
-    }.roundToInt()
+/** How many percent one point on the scale of [source] is. */
+private fun percentPerPoint(source: String): Int = when (source) {
+    PROVIDER_IMDB, PROVIDER_MAL -> 10
+    PROVIDER_LETTERBOXD -> 20
+    else -> 1
+}
+
+internal fun mdbListTitleScores(
+    ratings: List<MetaExternalRating>,
+    ageRating: String?,
+    givenAtEpochMs: Long,
+): MdbListTitleScores {
+    val percents = ratings.associate { it.source to (it.value * percentPerPoint(it.source)).roundToInt() }
+    return MdbListTitleScores(
+        scores = percents,
+        ageRating = ageRating,
+        givenAtEpochMs = givenAtEpochMs,
+        exact = ratings.filter { abs(percents.getValue(it.source).onScaleOf(it.source) - it.value) > 1e-6 }
+            .associate { it.source to it.value },
+        certified = ratings.filter { it.isCertified }.mapTo(mutableSetOf()) { it.source },
+    )
+}
+
+private fun Int.onScaleOf(source: String): Double = toDouble() / percentPerPoint(source)
+
+/** The scores of [providers], in that order and on the scale of each site, as the title page shows them. */
+internal fun MdbListTitleScores.ratings(providers: List<String>): List<MetaExternalRating> =
+    providers.mapNotNull { source ->
+        val percent = scores[source] ?: return@mapNotNull null
+        MetaExternalRating(source, exact[source] ?: percent.onScaleOf(source), source in certified)
+    }
 
 @Serializable
 private data class MediaRatings(
@@ -97,8 +117,8 @@ private data class MediaRatings(
                 source = source,
                 value = value,
                 isCertified = when (source) {
-                    PROVIDER_TOMATOES -> "certified-fresh" in keywordNames
-                    PROVIDER_AUDIENCE -> "certified-hot" in keywordNames
+                    PROVIDER_TOMATOES -> rating.certified == true || "certified-fresh" in keywordNames
+                    PROVIDER_AUDIENCE -> rating.certified == true || "certified-hot" in keywordNames
                     else -> false
                 },
             )
@@ -111,4 +131,5 @@ private data class SourceRating(
     val source: String,
     val value: Double? = null,
     val score: Double? = null,
+    val certified: Boolean? = null,
 )

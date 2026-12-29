@@ -27,23 +27,18 @@ internal class MdbListQuotaEngine(
     }
 }
 
-/** The requests of [MdbListRatingsClient] with an API key; unlike httpGetText it sees the headers. */
+/** The requests of [MdbListRatingsClient] with an API key; unlike httpPostJson it sees the headers. */
 internal class MdbListKeyHttp(
     private val quota: MdbListQuota,
-    private val request: suspend (method: String, url: String, body: String) -> RawHttpResponse = { method, url, body ->
-        val headers = mapOf("Accept" to "application/json") +
-            if (method == "POST") mapOf("Content-Type" to "application/json") else emptyMap()
-        httpRequestRaw(method, url, headers, body, maxResponseBodyBytes = API_RESPONSE_MAX_BYTES)
+    private val request: suspend (url: String, body: String) -> RawHttpResponse = { url, body ->
+        val headers = mapOf("Accept" to "application/json", "Content-Type" to "application/json")
+        httpRequestRaw("POST", url, headers, body, maxResponseBodyBytes = API_RESPONSE_MAX_BYTES)
     },
 ) {
-    suspend fun get(url: String): String = send("GET", url, "").body
-
-    suspend fun post(url: String, body: String): MdbListHttpResponse = send("POST", url, body)
-
-    private suspend fun send(method: String, url: String, body: String): MdbListHttpResponse {
+    suspend fun post(url: String, body: String): MdbListHttpResponse {
         val account = MdbListQuota.keyAccount(requireNotNull(Url(url).parameters["apikey"]))
         quota.checkNotStopped(listOf(account))
-        val response = request(method, url, body).let { MdbListHttpResponse(it.status, it.body, it.headers) }
+        val response = request(url, body).let { MdbListHttpResponse(it.status, it.body, it.headers) }
         quota.observe(account, response.status, response::header)
         if (response.status !in 200..299) throw MdbListApiException(response.status)
         return response

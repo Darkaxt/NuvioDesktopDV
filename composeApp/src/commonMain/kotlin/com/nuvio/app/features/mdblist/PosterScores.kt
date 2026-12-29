@@ -65,7 +65,9 @@ class PosterScoresList private constructor(private val items: List<*>, refs: () 
 internal interface PosterScoresSource {
     val sites: StateFlow<List<String>?>
     val state: StateFlow<MdbListScoresState>
-    fun want(visible: List<MdbListTitleRef>, loadedAround: List<MdbListTitleRef>)
+
+    /** Asks for missing scores of [visible] titles, and keeps them on the screen until it is cancelled. */
+    suspend fun show(visible: List<MdbListTitleRef>, loadedAround: List<MdbListTitleRef>): Nothing
 }
 
 internal object AppPosterScores : PosterScoresSource {
@@ -84,8 +86,8 @@ internal object AppPosterScores : PosterScoresSource {
     override val state: StateFlow<MdbListScoresState>
         get() = MdbListScoresRepository.state
 
-    override fun want(visible: List<MdbListTitleRef>, loadedAround: List<MdbListTitleRef>) =
-        MdbListScoresRepository.want(visible, loadedAround)
+    override suspend fun show(visible: List<MdbListTitleRef>, loadedAround: List<MdbListTitleRef>): Nothing =
+        MdbListScoresRepository.show(visible, loadedAround)
 }
 
 private const val MAX_POSTER_SCORES = 3
