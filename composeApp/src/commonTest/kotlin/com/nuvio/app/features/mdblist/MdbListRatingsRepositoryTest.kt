@@ -229,6 +229,20 @@ class MdbListRatingsRepositoryTest {
         assertTrue(requests.isEmpty())
     }
 
+    @Test
+    fun aNewAnswerIsHandedOnWithItsAgeRatingAndACachedOneIsNot() = runTest {
+        val handedOn = mutableListOf<Pair<List<MdbListTitleRef>, List<MdbListTitleAnswer>>>()
+        val repository = MdbListRatingsRepository(client, backgroundScope) { _, asked, answers, _ -> handedOn += asked to answers }
+        respond = { MEDIA.replace("\"keywords\"", "\"certification\":\"PG\",\"keywords\"") }
+        repeat(2) { repository.getRatings("movie", "tt1234567", credential, listOf("imdb")) }
+
+        val (asked, answers) = handedOn.single()
+        assertEquals(listOf(MdbListTitleRef("imdb", "movie", "tt1234567")), asked)
+        assertEquals(mapOf("imdb" to "tt1234567", "tmdb" to "123"), answers.single().ids)
+        assertEquals(81, answers.single().scores["imdb"])
+        assertEquals("PG", answers.single().ageRating)
+    }
+
     private fun TestScope.repository() = MdbListRatingsRepository(client, backgroundScope)
 
     private fun requestIds(body: String): List<String> = Json.parseToJsonElement(body)

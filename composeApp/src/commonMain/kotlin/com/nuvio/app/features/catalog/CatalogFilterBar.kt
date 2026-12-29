@@ -24,7 +24,7 @@ import com.nuvio.app.core.ui.NuvioDropdownChip
 import com.nuvio.app.core.ui.NuvioDropdownOption
 import com.nuvio.app.features.home.components.HomeEmptyStateCard
 import com.nuvio.app.features.mdblist.MdbListMetadataService
-import com.nuvio.app.features.mdblist.MdbListTitleFactsRepository
+import com.nuvio.app.features.mdblist.MdbListScoresRepository
 import com.nuvio.app.features.watchprogress.CurrentDateProvider
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
@@ -225,7 +225,7 @@ internal fun CatalogListFooter(
             filterState.factsFailed -> CatalogFooterAction(
                 message = stringResource(Res.string.catalog_filter_scores_failed),
                 action = stringResource(Res.string.action_retry),
-                onClick = MdbListTitleFactsRepository::retry,
+                onClick = MdbListScoresRepository::retry,
             )
             isPaused -> CatalogFooterAction(
                 message = null,
@@ -301,7 +301,7 @@ private fun catalogSortLabel(sort: CatalogSort): String =
     )
 
 @Composable
-private fun catalogScoreSourceLabel(source: String): String =
+internal fun catalogScoreSourceLabel(source: String): String =
     stringResource(
         when (source) {
             MdbListMetadataService.PROVIDER_IMDB -> Res.string.source_imdb

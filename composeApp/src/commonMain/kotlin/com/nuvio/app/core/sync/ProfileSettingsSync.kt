@@ -354,6 +354,7 @@ object ProfileSettingsSync {
             ),
         )
         RpdbSettingsRepository.onProfileChanged()
+        com.nuvio.app.features.home.HomeRepository.applyCurrentSettings()
 
         MetaScreenSettingsStorage.savePayload(blob.features.metaScreenSettingsPayload)
         MetaScreenSettingsRepository.onProfileChanged()

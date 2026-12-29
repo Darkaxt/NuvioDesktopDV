@@ -197,7 +197,7 @@ private val NuvioRippleConfiguration = RippleConfiguration(
     color = Color.Black,
 )
 
-private const val NuvioDesktopFontScale = 1.08f
+internal const val NuvioDesktopFontScale = 1.08f
 private const val NuvioDesktopBaseWidthDp = 1280f
 private const val NuvioDesktopBaseHeightDp = 820f
 private const val NuvioDesktopMinUiScale = 1f

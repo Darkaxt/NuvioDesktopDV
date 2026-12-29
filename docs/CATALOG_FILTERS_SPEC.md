@@ -66,7 +66,7 @@ real key events on the host, not on the box.
 - Ruling: TMDB collections are filtered in the app like other lists; server-side Discover parameters
   for them already exist in the collection editor.
 - S1 source ready 2026-12-22: rules CatalogFilters.kt; persistence CatalogFilterRepository.kt; MDBList
-  lookups MdbListTitleFactsRepository.kt; loading rules CatalogFilterState.kt; UI CatalogFilterBar.kt;
+  lookups MdbListScoresStore.kt; loading rules CatalogFilterState.kt; UI CatalogFilterBar.kt;
   wiring CatalogScreen.kt. 366 catalog, mdblist, settings and library tests passed; 99 core.ui tests
   passed. The loading tests found and fixed two defects: a page loaded too many (stale layout) and a
   filter without matches that stopped loading.

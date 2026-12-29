@@ -4,6 +4,7 @@ import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.PosterShape
 import com.nuvio.app.features.tracking.TrackingAttributedItem
+import com.nuvio.app.features.tracking.TrackingExternalIds
 import com.nuvio.app.features.tracking.TrackingListStatus
 import kotlinx.serialization.Serializable
 
@@ -100,7 +101,7 @@ fun MetaPreview.toLibraryItem(savedAtEpochMs: Long): LibraryItem =
         id = id,
         type = type,
         name = name,
-        poster = poster,
+        poster = rawPosterUrl?.takeIf(String::isNotBlank) ?: poster,
         banner = banner,
         logo = logo,
         description = description,
@@ -127,4 +128,5 @@ fun LibraryItem.toMetaPreview(): MetaPreview =
         genres = genres,
         rawPosterUrl = rawPosterUrl,
         landscapePoster = landscapePoster,
+        externalIds = TrackingExternalIds(imdb = imdbId, tmdb = tmdbId?.toLong()).takeIf { it.hasAny },
     )

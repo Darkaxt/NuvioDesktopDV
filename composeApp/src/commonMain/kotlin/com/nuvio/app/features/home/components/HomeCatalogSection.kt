@@ -23,6 +23,7 @@ import com.nuvio.app.core.ui.rememberPosterCardStyleUiState
 import com.nuvio.app.isDesktop
 import com.nuvio.app.features.home.HomeCatalogSection
 import com.nuvio.app.features.home.MetaPreview
+import com.nuvio.app.features.mdblist.PosterScoresList
 import com.nuvio.app.features.home.stableKey
 import com.nuvio.app.features.watching.application.WatchingState
 import kotlinx.atomicfu.locks.SynchronizedObject
@@ -85,6 +86,7 @@ private fun HomeCatalogRowSectionContent(
 ) {
     val posterCardStyle = rememberPosterCardStyleUiState()
     val rowState = rememberLazyListState()
+    val scoresAround = remember(entries) { PosterScoresList.of(entries) }
     if (isDesktop && entries.isNotEmpty()) {
         val platformContext = LocalPlatformContext.current
         val isLandscapeMode = posterCardStyle.catalogLandscapeModeEnabled
@@ -128,6 +130,7 @@ private fun HomeCatalogRowSectionContent(
         val itemOnLongClick = remember(onPosterLongClick, item) { onPosterLongClick?.let { cb -> { cb(item) } } }
         HomePosterCard(
             item = item,
+            scoresAround = scoresAround,
             useLandscapeBackdropMode = posterCardStyle.catalogLandscapeModeEnabled,
             isWatched = WatchingState.isPosterWatched(
                 watchedKeys = watchedKeys,

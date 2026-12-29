@@ -38,6 +38,7 @@ import com.nuvio.app.features.playback.classification.AnimationToggleSurface
 import com.nuvio.app.features.playback.classification.continueWatchingTitleFacts
 import com.nuvio.app.features.playback.classification.label
 import com.nuvio.app.features.playback.classification.rememberAnimationToggle
+import com.nuvio.app.features.mdblist.PosterScoresOverlay
 import com.nuvio.app.features.rpdb.rpdbPortraitSelection
 import com.nuvio.app.features.watchprogress.ContinueWatchingItem
 import kotlinx.coroutines.launch
@@ -192,6 +193,7 @@ private fun ContinueWatchingSheetHeader(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            PosterScoresOverlay(item, artwork)
         }
 
         Column(

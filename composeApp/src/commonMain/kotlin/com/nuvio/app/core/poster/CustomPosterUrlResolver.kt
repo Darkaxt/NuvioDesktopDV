@@ -127,6 +127,9 @@ object CustomPosterUrlResolver {
     /** True for a poster from a rating service, which prints scores on it that change over time. */
     internal fun isRatingPosterUrl(url: String): Boolean = isRpdbFamily(url)
 
+    /** The same for an address with placeholders, however the user wrote it. */
+    internal fun isRatingPosterPattern(pattern: String): Boolean = isRpdbFamily(pattern.lowercase())
+
     // -- Internal --
 
     private class Token(

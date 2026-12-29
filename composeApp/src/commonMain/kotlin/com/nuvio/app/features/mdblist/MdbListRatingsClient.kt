@@ -23,6 +23,10 @@ internal class MdbListRatingsClient(
     private val authStore: MdbListAuthStore,
     private val getText: suspend (String) -> String = { httpGetText(it) },
     private val postJson: suspend (String, String) -> String = { url, body -> httpPostJson(url, body) },
+    /** As [postJson], with the headers when the connection shows them. */
+    private val post: suspend (String, String) -> MdbListHttpResponse = { url, body ->
+        MdbListHttpResponse(200, postJson(url, body))
+    },
 ) {
     fun checkCredential(credential: MdbListRatingsCredential) {
         if (credential is MdbListRatingsCredential.Account) authStore.checkScope(credential.scope)
@@ -48,13 +52,20 @@ internal class MdbListRatingsClient(
         ids: List<String>,
         credential: MdbListRatingsCredential,
         idProvider: String = "imdb",
-    ): String {
+    ): String = postMediaBatch(mediaType, ids, credential, idProvider).body
+
+    suspend fun postMediaBatch(
+        mediaType: String,
+        ids: List<String>,
+        credential: MdbListRatingsCredential,
+        idProvider: String,
+    ): MdbListHttpResponse {
         val body = buildJsonObject {
             put("ids", JsonArray(ids.map(::JsonPrimitive)))
             put("append_to_response", buildJsonArray { add("keyword") })
         }.toString()
         return when (credential) {
-            is MdbListRatingsCredential.ApiKey -> postJson(
+            is MdbListRatingsCredential.ApiKey -> post(
                 "https://api.mdblist.com/$idProvider/$mediaType/?apikey=${credential.value.encodeURLParameter()}",
                 body,
             )
@@ -62,7 +73,7 @@ internal class MdbListRatingsClient(
                 "/$idProvider/$mediaType/",
                 body = body,
                 scope = credential.scope,
-            ).body
+            )
         }
     }
 }

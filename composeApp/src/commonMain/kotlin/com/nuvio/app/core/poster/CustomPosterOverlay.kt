@@ -149,6 +149,10 @@ fun com.nuvio.app.features.watchprogress.ContinueWatchingItem.withCustomPosterUr
 internal fun com.nuvio.app.features.watchprogress.ContinueWatchingItem.playbackBackground(): String? =
     (rawBackgroundUrl ?: background)?.takeIf(String::isNotBlank)
 
+/** The poster to keep with the progress; an own address stays out of it, as it is applied to what is shown. */
+internal fun com.nuvio.app.features.watchprogress.ContinueWatchingItem.playbackPoster(): String? =
+    rawPosterUrl?.takeIf(String::isNotBlank) ?: poster
+
 @JvmName("withCustomPosterUrlsCw")
 fun List<com.nuvio.app.features.watchprogress.ContinueWatchingItem>.withCustomPosterUrls(
     pattern: String

@@ -40,6 +40,8 @@ import com.nuvio.app.core.ui.posterCardClickable
 import com.nuvio.app.core.ui.rememberPosterCardStyleUiState
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.PosterShape
+import com.nuvio.app.features.mdblist.PosterScoresList
+import com.nuvio.app.features.mdblist.PosterScoresOverlay
 import com.nuvio.app.features.rpdb.rpdbPosterSelection
 import com.nuvio.app.features.watching.application.WatchingState
 import com.nuvio.app.isDesktop
@@ -51,6 +53,8 @@ internal fun posterGridColumnCountForWidth(screenWidth: Dp): Int =
 internal fun PosterGridRow(
     items: List<MetaPreview>,
     columns: Int,
+    /** All loaded titles of the grid, whose scores are asked for together with those of this row. */
+    scoresAround: PosterScoresList,
     modifier: Modifier = Modifier,
     watchedKeys: Set<String> = emptySet(),
     fullyWatchedSeriesKeys: Set<String> = emptySet(),
@@ -67,6 +71,7 @@ internal fun PosterGridRow(
         items.forEach { item ->
             PosterGridTile(
                 item = item,
+                scoresAround = scoresAround,
                 cornerRadiusDp = posterCardStyle.cornerRadiusDp,
                 hideLabels = posterCardStyle.hideLabelsEnabled,
                 modifier = Modifier.weight(1f),
@@ -110,6 +115,7 @@ internal fun PosterGridSkeletonRow(
 @Composable
 private fun PosterGridTile(
     item: MetaPreview,
+    scoresAround: PosterScoresList,
     cornerRadiusDp: Int,
     hideLabels: Boolean,
     modifier: Modifier = Modifier,
@@ -188,6 +194,7 @@ private fun PosterGridTile(
                         )
                     }
                 }
+                PosterScoresOverlay(item, posterUrl, scoresAround)
                 NuvioPosterWatchedOverlay(
                     isWatched = isWatched,
                     isInLibrary = LocalLibraryMembershipLookup.current.contains(item.id, item.type),

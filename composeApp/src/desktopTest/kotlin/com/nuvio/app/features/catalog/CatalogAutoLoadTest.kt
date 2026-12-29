@@ -135,6 +135,7 @@ class CatalogAutoLoadTest {
                     scoreSources = listOf(CATALOG_SCORE_SOURCE_LIST),
                     isLoadingFacts = false,
                     factsFailed = false,
+                    listScores = emptyMap(),
                     onChange = {},
                 ),
                 threshold = 15,

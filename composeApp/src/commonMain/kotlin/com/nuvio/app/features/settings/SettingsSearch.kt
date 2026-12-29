@@ -37,6 +37,7 @@ import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.p2p.P2pSettingsRepository
 import com.nuvio.app.features.player.PlayerSettingsRepository
+import com.nuvio.app.features.rpdb.PosterScoresChoice
 import com.nuvio.app.isDesktop
 import com.nuvio.app.features.usenet.UsenetRepository
 import com.nuvio.app.isIos
@@ -1018,9 +1019,9 @@ internal fun settingsSearchEntries(
 
     listOf(
         PlaybackSearchRow(
-            "rpdb-enable",
-            stringResource(Res.string.settings_rpdb_enable),
-            stringResource(Res.string.settings_rpdb_enable_description),
+            "poster-scores",
+            stringResource(Res.string.settings_rpdb_section_title),
+            PosterScoresChoice.entries.map { it.title() }.joinToString(),
             stringResource(Res.string.settings_rpdb_section_title),
         ),
         PlaybackSearchRow(

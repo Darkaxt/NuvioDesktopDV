@@ -39,8 +39,8 @@ object MdbListSettingsRepository {
     }
 
     fun onProfileChanged() {
-        MdbListTitleFactsRepository.clear()
         loadFromDisk()
+        MdbListScoresRepository.clear()
     }
 
     fun snapshot(): MdbListSettings {

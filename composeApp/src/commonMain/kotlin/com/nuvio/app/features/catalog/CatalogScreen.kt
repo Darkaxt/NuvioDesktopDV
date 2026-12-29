@@ -84,6 +84,9 @@ import com.nuvio.app.features.home.components.HomePosterHoverPreview
 import com.nuvio.app.features.home.components.HomePosterCard
 import com.nuvio.app.features.home.components.prefetchDesktopPosterItems
 import com.nuvio.app.features.home.stableKey
+import com.nuvio.app.features.mdblist.ListScore
+import com.nuvio.app.features.mdblist.PosterScoresList
+import com.nuvio.app.features.mdblist.PosterScoresOverlay
 import com.nuvio.app.features.rpdb.rpdbPosterSelection
 import com.nuvio.app.features.watched.WatchedRepository
 import com.nuvio.app.features.watching.application.WatchingState
@@ -122,6 +125,7 @@ fun CatalogScreen(
     // The list actually loaded: the opened one, or its genre when the add-on filters by genre.
     val loadedTarget = filterState.target
     val visibleItems = filterState.result.items
+    val scoresAround = remember(visibleItems) { PosterScoresList.of(visibleItems) }
     val initialScrollPosition = remember(
         loadedTarget,
         homeCatalogSettingsUiState.hideUnreleasedContent,
@@ -352,6 +356,8 @@ fun CatalogScreen(
                         if (isDesktop) {
                             HomePosterCard(
                                 item = item,
+                                scoresAround = scoresAround,
+                                listScore = filterState.listScores[item.stableKey()],
                                 useLandscapeBackdropMode = posterCardStyle.catalogLandscapeModeEnabled,
                                 isWatched = isWatched,
                                 isInLibrary = isInLibrary,
@@ -361,6 +367,8 @@ fun CatalogScreen(
                         } else {
                             CatalogPosterTile(
                                 item = item,
+                                scoresAround = scoresAround,
+                                listScore = filterState.listScores[item.stableKey()],
                                 cornerRadiusDp = posterCardStyle.cornerRadiusDp,
                                 hideLabels = posterCardStyle.hideLabelsEnabled,
                                 isWatched = isWatched,
@@ -469,6 +477,8 @@ private fun CatalogHeader(
 @Composable
 private fun CatalogPosterTile(
     item: MetaPreview,
+    scoresAround: PosterScoresList,
+    listScore: ListScore?,
     cornerRadiusDp: Int,
     hideLabels: Boolean,
     isWatched: Boolean,
@@ -536,6 +546,7 @@ private fun CatalogPosterTile(
                         desktopAnimation = rememberAnimatedArtworkAnimation(),
                     )
                 }
+                PosterScoresOverlay(item, posterUrl, scoresAround, listScore)
                 NuvioPosterWatchedOverlay(
                     isWatched = isWatched,
                     isInLibrary = isInLibrary,

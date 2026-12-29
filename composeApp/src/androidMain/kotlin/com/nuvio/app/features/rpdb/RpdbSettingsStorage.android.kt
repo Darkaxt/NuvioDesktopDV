@@ -13,11 +13,19 @@ internal actual object RpdbSettingsStorage {
     private const val preferencesName = "nuvio_rpdb_settings"
     private const val enabledKey = "rpdb_enabled"
     private const val apiKeyKey = "rpdb_api_key"
+    private const val choiceKey = PosterScoresChoice.STORAGE_KEY
 
     private var preferences: SharedPreferences? = null
 
     fun initialize(context: Context) {
         preferences = context.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
+    }
+
+    actual fun loadChoice(): PosterScoresChoice? =
+        PosterScoresChoice.fromKey(preferences?.getString(ProfileScopedKey.of(choiceKey), null))
+
+    actual fun saveChoice(choice: PosterScoresChoice) {
+        preferences?.edit()?.putString(ProfileScopedKey.of(choiceKey), choice.key)?.apply()
     }
 
     actual fun loadEnabled(): Boolean? = preferences?.let { values ->
@@ -38,16 +46,18 @@ internal actual object RpdbSettingsStorage {
 
     actual fun removeProfile(profileId: Int) {
         preferences?.edit()?.apply {
-            listOf(enabledKey, apiKeyKey).forEach { remove(ProfileScopedKey.of(it, profileId)) }
+            listOf(enabledKey, apiKeyKey, choiceKey).forEach { remove(ProfileScopedKey.of(it, profileId)) }
         }?.apply()
     }
 
     actual fun exportToSyncPayload(): JsonObject = buildJsonObject {
         loadEnabled()?.let { put(enabledKey, encodeSyncBoolean(it)) }
+        loadChoice()?.let { put(choiceKey, PosterScoresChoice.toSyncValue(it.key)) }
     }
 
     actual fun replaceFromSyncPayload(payload: JsonObject) {
         preferences?.edit()?.remove(ProfileScopedKey.of(enabledKey))?.apply()
         payload.decodeSyncBoolean(enabledKey)?.let(::saveEnabled)
+        PosterScoresChoice.fromSyncPayload(payload)?.let(::saveChoice)
     }
 }

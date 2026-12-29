@@ -135,7 +135,6 @@ import nuvio.composeapp.generated.resources.settings_poster_width_standard
 import nuvio.composeapp.generated.resources.settings_custom_poster_title
 import nuvio.composeapp.generated.resources.settings_custom_poster_description
 import nuvio.composeapp.generated.resources.settings_custom_poster_placeholder
-import nuvio.composeapp.generated.resources.settings_custom_poster_active
 import nuvio.composeapp.generated.resources.settings_custom_poster_save
 import nuvio.composeapp.generated.resources.settings_custom_poster_clear
 import nuvio.composeapp.generated.resources.settings_custom_poster_apply_to
@@ -244,7 +243,7 @@ internal fun LazyListScope.posterCustomizationSettingsContent(
                     }
                     if (isActive) {
                         Text(
-                            text = "✓ ${stringResource(Res.string.settings_custom_poster_active)}",
+                            text = posterAddressStatus(),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary,
                         )

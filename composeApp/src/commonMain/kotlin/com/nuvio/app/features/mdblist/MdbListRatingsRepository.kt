@@ -15,6 +15,8 @@ import kotlinx.coroutines.launch
 internal class MdbListRatingsRepository(
     private val client: MdbListRatingsClient,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    private val onAnswer: (MdbListRatingsCredential, List<MdbListTitleRef>, List<MdbListTitleAnswer>, Long) -> Unit =
+        { _, _, _, _ -> },
 ) {
     private data class RequestKey(
         val mediaType: String,
@@ -81,12 +83,17 @@ internal class MdbListRatingsRepository(
         val first = batch.firstOrNull()?.first ?: return
         try {
             client.checkCredential(first.credential)
+            val askedAt = kotlin.time.Clock.System.now().toEpochMilliseconds()
+            val payload: String
             val ratings = if (batch.size == 1) {
-                mapOf(first.imdbId to parseMdbListRatings(client.getMedia(first.mediaType, first.imdbId, first.credential)))
+                payload = client.getMedia(first.mediaType, first.imdbId, first.credential)
+                mapOf(first.imdbId to parseMdbListRatings(payload))
             } else {
-                parseMdbListRatingsBatch(client.getMediaBatch(first.mediaType, batch.map { it.first.imdbId }, first.credential))
+                payload = client.getMediaBatch(first.mediaType, batch.map { it.first.imdbId }, first.credential)
+                parseMdbListRatingsBatch(payload)
             }
             client.checkCredential(first.credential)
+            share(first.credential, batch.map { it.first }, payload, askedAt)
             synchronized(lock) {
                 batch.forEach { (key, deferred) ->
                     if (inFlight[key] === deferred) {
@@ -107,6 +114,19 @@ internal class MdbListRatingsRepository(
                 }
             }
         }
+    }
+
+    /** The posters show the same scores as the title page. */
+    private fun share(credential: MdbListRatingsCredential, asked: List<RequestKey>, payload: String, askedAt: Long) {
+        runCatching {
+            val answers = if (asked.size > 1) {
+                parseMdbListTitleAnswers(payload)
+            } else {
+                // The answer to a question about one title need not repeat its number.
+                parseMdbListTitleAnswer(payload).let { listOf(it.copy(ids = it.ids + ("imdb" to asked.first().imdbId))) }
+            }
+            onAnswer(credential, asked.map { MdbListTitleRef("imdb", it.mediaType, it.imdbId) }, answers, askedAt)
+        }.onFailure { log.w { "MDBList ratings could not be shared with the posters" } }
     }
 
     private fun selectRatings(ratings: List<MetaExternalRating>, providers: List<String>): List<MetaExternalRating> =

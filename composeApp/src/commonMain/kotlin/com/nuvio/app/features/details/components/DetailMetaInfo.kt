@@ -447,6 +447,10 @@ private val ratingVisualsBySource by lazy {
     ratingVisuals.associateBy { it.source }
 }
 
+/** The logo of an MDBList site, as the title page shows it beside a score of [percent]. */
+internal fun ratingSiteLogo(source: String, percent: Int): DrawableResource? =
+    ratingVisualsBySource[source]?.logoFor(MetaExternalRating(source = source, value = percent.toDouble()))
+
 internal fun formatOneDecimal(value: Double): String {
     val rounded = (value * 10.0).roundToInt()
     val whole = rounded / 10
