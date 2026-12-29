@@ -7,7 +7,7 @@ Status lives in the issues of each app, not here.
 ## What was checked
 
 - Komikku gets a server of its own for scores and rated covers, because no service has scores for manga. Films and series have
-  MDBList, and Nuvio already asks it (`MdbListTitleFactsRepository`: 200 titles per request). So Nuvio needs no server: the app
+  MDBList, and Nuvio already asks it (`MdbListTitleFactsRepository`: 200 titles per request). So no server has to draw posters: the app
   draws the labels itself, over the normal poster. They are then always as fresh as the scores, sharp at every size, and
   cost no second picture.
 - MDBList, asked on 29 December 2026 for nine titles of one list: its TMDB scores were at most one point from TMDB's own.
@@ -82,6 +82,17 @@ labels do.
   limit of 200 poster questions a day on this device. After "too many requests" nothing is asked until the end that MDBList
   names, else for an hour. Both are remembered over a restart and hold for all profiles with the same key or account. This
   keeps a reserve of about 40%; it is no guarantee, as devices do not talk to each other.
+- **L5b One cache for all devices.** The owner, the same day: "wouldn't it make sense to centralize the requests and cache them?" and
+  "isn't this exactly what we are already using for the collection banners and what komikku is implementing?" Where a scores
+  server is set (address and key, beside MDBList's settings, on each platform), scores of titles are asked there, with MDBList's own calls and
+  answers. The server asks MDBList once per title for everybody: it keeps answers for a day, also "no scores", answers a
+  question for 200 titles from what it has and gets the rest in one question, and joins equal open questions. A title that is opened may
+  ask anew, at most once an hour per title. It holds the MDBList key and the daily limit; when that is used up it gives its older answers.
+  - The server gone, slow (3 seconds) or wrong: stored scores show, missing ones are asked at MDBList directly under L5a, and the
+    server is tried again after 5 minutes. Without an address everything is as in L5a.
+  - Only scores and age ratings go there. Lists, watched titles and scrobbling belong to an account and stay with MDBList.
+  - The key is kept like MDBList's: on the device, not synchronised. Address and key are never in this repository or in logs, and
+    the server does not log titles.
 - **L6 Fresh where it is seen.** Opening a title asks for its scores as today. A new answer goes into the shared store and the
   labels follow; an older answer never replaces a newer one. The sorted number of L2 stays until the list is sorted anew.
 - **L7 Out of the way.** No error message over posters. Scrolling stays smooth: no work on the interface thread, no request per
@@ -111,15 +122,16 @@ labels do.
 |---|---|---|
 | 1. Desktop: scores store | L4a, L5, L5a, L6, L8: one store for posters and filter bar, in features/mdblist | unit tests with a fake client and clock: joining, a day's memory, restart, account change, late older answer; three independent stores on one fake quota of 1,000, each scrolling 1,000 titles, films and series mixed, IMDb and TMDB numbers: about 400 stay for the rest; a question for 200 titles against the real service costs one request; headers missing; key and account |
 | 2. Desktop: labels and settings | L1 to L4, L7, L9 | drawn pictures of the poster card at 96, 130, 180 and 260 dp, light and dark poster, one to three scores, large text; two lists with one title and different numbers, then title page and back; every row of the L3a table, "off" stored against never used, each also after a restore from an older app, without the key, and when MDBList is connected later; downloads row and menu with a rating service's address; a full test run |
-| 3. Phone and TV | all, with Desktop's code | the same tests in each app, pictures at each app's poster sizes |
-| 4. Release of each app | all | audit, build, checks of the published files |
+| 3. Scores server, a part of the owner's existing one | L5b | tests with a fake MDBList: two devices asking for the same titles cost one question, 200 titles partly known, "no scores", limit used up, MDBList down, wrong key; then the real answers of the server and of MDBList compared for ten titles; Desktop with the server on, off and slow |
+| 4. Phone and TV | all, with Desktop's code | the same tests in each app, pictures at each app's poster sizes |
+| 5. Release of each app | all | audit, build, checks of the published files |
 
 Interface between 1 and 2: the store gives `StateFlow<Map<title reference, scores in percent by site, age rating, time>>` and
 takes `want(visible, loadedAround)`; the reference is typed (IMDb, or TMDB with film or series), never the number used to open the
 title. The list gives each poster `ListScore(origin or none, percent)` separately. TV has its own store and drawing with the
 same rules, as it shares no code with the others.
 
-Rejected: a server that draws posters (another thing to run, and a second picture per title); asking TMDB itself (one site only,
+Rejected: a server that draws posters (a second picture per title, less sharp, and nothing without a connection); asking TMDB itself (one site only,
 one request per title).
 
 ## Review focus
@@ -129,3 +141,4 @@ one request per title).
 3. RPDB was on before the update, with and without MDBList.
 4. A list sorted by "This list" whose scores are not from TMDB (an add-on's own list): no TMDB logo beside another site's number.
 5. A profile without MDBList next to one with it.
+6. The server answers for a week while its MDBList key is no longer valid.
