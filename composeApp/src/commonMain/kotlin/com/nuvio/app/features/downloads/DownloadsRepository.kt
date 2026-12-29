@@ -1,5 +1,7 @@
 package com.nuvio.app.features.downloads
 
+import com.nuvio.app.core.storage.PlatformLocalAccountDataCleaner
+import com.nuvio.app.core.sync.AccountWrites
 import com.nuvio.app.features.p2p.P2pSettingsRepository
 import com.nuvio.app.features.p2p.buildP2pMagnetUri
 import com.nuvio.app.features.player.SubtitleRequestExtras
@@ -42,6 +44,14 @@ object DownloadsRepository {
     private var hasLoaded = false
     private var nextDownloadOrdinal = 0L
 
+    /**
+     * Taken when the user asks for a download, before anything is looked up or prepared for it. Where the list
+     * goes at a sign-out, the download is then only registered for the account that asked.
+     */
+    internal fun ticket(): Long = if (keepsDownloads) 0L else AccountWrites.ticket()
+
+    private val keepsDownloads get() = PlatformLocalAccountDataCleaner.keepsDownloads
+
     fun ensureLoaded() {
         if (hasLoaded) return
         loadFromDisk()
@@ -69,6 +79,7 @@ object DownloadsRepository {
         }
         try {
             handles.forEach(DownloadsTaskHandle::cancel)
+            handles.forEach(DownloadsTaskHandle::awaitStopped)
             notifyLiveStatusPlatform()
             wipeStorage()
         } finally {
@@ -152,7 +163,10 @@ object DownloadsRepository {
         episodeTitle: String?,
         episodeThumbnail: String?,
         stream: StreamItem,
-    ): DownloadEnqueueResult {
+        account: Long = ticket(),
+    ): DownloadEnqueueResult? {
+        // What is stopped and deleted below to be replaced belongs to the account signed in now.
+        if (!keepsDownloads && !AccountWrites.isCurrent(account)) return null
         ensureLoaded()
 
         val directUrl = stream.playableDirectUrl
@@ -249,7 +263,7 @@ object DownloadsRepository {
             updatedAtEpochMs = now,
         )
 
-        startDownload(item) { items -> listOf(item) + items.filterNot { it.id == existing?.id } }
+        if (!startDownload(item, account) { items -> listOf(item) + items.filterNot { it.id == existing?.id } }) return null
 
         return if (existing != null) {
             DownloadEnqueueResult.Replaced
@@ -292,6 +306,7 @@ object DownloadsRepository {
     }
 
     fun resumeDownload(downloadId: String) {
+        val account = ticket()
         ensureLoaded()
         val item = _uiState.value.items.firstOrNull { it.id == downloadId } ?: return
         if (item.status != DownloadStatus.Paused && item.status != DownloadStatus.Failed) return
@@ -304,7 +319,7 @@ object DownloadsRepository {
         )
 
         stopTransfer(downloadId)
-        startDownload(reset) { items -> items.replacing(reset) }
+        startDownload(reset, account) { items -> items.replacing(reset) }
     }
 
     fun retryDownload(downloadId: String) {
@@ -312,12 +327,13 @@ object DownloadsRepository {
     }
 
     internal fun reattachBackgroundDownload(downloadId: String) {
+        val account = ticket()
         if (!hasLoaded) return
         val item = _uiState.value.items.firstOrNull { it.id == downloadId } ?: return
         stopTransfer(downloadId)
         val restored = DownloadsPlatformDownloader.restoreItem(item)
         if (restored.status == DownloadStatus.Downloading) {
-            startDownload(restored) { items -> items.replacing(restored) }
+            startDownload(restored, account) { items -> items.replacing(restored) }
         } else {
             mutateItem(downloadId) { restored }
         }
@@ -354,14 +370,25 @@ object DownloadsRepository {
         started.forEach { (item, task) -> startTransfer(item, task) }
     }
 
-    /** Puts [item] on the list with [place] and starts it, unless a sign-out is taking the list away. */
-    private fun startDownload(item: DownloadItem, place: (List<DownloadItem>) -> List<DownloadItem>) {
-        val task = synchronized(lock) {
-            if (!publish(place(_uiState.value.items))) return
-            tasks.begin(item.id)
+    /**
+     * Puts [item] on the list with [place] and starts it. False if a sign-out took the list of [account] away, or if
+     * [place] finds nothing to replace, as the item was removed meanwhile.
+     */
+    private fun startDownload(
+        item: DownloadItem,
+        account: Long,
+        place: (List<DownloadItem>) -> List<DownloadItem>,
+    ): Boolean {
+        val register = {
+            synchronized(lock) {
+                val items = place(_uiState.value.items)
+                if (item !in items || !publish(items)) null else tasks.begin(item.id)
+            }
         }
+        val task = (if (keepsDownloads) register() else AccountWrites.write(account, register)) ?: return false
         notifyLiveStatusPlatform()
         startTransfer(item, task)
+        return true
     }
 
     private fun startTransfer(item: DownloadItem, task: DownloadTask) {

@@ -10,7 +10,9 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withTimeoutOrNull
 import java.awt.Desktop
 import java.io.File
 import java.io.FileOutputStream
@@ -71,6 +73,7 @@ internal actual object DownloadsPlatformDownloader {
                         }
                     }
 
+                    currentCoroutineContext().ensureActive()
                     if (destination.exists()) {
                         destination.delete()
                     }
@@ -261,7 +264,14 @@ private class DesktopDownloadsTaskHandle(
     override fun cancel() {
         job.cancel()
     }
+
+    // Windows deletes no file that is still open for writing.
+    override fun awaitStopped() {
+        runBlocking { withTimeoutOrNull(StopTimeoutMs) { job.children.forEach { it.join() } } }
+    }
 }
+
+private const val StopTimeoutMs = 2_000L
 
 private const val MaxTransientRetries = 10
 private const val ProgressIntervalNanos = 1_000_000_000L
