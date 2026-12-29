@@ -227,8 +227,11 @@ object AnimeIdResolver {
         externalId: MediaExternalId,
         known: KnownIds = KnownIds(),
     ): List<ArmEntry> {
+        // A direct number is the title's own. Add-ons and ARM often disagree on the IMDb and TMDB numbers of films,
+        // OVAs and later seasons, so those count only when they are what was looked up.
+        val compared = if (externalId.isDirectAnimeId) known.copy(imdb = null, tmdb = null) else known
         val valid = entries.filter {
-            (it.anilist != null || it.myanimelist != null) && !known.contradicts(it, isMovie)
+            (it.anilist != null || it.myanimelist != null) && !compared.contradicts(it, isMovie)
         }
         if (valid.isEmpty()) return emptyList()
 

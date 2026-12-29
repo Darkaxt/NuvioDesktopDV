@@ -131,6 +131,38 @@ class AnimeReviewsAuditTest {
         val resolved = AnimeIdResolver.resolve(meta("mal:1")) { """{"anilist":30001,"myanimelist":2,"media":"TV"}""" }
         assertEquals(listOf(1), resolved.malIds)
         assertEquals(emptyList(), resolved.anilistIds)
+
+        // For a Kitsu number nothing is left when the answer is about another one.
+        assertTrue(AnimeIdResolver.resolve(meta("kitsu:26")) { """{"anilist":44,"kitsu":27,"media":"TV"}""" }.isEmpty)
+        AnimeIdResolver.clearCache()
+    }
+
+    @Test
+    fun kitsuTitleKeepsItsReviewsWhenItsImdbAndTmdbNumbersDiffer() = runTest {
+        AnimeIdResolver.clearCache()
+        val traktAsked = mutableListOf<String?>()
+        val aniListAsked = mutableListOf<Int>()
+        val repo = CommentsRepositoryImpl(
+            isTraktConnected = { true },
+            activeProfileId = { 1 },
+            fetchTrakt = { title, page, _ ->
+                traktAsked += title.imdbId
+                TraktCommentsPage(listOf(review(1, CommentSource.TRAKT)), page, 1, 1)
+            },
+            resolveAnimeIds = { title ->
+                AnimeIdResolver.resolve(title) {
+                    """{"anilist":44,"myanimelist":45,"kitsu":26,"imdb":"tt9999999","themoviedb":7,"media":"OVA","themoviedb-season":0}"""
+                }
+            },
+            fetchAniList = { ids, _ ->
+                aniListAsked += ids.anilistIds
+                SourceReviewsPage(List(5) { review(it.toLong(), CommentSource.ANILIST) })
+            },
+        )
+        val page = repo.getCommentsPage(meta("kitsu:26", imdbId = "tt2560140"))
+        assertEquals(listOf(44), aniListAsked)
+        assertEquals(6, page.items.size)
+        assertEquals(listOf<String?>("tt2560140"), traktAsked)
         AnimeIdResolver.clearCache()
     }
 }
