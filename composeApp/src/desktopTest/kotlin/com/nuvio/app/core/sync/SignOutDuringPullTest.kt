@@ -39,7 +39,7 @@ class SignOutDuringPullTest {
     @Test
     fun settingsOfTheOldAccountAreNotSaved() = pullAcrossTheCleanUp(
         rpc = "sync_pull_profile_settings_blob",
-        answer = """[{"profile_id":1,"settings_json":{"features":{"meta_screen_settings_payload":"{\"note\":\"$MARK\"}"}}}]""",
+        answer = """[{"profile_id":1,"settings_json":{"features":{"card_depth_style_settings_payload":"{\"note\":\"$MARK\"}"}}}]""",
         pull = { ProfileSettingsSync.pull(1) },
         find = ::savedFiles,
     )
