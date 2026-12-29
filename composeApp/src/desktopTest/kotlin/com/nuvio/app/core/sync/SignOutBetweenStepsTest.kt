@@ -111,6 +111,8 @@ class SignOutBetweenStepsTest {
             }
         },
     ) {
+        // Loaded first, or a later first use would load over the source chosen here.
+        TraktSettingsRepository.ensureLoaded()
         val settings = TraktSettingsRepository.privateField<MutableStateFlow<TrackingSettingsUiState>>("_uiState")
         settings.value = settings.value.copy(watchProgressSource = SOURCE)
         WatchedRepository.updateFullyWatchedSeriesStates(mapOf("series:$SERIES:-1:-1" to true))
