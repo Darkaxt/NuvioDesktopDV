@@ -517,7 +517,7 @@
     <string name="detail_comments_badge_rating">%1$d/10</string>
     <string name="detail_comments_badge_review">Recenzie</string>
     <string name="detail_comments_badge_spoiler">Spoiler</string>
-    <string name="detail_comments_empty">Nu există încă recenzii Trakt disponibile.</string>
+    <string name="detail_comments_empty">Nu există încă recenzii Trakt, AniList, MyAnimeList disponibile.</string>
     <string name="detail_comments_likes">%1$d aprecieri</string>
     <string name="detail_comments_spoiler_card">Acest comentariu conține spoilere.</string>
     <string name="detail_comments_spoiler_hidden_sheet">Acest comentariu conține spoilere și a fost ascuns.</string>
@@ -770,7 +770,7 @@
     <string name="settings_meta_collection">Colecție</string>
     <string name="settings_meta_collection_description">Rând cu colecția înrudită sau franciza respectivă.</string>
     <string name="settings_meta_comments">Comentarii</string>
-    <string name="settings_meta_comments_description">Recenzii de pe Trakt</string>
+    <string name="settings_meta_comments_description">Recenzii de pe Trakt, AniList, MyAnimeList</string>
     <string name="settings_meta_details">Detalii</string>
     <string name="settings_meta_details_description">Durată, stare, lansare, limbă și informații înrudite.</string>
     <string name="settings_meta_hero_trailer_playback">Redare trailer în secțiunea principală</string>
@@ -1042,7 +1042,7 @@
     <string name="settings_trakt_approval_redirect">După aprobare, vei fi redirecționat înapoi în mod automat.</string>
     <string name="settings_trakt_authentication">AUTENTIFICARE</string>
     <string name="settings_trakt_comments">Comentarii</string>
-    <string name="settings_trakt_comments_description">Afișează recenziile Trakt pe paginile de metadate</string>
+    <string name="settings_trakt_comments_description">Afișează recenziile Trakt, AniList, MyAnimeList pe paginile de metadate</string>
     <string name="settings_trakt_connect">Conectează Trakt</string>
     <string name="settings_trakt_connected_as">Conectat ca %1$s</string>
     <string name="settings_trakt_default_user">Utilizator Trakt</string>
@@ -1247,7 +1247,7 @@
     <string name="meta_section_cast_description">Lista cu actorii principali.</string>
     <string name="meta_section_collection_description">Rând cu colecția înrudită sau franciza respectivă.</string>
     <string name="meta_section_collection_title">Colecție</string>
-    <string name="meta_section_comments_description">Secțiunea de comentarii de pe Trakt.</string>
+    <string name="meta_section_comments_description">Secțiunea de comentarii de pe Trakt, AniList, MyAnimeList.</string>
     <string name="meta_section_details_description">Durată, stare, lansare, limbă și informații înrudite.</string>
     <string name="meta_section_details_title">Detalii</string>
     <string name="meta_section_episodes_description">Sezoane și lista de episoade pentru seriale.</string>

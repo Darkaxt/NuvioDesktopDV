@@ -333,7 +333,7 @@
     <string name="detail_comments_badge_rating">%1$d/10</string>
     <string name="detail_comments_badge_review">Κριτική</string>
     <string name="detail_comments_badge_spoiler">Σπόιλερ</string>
-    <string name="detail_comments_empty">Δεν υπάρχουν ακόμα κριτικές Trakt.</string>
+    <string name="detail_comments_empty">Δεν υπάρχουν ακόμα κριτικές Trakt, AniList, MyAnimeList.</string>
     <string name="detail_comments_likes">%1$d μου αρέσει</string>
     <string name="detail_comments_spoiler_card">Αυτό το σχόλιο περιέχει σπόιλερ.</string>
     <string name="detail_comments_spoiler_hidden_sheet">Αυτό το σχόλιο περιέχει σπόιλερ και έχει αποκρυφθεί.</string>
@@ -604,7 +604,7 @@
     <string name="settings_meta_collection">Συλλογή</string>
     <string name="settings_meta_collection_description">Ράγα σχετικής συλλογής ή σειράς.</string>
     <string name="settings_meta_comments">Σχόλια</string>
-    <string name="settings_meta_comments_description">Ενότητα σχολίων Trakt.</string>
+    <string name="settings_meta_comments_description">Ενότητα σχολίων Trakt, AniList, MyAnimeList.</string>
     <string name="settings_meta_details">Λεπτομέρειες</string>
     <string name="settings_meta_details_description">Διάρκεια, κατάσταση, κυκλοφορία, γλώσσα και σχετικές πληροφορίες.</string>
     <string name="settings_meta_episode_cards">Κάρτες επεισοδίων</string>
@@ -907,7 +907,7 @@
     <string name="settings_trakt_approval_redirect">Μετά την έγκριση, θα ανακατευθυνθείτε αυτόματα.</string>
     <string name="settings_trakt_authentication">ΠΙΣΤΟΠΟΙΗΣΗ</string>
     <string name="settings_trakt_comments">Σχόλια</string>
-    <string name="settings_trakt_comments_description">Εμφάνιση σχολίων Trakt στις λεπτομέρειες ταινίας και σειράς</string>
+    <string name="settings_trakt_comments_description">Εμφάνιση σχολίων Trakt, AniList, MyAnimeList στις λεπτομέρειες ταινίας και σειράς</string>
     <string name="settings_trakt_connect">Σύνδεση Trakt</string>
     <string name="settings_trakt_connected_as">Συνδεδεμένος ως %1$s</string>
     <string name="settings_trakt_default_user">Χρήστης Trakt</string>
@@ -1248,7 +1248,7 @@
     <string name="meta_section_cast_description">Λίστα κύριου καστ.</string>
     <string name="meta_section_collection_description">Ράγα σχετικής συλλογής ή σειράς.</string>
     <string name="meta_section_collection_title">Συλλογή</string>
-    <string name="meta_section_comments_description">Ενότητα σχολίων Trakt.</string>
+    <string name="meta_section_comments_description">Ενότητα σχολίων Trakt, AniList, MyAnimeList.</string>
     <string name="meta_section_details_description">Διάρκεια, κατάσταση, κυκλοφορία, γλώσσα και σχετικές πληροφορίες.</string>
     <string name="meta_section_details_title">Λεπτομέρειες</string>
     <string name="meta_section_episodes_description">Σεζόν και λίστα επεισοδίων για σειρές.</string>

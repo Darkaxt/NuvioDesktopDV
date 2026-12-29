@@ -612,7 +612,7 @@
     <string name="detail_comments_badge_rating">%1$d/10</string>
     <string name="detail_comments_badge_review">Recenzija</string>
     <string name="detail_comments_badge_spoiler">Spojler</string>
-    <string name="detail_comments_empty">Još nema dostupnih Trakt recenzija.</string>
+    <string name="detail_comments_empty">Još nema dostupnih Trakt, AniList, MyAnimeList recenzija.</string>
     <string name="detail_comments_likes">%1$d sviđanja</string>
     <string name="detail_comments_spoiler_card">Ovaj komentar sadrži spojlere.</string>
     <string name="detail_comments_spoiler_hidden_sheet">Ovaj komentar sadrži spojlere i sakriven je.</string>
@@ -959,7 +959,7 @@
     <string name="settings_meta_collection">Zbirka</string>
     <string name="settings_meta_collection_description">Povezana zbirka ili franšiza.</string>
     <string name="settings_meta_comments">Komentari</string>
-    <string name="settings_meta_comments_description">Recenzije s Trakta</string>
+    <string name="settings_meta_comments_description">Recenzije s Trakt, AniList, MyAnimeList</string>
     <string name="settings_meta_details">Pojedinosti</string>
     <string name="settings_meta_details_description">Trajanje, status, izlazak, jezik i povezane informacije.</string>
     <string name="settings_meta_hero_trailer_playback">Reprodukcija najave u zaglavlju</string>
@@ -1283,7 +1283,7 @@
     <string name="settings_trakt_approval_redirect">Nakon odobrenja automatski ćete biti preusmjereni natrag.</string>
     <string name="settings_trakt_authentication">AUTENTIFIKACIJA</string>
     <string name="settings_trakt_comments">Komentari</string>
-    <string name="settings_trakt_comments_description">Prikaži Trakt recenzije na stranicama s pojedinostima</string>
+    <string name="settings_trakt_comments_description">Prikaži Trakt, AniList, MyAnimeList recenzije na stranicama s pojedinostima</string>
     <string name="settings_trakt_connect">Poveži Trakt</string>
     <string name="settings_trakt_connected_as">Povezan kao %1$s</string>
     <string name="settings_trakt_default_user">Trakt korisnik</string>
@@ -1586,7 +1586,7 @@
     <string name="meta_section_cast_description">Glavna glumačka postava.</string>
     <string name="meta_section_collection_description">Povezana zbirka ili franšiza.</string>
     <string name="meta_section_collection_title">Zbirka</string>
-    <string name="meta_section_comments_description">Odjeljak komentara s Trakta.</string>
+    <string name="meta_section_comments_description">Odjeljak komentara s Trakt, AniList, MyAnimeList.</string>
     <string name="meta_section_details_description">Trajanje, status, izlazak, jezik i povezane informacije.</string>
     <string name="meta_section_details_title">Pojedinosti</string>
     <string name="meta_section_episodes_description">Sezone i popis epizoda za serije.</string>

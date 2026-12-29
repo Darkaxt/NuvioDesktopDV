@@ -440,16 +440,13 @@ private fun TrackingViewingAndDiscovery(
         SettingsGroupDivider(isTablet = isTablet)
         SettingsSwitchRow(
             title = stringResource(Res.string.settings_trakt_comments),
-            description = listOfNotNull(
-                stringResource(Res.string.settings_trakt_comments_description),
-                connectTraktFirst.takeUnless { traktConnected },
-            ).joinToString("\n"),
+            description = stringResource(Res.string.settings_trakt_comments_description),
             checked = commentsEnabled,
-            enabled = traktConnected,
+            enabled = true,
             isTablet = isTablet,
             onCheckedChange = onCommentsEnabledChange,
         )
-        CommentTranslationSettingRows(isTablet = isTablet, commentsShown = traktConnected && commentsEnabled)
+        CommentTranslationSettingRows(isTablet = isTablet, commentsShown = commentsEnabled)
     }
 
     when (activePicker) {

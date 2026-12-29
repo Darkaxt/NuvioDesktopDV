@@ -467,7 +467,7 @@
     <string name="detail_comments_badge_rating">%1$d/10</string>
     <string name="detail_comments_badge_review">Ulasan</string>
     <string name="detail_comments_badge_spoiler">Spoiler</string>
-    <string name="detail_comments_empty">Belum ada ulasan Trakt tersedia.</string>
+    <string name="detail_comments_empty">Belum ada ulasan Trakt, AniList, MyAnimeList tersedia.</string>
     <string name="detail_comments_likes">%1$d suka</string>
     <string name="detail_comments_spoiler_card">Komentar ini mengandung spoiler.</string>
     <string name="detail_comments_spoiler_hidden_sheet">Komentar ini mengandung spoiler dan telah disembunyikan.</string>
@@ -675,7 +675,7 @@
     <string name="settings_meta_collection">Koleksi</string>
     <string name="settings_meta_collection_description">Baris koleksi atau waralaba terkait.</string>
     <string name="settings_meta_comments">Komentar</string>
-    <string name="settings_meta_comments_description">Ulasan dari Trakt</string>
+    <string name="settings_meta_comments_description">Ulasan dari Trakt, AniList, MyAnimeList</string>
     <string name="settings_meta_details">Detail</string>
     <string name="settings_meta_details_description">Durasi, status, rilis, bahasa, dan info terkait.</string>
     <string name="settings_meta_episode_cards">Kartu Episode</string>
@@ -919,7 +919,7 @@
     <string name="settings_trakt_approval_redirect">Setelah disetujui, Anda akan diarahkan kembali secara otomatis.</string>
     <string name="settings_trakt_authentication">AUTENTIKASI</string>
     <string name="settings_trakt_comments">Komentar</string>
-    <string name="settings_trakt_comments_description">Tampilkan ulasan Trakt di halaman metadata</string>
+    <string name="settings_trakt_comments_description">Tampilkan ulasan Trakt, AniList, MyAnimeList di halaman metadata</string>
     <string name="settings_trakt_connect">Hubungkan Trakt</string>
     <string name="settings_trakt_connected_as">Terhubung sebagai %1$s</string>
     <string name="settings_trakt_default_user">Pengguna Trakt</string>
@@ -1121,7 +1121,7 @@
     <string name="meta_section_cast_description">Daftar pemeran utama.</string>
     <string name="meta_section_collection_description">Baris koleksi atau waralaba terkait.</string>
     <string name="meta_section_collection_title">Koleksi</string>
-    <string name="meta_section_comments_description">Bagian komentar Trakt.</string>
+    <string name="meta_section_comments_description">Bagian komentar Trakt, AniList, MyAnimeList.</string>
     <string name="meta_section_details_description">Durasi, status, rilis, bahasa, dan info terkait.</string>
     <string name="meta_section_details_title">Detail</string>
     <string name="meta_section_episodes_description">Musim dan daftar episode untuk serial.</string>

@@ -613,7 +613,7 @@
     <string name="detail_comments_badge_rating">%1$d/10</string>
     <string name="detail_comments_badge_review">রিভিউ</string>
     <string name="detail_comments_badge_spoiler">স্পয়লার</string>
-    <string name="detail_comments_empty">এখনো কোনো Trakt রিভিউ উপলব্ধ নেই।</string>
+    <string name="detail_comments_empty">এখনো কোনো Trakt, AniList, MyAnimeList রিভিউ উপলব্ধ নেই।</string>
     <string name="detail_comments_likes">%1$dটি লাইক</string>
     <string name="detail_comments_spoiler_card">এই মন্তব্যে স্পয়লার রয়েছে।</string>
     <string name="detail_comments_spoiler_hidden_sheet">এই মন্তব্যে স্পয়লার রয়েছে এবং তা হাইড করা হয়েছে।</string>
@@ -948,7 +948,7 @@
     <string name="settings_meta_collection">কালেকশন</string>
     <string name="settings_meta_collection_description">সম্পর্কিত কালেকশন বা ফ্র্যাঞ্চাইজি রেল।</string>
     <string name="settings_meta_comments">মন্তব্য</string>
-    <string name="settings_meta_comments_description">Trakt থেকে রিভিউ</string>
+    <string name="settings_meta_comments_description">Trakt, AniList, MyAnimeList থেকে রিভিউ</string>
     <string name="settings_meta_details">বিস্তারিত</string>
     <string name="settings_meta_details_description">রানটাইম, স্থিতি, প্রকাশ, ভাষা এবং সম্পর্কিত তথ্য।</string>
     <string name="settings_meta_hero_trailer_playback">হিরো ট্রেলার প্লেব্যাক</string>
@@ -1245,7 +1245,7 @@
     <string name="settings_trakt_approval_redirect">অনুমোদনের পরে, আপনাকে স্বয়ংক্রিয়ভাবে ফিরিয়ে দেওয়া হবে।</string>
     <string name="settings_trakt_authentication">প্রমাণীকরণ</string>
     <string name="settings_trakt_comments">মন্তব্য</string>
-    <string name="settings_trakt_comments_description">মেটাডেটা পৃষ্ঠাগুলোতে Trakt পর্যালোচনা দেখান</string>
+    <string name="settings_trakt_comments_description">মেটাডেটা পৃষ্ঠাগুলোতে Trakt, AniList, MyAnimeList পর্যালোচনা দেখান</string>
     <string name="settings_trakt_connect">Trakt সংযোগ করুন</string>
     <string name="settings_trakt_connected_as">%1$s হিসেবে সংযুক্ত</string>
     <string name="settings_trakt_default_user">Trakt ইউজার</string>
@@ -1534,7 +1534,7 @@
     <string name="meta_section_cast_description">প্রধান কাস্ট তালিকা।</string>
     <string name="meta_section_collection_description">সম্পর্কিত কালেকশন বা ফ্র্যাঞ্চাইজি রেল।</string>
     <string name="meta_section_collection_title">কালেকশন</string>
-    <string name="meta_section_comments_description">Trakt মন্তব্য সেকশন।</string>
+    <string name="meta_section_comments_description">Trakt, AniList, MyAnimeList মন্তব্য সেকশন।</string>
     <string name="meta_section_details_description">রানটাইম, স্থিতি, প্রকাশ, ভাষা এবং সম্পর্কিত তথ্য।</string>
     <string name="meta_section_details_title">বিস্তারিত</string>
     <string name="meta_section_episodes_description">সিরিজের জন্য সিজন এবং পর্বের তালিকা।</string>

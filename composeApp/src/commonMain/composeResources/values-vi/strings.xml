@@ -625,7 +625,7 @@
     <string name="detail_comments_badge_rating">%1$d/10</string>
     <string name="detail_comments_badge_review">Đánh giá</string>
     <string name="detail_comments_badge_spoiler">Nội dung tiết lộ</string>
-    <string name="detail_comments_empty">Chưa có đánh giá trên Trakt</string>
+    <string name="detail_comments_empty">Chưa có đánh giá trên Trakt, AniList, MyAnimeList</string>
     <string name="detail_comments_likes">%1$d lượt thích</string>
     <string name="detail_comments_spoiler_card">Bình luận này có tiết lộ nội dung</string>
     <string name="detail_comments_spoiler_hidden_sheet">Bình luận này có tiết lộ nội dung và đã được ẩn</string>
@@ -1020,7 +1020,7 @@
     <string name="settings_meta_collection">Bộ sưu tập</string>
     <string name="settings_meta_collection_description">Hiển thị bộ sưu tập hoặc thương hiệu liên quan</string>
     <string name="settings_meta_comments">Bình luận</string>
-    <string name="settings_meta_comments_description">Đánh giá và bình luận từ Trakt</string>
+    <string name="settings_meta_comments_description">Đánh giá và bình luận từ Trakt, AniList, MyAnimeList</string>
     <string name="settings_meta_details">Chi tiết</string>
     <string name="settings_meta_details_description">Thời lượng, trạng thái, ngày phát hành, ngôn ngữ và thông tin liên quan</string>
     <string name="settings_meta_hero_trailer_playback">Phát trailer trong Khu vực Nổi bật</string>
@@ -1380,7 +1380,7 @@
     <string name="settings_trakt_approval_redirect">Bạn sẽ được tự động chuyển hướng trở lại sau khi yêu cầu được duyệt</string>
     <string name="settings_trakt_authentication">XÁC THỰC</string>
     <string name="settings_trakt_comments">Bình luận</string>
-    <string name="settings_trakt_comments_description">Hiển thị đánh giá từ Trakt trên các trang siêu dữ liệu</string>
+    <string name="settings_trakt_comments_description">Hiển thị đánh giá từ Trakt, AniList, MyAnimeList trên các trang siêu dữ liệu</string>
     <string name="settings_trakt_connect">Kết nối Trakt</string>
     <string name="settings_trakt_connected_as">Đã kết nối với %1$s</string>
     <string name="settings_trakt_default_user">Người dùng Trakt</string>
@@ -1703,7 +1703,7 @@
     <string name="meta_section_cast_description">Danh sách diễn viên chính</string>
     <string name="meta_section_collection_description">Bộ sưu tập hoặc nội dung liên quan</string>
     <string name="meta_section_collection_title">Bộ sưu tập</string>
-    <string name="meta_section_comments_description">Bình luận từ Trakt</string>
+    <string name="meta_section_comments_description">Bình luận từ Trakt, AniList, MyAnimeList</string>
     <string name="meta_section_details_description">Thời lượng, trạng thái, ngày phát hành, ngôn ngữ và thông tin liên quan</string>
     <string name="meta_section_details_title">Chi tiết</string>
     <string name="meta_section_episodes_description">Danh sách mùa và tập phim của loạt phim</string>

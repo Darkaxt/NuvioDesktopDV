@@ -471,7 +471,7 @@
     <string name="detail_comments_badge_rating">%1$d/10</string>
     <string name="detail_comments_badge_review">Recenzja</string>
     <string name="detail_comments_badge_spoiler">Spoiler</string>
-    <string name="detail_comments_empty">Brak recenzji Trakt.</string>
+    <string name="detail_comments_empty">Brak recenzji Trakt, AniList, MyAnimeList.</string>
     <string name="detail_comments_likes">%1$d polubień</string>
     <string name="detail_comments_spoiler_card">Ten komentarz zawiera spoilery.</string>
     <string name="detail_comments_spoiler_hidden_sheet">Ten komentarz zawiera spoilery i został ukryty.</string>
@@ -725,7 +725,7 @@
     <string name="settings_meta_collection">Kolekcja</string>
     <string name="settings_meta_collection_description">Powiązana kolekcja lub seria filmów.</string>
     <string name="settings_meta_comments">Komentarze</string>
-    <string name="settings_meta_comments_description">Sekcja komentarzy Trakt.</string>
+    <string name="settings_meta_comments_description">Sekcja komentarzy Trakt, AniList, MyAnimeList.</string>
     <string name="settings_meta_details">Szczegóły</string>
     <string name="settings_meta_details_description">Czas trwania, status, premiera, język i powiązane informacje.</string>
     <string name="settings_meta_episode_cards">Karty odcinków</string>
@@ -995,7 +995,7 @@
     <string name="settings_trakt_approval_redirect">Po zatwierdzeniu zostaniesz automatycznie przekierowany z powrotem.</string>
     <string name="settings_trakt_authentication">UWIERZYTELNIANIE</string>
     <string name="settings_trakt_comments">Komentarze</string>
-    <string name="settings_trakt_comments_description">Pokaż komentarze Trakt na stronach filmów i seriali</string>
+    <string name="settings_trakt_comments_description">Pokaż komentarze Trakt, AniList, MyAnimeList na stronach filmów i seriali</string>
     <string name="settings_trakt_connect">Połącz Trakt</string>
     <string name="settings_trakt_connected_as">Połączono jako %1$s</string>
     <string name="settings_trakt_default_user">Użytkownik Trakt</string>
@@ -1190,7 +1190,7 @@
     <string name="meta_section_cast_description">Lista głównej obsady.</string>
     <string name="meta_section_collection_description">Powiązana kolekcja lub seria filmów.</string>
     <string name="meta_section_collection_title">Kolekcja</string>
-    <string name="meta_section_comments_description">Sekcja komentarzy Trakt.</string>
+    <string name="meta_section_comments_description">Sekcja komentarzy Trakt, AniList, MyAnimeList.</string>
     <string name="meta_section_details_description">Czas trwania, status, premiera, język i powiązane informacje.</string>
     <string name="meta_section_details_title">Szczegóły</string>
     <string name="meta_section_episodes_description">Sezony i lista odcinków dla seriali.</string>
