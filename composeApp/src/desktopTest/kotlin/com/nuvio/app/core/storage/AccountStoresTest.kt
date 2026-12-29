@@ -43,7 +43,7 @@ class AccountStoresTest {
 
     @Test
     fun everythingThatAProfileChangeReloadsIsCleared() {
-        val cleared = Regex("""\b(\w+)\.(?:clear|reset)\w*\(""").findAll(source("commonMain", "LocalAccountDataCleaner.kt"))
+        val cleared = Regex("""\b(\w+)\.(?:clear|reset|runAccountStorageWipe)\w*\(""").findAll(source("commonMain", "LocalAccountDataCleaner.kt"))
             .map { it.groupValues[1] }.toSet()
         // By MdbListTracker, which the registry clears, and by ProfileSettingsSync.
         val byOthers = setOf("MdbListSettingsRepository", "ProviderCredentialSync")
