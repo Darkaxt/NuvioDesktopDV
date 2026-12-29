@@ -50,7 +50,10 @@ internal fun Map<MdbListTitleRef, MdbListTitleScores>.withAnswers(
 private val imdbIdPattern = Regex("(?:imdb:)?(tt[0-9]+)(?::.*)?", RegexOption.IGNORE_CASE)
 private val tmdbIdPattern = Regex("tmdb:([0-9]+)", RegexOption.IGNORE_CASE)
 
-/** Null without a sure number. Titles of media servers bring theirs in [MetaPreview.externalIds]. */
+/**
+ * Null without a sure number. The number that opens the title comes first, as its page and the hero know that one too;
+ * titles of media servers, which open by an id of the server, bring theirs in [MetaPreview.externalIds].
+ */
 internal fun MetaPreview.mdbListRef(): MdbListTitleRef? = mdbListRef(id, type, externalIds)
 
 internal fun mdbListRef(id: String, type: String, externalIds: TrackingExternalIds? = null): MdbListTitleRef? {
@@ -60,14 +63,13 @@ internal fun mdbListRef(id: String, type: String, externalIds: TrackingExternalI
         "collection" -> return null
         else -> null
     }
-    val imdbId = imdbId(id) ?: externalIds?.imdb?.let(::imdbId)
-    if (imdbId != null) return MdbListTitleRef("imdb", mediaType ?: "show", imdbId)
+    fun imdb(value: String?) = value?.let(::imdbId)?.let { MdbListTitleRef("imdb", mediaType ?: "show", it) }
     // A TMDB number means one title as a film and another one as a series.
-    if (mediaType == null) return null
-    val tmdbId = tmdbIdPattern.matchEntire(id.trim())?.groupValues?.get(1)
-        ?: externalIds?.tmdb?.takeIf { it > 0 }?.toString()
-        ?: return null
-    return MdbListTitleRef("tmdb", mediaType, tmdbId)
+    fun tmdb(value: String?) = value?.let { number -> mediaType?.let { MdbListTitleRef("tmdb", it, number) } }
+    return imdb(id)
+        ?: tmdb(tmdbIdPattern.matchEntire(id.trim())?.groupValues?.get(1))
+        ?: imdb(externalIds?.imdb)
+        ?: tmdb(externalIds?.tmdb?.takeIf { it > 0 }?.toString())
 }
 
 private fun imdbId(value: String): String? =

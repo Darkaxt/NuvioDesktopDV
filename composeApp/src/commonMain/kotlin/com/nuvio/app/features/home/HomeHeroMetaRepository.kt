@@ -97,7 +97,7 @@ internal object HomeHeroMetaRepository {
         details: suspend () -> MetaDetails?,
     ): MdbListTitleRef? {
         if (settings.enabledProvidersInPriorityOrder().isEmpty()) return null
-        val preview = MetaDetails(id = item.id, type = item.type, name = item.name)
+        val preview = MetaDetails(id = item.id, type = item.type, name = item.name, externalIds = item.externalIds)
         return MdbListMetadataService.titleRef(preview, item.id)
             ?: details()?.let { MdbListMetadataService.titleRef(it, item.id) }
     }

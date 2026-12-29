@@ -219,6 +219,7 @@ internal object ServerCatalog {
 
     suspend fun details(ref: ServerItemRef): ServerItemDetails =
         ServerRepository.call(ref.connectionId) { provider, session -> provider.details(session, ref.itemId) }
+            .let { it.copy(meta = it.meta.copy(externalIds = it.externalIds.takeIf { ids -> ids.hasAny })) }
 
     private fun homeKey(connectionId: String, libraryId: String) = "$HOME_KEY_PREFIX$connectionId:$libraryId"
 

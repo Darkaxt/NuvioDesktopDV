@@ -9,6 +9,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import com.nuvio.app.features.details.MetaDetails
+import com.nuvio.app.features.details.MetaExternalRating
+import com.nuvio.app.features.home.MetaPreview
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -33,6 +35,19 @@ internal fun rememberLiveScores(titles: List<MdbListTitleRef>): Map<MdbListTitle
 private fun Map<MdbListTitleRef, MdbListTitleScores>.of(titles: List<MdbListTitleRef>) =
     titles.mapNotNull { title -> get(title)?.let { title to it } }.toMap()
 
+/** The ratings of [item] that the store has already; nothing is asked, and the title does not count as opened. */
+@Composable
+internal fun rememberStoredRatings(item: MetaPreview): List<MetaExternalRating> {
+    val settings by remember {
+        MdbListSettingsRepository.ensureLoaded()
+        MdbListSettingsRepository.uiState
+    }.collectAsState()
+    val title = remember(item) { item.mdbListRef() }
+    val state by LocalPosterScoresSource.current.state.collectAsState()
+    if (title == null || !settings.isActive) return emptyList()
+    return state.scores[title]?.ratings(settings.enabledProvidersInPriorityOrder()).orEmpty()
+}
+
 /**
  * The title of an open page with the newest scores, also those that come after it was loaded. The page asks
  * for new scores when it is opened, and not again on the way back to it.
@@ -44,7 +59,7 @@ internal fun MetaDetails?.withLiveScores(itemId: String): MetaDetails? {
         MdbListSettingsRepository.ensureLoaded()
         MdbListSettingsRepository.uiState
     }.collectAsState()
-    val title = remember(meta?.id, meta?.type, meta?.imdbId, itemId, settings) {
+    val title = remember(meta?.id, meta?.type, meta?.imdbId, meta?.externalIds, itemId, settings) {
         meta?.takeIf { MdbListMetadataService.shouldFetchForMeta(it, itemId, settings) }
             ?.let { MdbListMetadataService.titleRef(it, itemId) }
     }

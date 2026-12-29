@@ -2,6 +2,7 @@ package com.nuvio.app.features.details
 
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.streams.StreamItem
+import com.nuvio.app.features.tracking.TrackingExternalIds
 
 data class MetaDetails(
     val id: String,
@@ -40,6 +41,8 @@ data class MetaDetails(
     val links: List<MetaLink> = emptyList(),
     val seasonPosters: Map<Int, String> = emptyMap(),
     val videos: List<MetaVideo> = emptyList(),
+    /** The numbers a media server gives for its title; [id] only opens it there. */
+    val externalIds: TrackingExternalIds? = null,
 )
 
 enum class MoreLikeThisSource {
