@@ -316,13 +316,19 @@ fun MetaDetailsScreen(
         TraktCommentsSettings.ensureLoaded()
         TraktCommentsSettings.enabled
     }.collectAsStateWithLifecycle()
-    var comments by remember(type, id, shuffleProfileId) { mutableStateOf<List<TraktCommentReview>>(emptyList()) }
-    var commentsCurrentPage by remember(type, id, shuffleProfileId) { mutableIntStateOf(0) }
-    var commentsPageCount by remember(type, id, shuffleProfileId) { mutableIntStateOf(0) }
-    var isCommentsLoading by remember(type, id, shuffleProfileId) { mutableStateOf(false) }
-    var isCommentsLoadingMore by remember(type, id, shuffleProfileId) { mutableStateOf(false) }
-    var commentsError by remember(type, id, shuffleProfileId) { mutableStateOf<String?>(null) }
-    var selectedComment by remember(type, id, shuffleProfileId) { mutableStateOf<TraktCommentReview?>(null) }
+    val commentsState = rememberDetailCommentsState(
+        type = type,
+        id = id,
+        profileId = shuffleProfileId,
+        traktConnected = traktAuthUiState.mode == TraktConnectionMode.CONNECTED,
+    )
+    var comments by commentsState.comments
+    var commentsCurrentPage by commentsState.currentPage
+    var commentsPageCount by commentsState.pageCount
+    var isCommentsLoading by commentsState.isLoading
+    var isCommentsLoadingMore by commentsState.isLoadingMore
+    var commentsError by commentsState.error
+    var selectedComment by commentsState.selected
     val detailsScope = rememberCoroutineScope()
     var showLibraryListPicker by remember(type, id) { mutableStateOf(false) }
     var pickerTabs by remember(type, id) { mutableStateOf<List<TrackingLibraryTab>>(emptyList()) }
@@ -408,12 +414,9 @@ fun MetaDetailsScreen(
         }
     }
 
-    LaunchedEffect(displayedMeta?.id, shouldShowComments, deferredMetaWorkAllowed, shuffleProfileId) {
+    LaunchedEffect(displayedMeta?.id, shouldShowComments, deferredMetaWorkAllowed, commentsState) {
         if (displayedMeta == null || !shouldShowComments) {
-            comments = emptyList()
-            commentsCurrentPage = 0
-            commentsPageCount = 0
-            commentsError = null
+            commentsState.clear()
             return@LaunchedEffect
         }
         if (!deferredMetaWorkAllowed) return@LaunchedEffect
@@ -2045,7 +2048,7 @@ fun MetaDetailsScreen(
                             onPendingChange = { pendingTrackingRemoval = it },
                         )
 
-                        selectedComment?.let { comment ->
+                        commentsState.open?.let { comment ->
                             val commentIndex = comments.indexOfFirst { it.uniqueKey == comment.uniqueKey }.coerceAtLeast(0)
                             CommentDetailSheet(
                                 comment = comment,
