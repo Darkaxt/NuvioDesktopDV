@@ -23,6 +23,9 @@ private const val SOURCE_TIMEOUT_MS = 8_000L
 private const val DEFAULT_RATE_LIMIT_COOLDOWN_MS = 60_000L
 private const val MAL_FALLBACK_THRESHOLD = 5
 
+// One hanging page can be that season's fault. After the second the service itself hangs.
+private const val MAX_MAL_HANGS = 2
+
 internal class CommentsRepositoryImpl(
     // Only whether there is a login: renewing it is part of Trakt's own request and time.
     private val isTraktConnected: suspend () -> Boolean = {
@@ -65,10 +68,12 @@ internal class CommentsRepositoryImpl(
     ): TraktCommentsPage {
         if (!AnimeIdResolver.isAnimeCandidate(meta)) return getTraktOnlyPage(meta, page, forceRefresh)
 
-        var result = getCombinedPage(meta, page, forceRefresh, profileId)
+        // Every page of MyAnimeList is tried once before one that failed is asked again by a retry.
+        val malFailures = linkedMapOf<MalPage, Throwable>()
+        var result = getCombinedPage(meta, page, forceRefresh, profileId, malFailures)
         // A page can end with nothing found while seasons are left. The title page would take that for "no reviews".
         while (result.items.isEmpty() && result.currentPage < result.pageCount && profileId == activeProfileId()) {
-            val next = getCombinedPage(meta, result.currentPage + 1, forceRefresh = false, profileId)
+            val next = getCombinedPage(meta, result.currentPage + 1, forceRefresh = false, profileId, malFailures)
             if (next.currentPage <= result.currentPage) break
             result = next
         }
@@ -97,9 +102,12 @@ internal class CommentsRepositoryImpl(
         requestedPage: Int,
         forceRefresh: Boolean,
         profileId: Int,
+        malFailures: MutableMap<MalPage, Throwable>,
     ): TraktCommentsPage {
         val traktConnected = isTraktConnected()
-        val cacheKey = "$profileId|${meta.type.lowercase()}|${meta.id}|$traktConnected"
+        // A number that became known since can rule out what was found without it.
+        val knownIds = AnimeIdResolver.knownIds(meta)
+        val cacheKey = "$profileId|${meta.type.lowercase()}|${meta.id}|$knownIds|$traktConnected"
         // Combined page N always starts from the position stored after page N-1.
         val (page, knownStart) = stateMutex.withLock {
             if (forceRefresh) cache.remove(cacheKey)
@@ -109,7 +117,7 @@ internal class CommentsRepositoryImpl(
         }
         val start = knownStart ?: SourceCursors(traktNextPage = if (traktConnected) 1 else null)
 
-        val outcome = fetchAnimeCombined(meta, page, forceRefresh, start)
+        val outcome = fetchAnimeCombined(meta, page, forceRefresh, start, malFailures)
 
         // Do not store results under a profile that is no longer active.
         if (profileId == activeProfileId()) {
@@ -141,6 +149,7 @@ internal class CommentsRepositoryImpl(
         combinedPage: Int,
         forceRefresh: Boolean,
         cursors: SourceCursors,
+        malFailures: MutableMap<MalPage, Throwable>,
     ): CombinedOutcome = coroutineScope {
         val hasDirectTraktId = TraktCommentsRepository.resolveDirectPathId(meta) != null ||
             TraktCommentsRepository.resolveTmdbCandidate(meta) != null
@@ -175,7 +184,7 @@ internal class CommentsRepositoryImpl(
         val malPending = cursors.malPending
             ?: lookup.ids.malIds.map { MalPage(it) }.takeIf { it.isNotEmpty() || lookup.error == null }
         val malResult = if (malUsed && !malPending.isNullOrEmpty()) {
-            fetchMyAnimeListPart(malPending, lookup.ids.fallbackSeasonLabelsByMalId() + seasonTitles)
+            fetchMyAnimeListPart(malPending, lookup.ids.fallbackSeasonLabelsByMalId() + seasonTitles, malFailures)
         } else {
             null
         }
@@ -210,7 +219,7 @@ internal class CommentsRepositoryImpl(
 
         // An error counts when nothing was found, unless a source got further and the next page goes on from there.
         val goesOn = (aniListPage != null && nextCursors.aniListNext != null) ||
-            (malResult != null && malResult.finishedPages > 0 && malResult.pending.isNotEmpty())
+            (malResult != null && malResult.gotFurther && !malFailures.serviceHangs && malResult.pending.any { it !in malFailures })
         if (combined.isEmpty() && firstError != null && !goesOn) throw firstError
 
         val itemCount = (traktPage?.itemCount ?: 0) + (aniListPage?.itemCount ?: 0) + malResult?.items.orEmpty().size
@@ -271,10 +280,28 @@ internal class CommentsRepositoryImpl(
             SourceOutcome(error = IllegalStateException("AniList timed out", e))
         }
 
-    /** MyAnimeList keeps its own time, as its finished pages count also when a later one is too slow. */
-    private suspend fun fetchMyAnimeListPart(pending: List<MalPage>, seasonLabels: Map<Int, String>): MalFetchResult {
+    /** A refusal (429) stops the questions; a failed page only makes room for the next one. */
+    private val MalFetchResult.gotFurther: Boolean
+        get() = finishedPages > 0 || (failed.isNotEmpty() && rateLimited == null)
+
+    private val Map<MalPage, Throwable>.serviceHangs: Boolean
+        get() = values.count { it is MalHangException } >= MAX_MAL_HANGS
+
+    /**
+     * MyAnimeList keeps its own time, as its finished pages count also when a later one is too slow. Pages in
+     * [failures] are left out and stay pending; those that fail now are added.
+     */
+    private suspend fun fetchMyAnimeListPart(
+        allPending: List<MalPage>,
+        seasonLabels: Map<Int, String>,
+        failures: MutableMap<MalPage, Throwable>,
+    ): MalFetchResult {
+        val (failedBefore, pending) = allPending.partition { it in failures }
+        if (pending.isEmpty() || failures.serviceHangs) {
+            return MalFetchResult(emptyList(), error = failures.values.first(), pending = allPending)
+        }
         checkRateLimitCooldown(CommentSource.MYANIMELIST)?.let {
-            return MalFetchResult(emptyList(), error = it, pending = pending)
+            return MalFetchResult(emptyList(), error = it, pending = allPending)
         }
         val result = try {
             fetchMyAnimeList(pending, seasonLabels, sourceTimeoutMs)
@@ -287,7 +314,8 @@ internal class CommentsRepositoryImpl(
             MalFetchResult(emptyList(), error = e, pending = pending)
         }
         result.rateLimited?.let { recordRateLimit(CommentSource.MYANIMELIST, it.retryAfterSeconds) }
-        return result
+        failures += result.failed
+        return result.copy(pending = result.pending + failedBefore)
     }
 
     private data class SourceOutcome<T>(

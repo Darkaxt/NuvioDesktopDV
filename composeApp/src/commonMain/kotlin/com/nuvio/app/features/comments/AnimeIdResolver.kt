@@ -80,12 +80,19 @@ internal data class ResolvedAnimeIds(
     val malIds: List<Int> get() = entries.mapNotNull { it.myanimelist }.distinct()
     val isEmpty: Boolean get() = anilistIds.isEmpty() && malIds.isEmpty()
 
-    /** The seasons as AniList is asked for them, one batch after another. */
-    fun aniListBatches(): List<ResolvedAnimeIds> =
-        entries.filter { it.anilist != null }.distinctBy { it.anilist }
-            .ifEmpty { entries.distinctBy { it.myanimelist } }
-            .chunked(ANILIST_SEASONS_PER_BATCH)
+    /**
+     * The seasons as AniList is asked for them, one batch after another: first those with an AniList number, then
+     * those it can only find by their MyAnimeList number, as one question takes one kind of number.
+     */
+    fun aniListBatches(): List<ResolvedAnimeIds> {
+        val byAniList = entries.filter { it.anilist != null }.distinctBy { it.anilist }
+        val covered = entries.filter { it.anilist != null }.mapNotNull { it.myanimelist }.toSet()
+        val byMyAnimeList = entries
+            .filter { it.anilist == null && it.myanimelist != null && it.myanimelist !in covered }
+            .distinctBy { it.myanimelist }
+        return (byAniList.chunked(ANILIST_SEASONS_PER_BATCH) + byMyAnimeList.chunked(ANILIST_SEASONS_PER_BATCH))
             .map { copy(entries = it) }
+    }
 
     /**
      * IMDb id from ARM that fits the title's kind, for Trakt lookup when the title only has an anime id.
