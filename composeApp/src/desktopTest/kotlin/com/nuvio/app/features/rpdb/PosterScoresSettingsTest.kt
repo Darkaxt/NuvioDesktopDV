@@ -126,6 +126,31 @@ class PosterScoresSettingsTest {
         }
     }
 
+    /** A fresh device gets an older app's settings first and MDBList's key after them. */
+    @Test
+    fun aKeyThatArrivesAfterTheRestoredSettingsStillCounts() {
+        MdbListSettingsStorage.saveEnabled(true)
+        load()
+        restoreFromOlderApp(true)
+        assertEquals(RATING_SERVICE, choice)
+        assertNull(RpdbSettingsStorage.loadChoice())
+        MdbListSettingsRepository.setApiKey("made-up")
+        RpdbSettingsRepository.onKeysSynchronized()
+        assertEquals(OWN_LABELS, choice)
+        assertEquals(OWN_LABELS, RpdbSettingsStorage.loadChoice())
+
+        // No key came with the keys: MDBList is not active, and the choice is made.
+        freshProfile()
+        MdbListSettingsStorage.saveEnabled(true)
+        load()
+        restoreFromOlderApp(true)
+        RpdbSettingsRepository.onKeysSynchronized()
+        assertEquals(RATING_SERVICE, RpdbSettingsStorage.loadChoice())
+        MdbListSettingsRepository.setApiKey("made-up")
+        load()
+        assertEquals(RATING_SERVICE, choice)
+    }
+
     @Test
     fun aSwitchNeverUsedFollowsMdbListAndAStoredOffDoesNot() {
         assertEquals(OFF, choice)

@@ -71,7 +71,7 @@ private fun BoxScope.PosterScoresOverlay(
     val state by source.state.collectAsState()
     if (title != null && sites.isNotEmpty()) {
         LaunchedEffect(source, title, loadedAround, state.session) {
-            withContext(Dispatchers.Default) { source.want(listOf(title), loadedAround.refs) }
+            withContext(Dispatchers.Default) { source.show(listOf(title), loadedAround.refs) }
         }
     }
     val shown = posterScores(title?.let { state.scores[it] }?.scores.orEmpty(), sites, listScore)

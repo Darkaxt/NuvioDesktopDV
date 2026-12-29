@@ -68,7 +68,7 @@ class HomeHeroMetaRepositoryTest {
     fun `ratings attach without full meta`() {
         val ratings = listOf(MetaExternalRating(source = "imdb", value = 8.4))
 
-        val merged = preview.withHeroMeta(HomeHeroMeta(ratings = ratings))
+        val merged = preview.withHeroMeta(HomeHeroMeta(), ratings)
 
         assertEquals(ratings, merged.externalRatings)
         assertEquals("7.1", merged.imdbRating)

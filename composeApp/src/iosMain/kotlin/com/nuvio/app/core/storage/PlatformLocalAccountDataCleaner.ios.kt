@@ -54,6 +54,8 @@ internal actual object PlatformLocalAccountDataCleaner {
         "hide_torrent_stats",
         "mdblist_enabled",
         "mdblist_api_key",
+        "scores_server_address",
+        "scores_server_key",
         "mdblist_use_imdb",
         "mdblist_use_tmdb",
         "mdblist_use_tomatoes",

@@ -23,10 +23,6 @@ object MdbListMetadataService {
         PROVIDER_MAL,
     )
 
-    private val ratingsRepository = lazy {
-        MdbListRatingsRepository(MdbListTracker.ratings, onAnswer = MdbListScoresRepository::accept)
-    }
-    private val repository by ratingsRepository
     private val imdbRegex = Regex("tt\\d+")
 
     fun shouldFetchForMeta(
@@ -36,40 +32,37 @@ object MdbListMetadataService {
     ): Boolean {
         if (!settings.isActive) return false
         if (settings.enabledProvidersInPriorityOrder().isEmpty()) return false
-        return extractImdbId(meta.id) != null || extractImdbId(fallbackItemId) != null || extractImdbId(meta.imdbId) != null
+        return titleRef(meta, fallbackItemId) != null
     }
 
     suspend fun enrichMeta(
         meta: MetaDetails,
         fallbackItemId: String,
         settings: MdbListSettings,
+        /** The page of this one title was opened, so its scores should be new. */
+        opened: Boolean = false,
     ): MetaDetails {
         if (!shouldFetchForMeta(meta, fallbackItemId, settings)) {
             return meta.copy(externalRatings = emptyList())
         }
-        val credential = settings.credential ?: return meta.copy(externalRatings = emptyList())
-
-        val imdbId = extractImdbId(meta.id)
-            ?: extractImdbId(fallbackItemId)
-            ?: extractImdbId(meta.imdbId)
-            ?: return meta.copy(externalRatings = emptyList())
-        val mediaType = toMdbListMediaType(meta.type)
-        val enabledProviders = settings.enabledProvidersInPriorityOrder()
-
-        val ratings = repository.getRatings(
-            imdbId = imdbId,
-            mediaType = mediaType,
-            credential = credential,
-            providers = enabledProviders,
-        )
-
-        return meta.copy(externalRatings = ratings)
+        val scores = titleRef(meta, fallbackItemId)?.let { MdbListScoresRepository.answer(it, opened) }
+        return meta.copy(externalRatings = scores?.ratings(settings.enabledProvidersInPriorityOrder()).orEmpty())
     }
 
     fun clearCache() {
-        if (ratingsRepository.isInitialized()) repository.clearCache()
         MdbListScoresRepository.clear()
     }
+
+    /** The title as its posters are asked about too, so that a poster and the title's page show the same scores. */
+    internal fun titleRef(meta: MetaDetails, fallbackItemId: String): MdbListTitleRef? {
+        (extractImdbId(meta.id) ?: extractImdbId(fallbackItemId))?.let { return imdbRef(meta, it) }
+        return mdbListRef(meta.id, meta.type)
+            ?: mdbListRef(fallbackItemId, meta.type)
+            ?: extractImdbId(meta.imdbId)?.let { imdbRef(meta, it) }
+    }
+
+    private fun imdbRef(meta: MetaDetails, imdbId: String) =
+        MdbListTitleRef("imdb", toMdbListMediaType(meta.type), imdbId)
 
     private fun extractImdbId(value: String?): String? {
         if (value.isNullOrBlank()) return null

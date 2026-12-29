@@ -8,16 +8,20 @@ import kotlinx.coroutines.launch
 
 /** The one [MdbListScoresStore] of the app, for the profile and account in use. */
 internal object MdbListScoresRepository {
+    /** The profile's scores server, for the settings too. */
+    val server = MdbListServerSource(MdbListServerNetwork())
+
     private val lazyStore = lazy {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         MdbListScoresStore(
             sources = listOf(
+                server,
                 MdbListDirectSource(MdbListTracker.ratings, MdbListTracker.quota, MdbListTracker.store::quotaAccounts),
             ),
             disk = MdbListScoresDisk(PlatformMdbListScoresStorage),
             scope = scope,
-            credential = { MdbListSettingsRepository.snapshot().takeIf { it.isActive }?.credential },
-            accountName = { MdbListTracker.store.quotaAccounts(it).firstOrNull() },
+            access = { MdbListSettingsRepository.snapshot().scoresAccess() },
+            accountName = { it.accountName(MdbListTracker.store::quotaAccounts) },
         ).also { store ->
             scope.launch { MdbListSettingsRepository.uiState.collect { store.sync() } }
         }
@@ -30,18 +34,16 @@ internal object MdbListScoresRepository {
     val scores: StateFlow<Map<MdbListTitleRef, MdbListTitleScores>>
         get() = store.scores
 
-    fun want(visible: List<MdbListTitleRef>, loadedAround: List<MdbListTitleRef>) = store.want(visible, loadedAround)
+    suspend fun show(visible: List<MdbListTitleRef>, loadedAround: List<MdbListTitleRef>): Nothing =
+        store.show(visible, loadedAround)
+
+    suspend fun showFilterBar(): Nothing = store.showFilterBar()
 
     fun request(titles: List<MdbListTitleRef>) = store.request(titles)
 
     fun retry() = store.retry()
 
-    fun accept(
-        credential: MdbListRatingsCredential,
-        asked: List<MdbListTitleRef>,
-        answers: List<MdbListTitleAnswer>,
-        askedAtEpochMs: Long,
-    ) = store.accept(credential, asked, answers, askedAtEpochMs)
+    suspend fun answer(title: MdbListTitleRef, opened: Boolean): MdbListTitleScores? = store.answer(title, opened)
 
     fun clear() {
         if (!lazyStore.isInitialized()) return

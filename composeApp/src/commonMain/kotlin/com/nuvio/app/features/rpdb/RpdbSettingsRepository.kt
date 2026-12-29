@@ -74,6 +74,11 @@ object RpdbSettingsRepository {
         if (hasLoaded) settle() else loadFromDisk()
     }
 
+    /** The account's keys are here, so a missing key of MDBList is not on its way any more. */
+    internal fun onKeysSynchronized() {
+        if (hasLoaded) settle(areKeysHere = true)
+    }
+
     private fun loadFromDisk() {
         hasLoaded = true
         stored = RpdbSettingsStorage.loadChoice()
@@ -84,8 +89,9 @@ object RpdbSettingsRepository {
     }
 
     /** Applies L3a and keeps its result, except where that still follows MDBList. */
-    private fun settle() {
-        val decision = inputs().decide()
+    private fun settle(areKeysHere: Boolean = false) {
+        val inputs = inputs()
+        val decision = (if (areKeysHere) inputs.copy(mdbListAwaitsKey = false) else inputs).decide()
         if (stored == null && decision.isSettled) {
             stored = decision.choice
             RpdbSettingsStorage.saveChoice(decision.choice)
@@ -105,12 +111,16 @@ object RpdbSettingsRepository {
         }
     }
 
-    private fun inputs() = PosterScoresInputs(
-        stored = stored,
-        rpdbSwitch = rpdbSwitch,
-        hasRatingAddress = CustomPosterUrlRepository.hasRatingAddress(),
-        mdbListActive = MdbListSettingsRepository.snapshot().isActive,
-    )
+    private fun inputs(): PosterScoresInputs {
+        val mdbList = MdbListSettingsRepository.snapshot()
+        return PosterScoresInputs(
+            stored = stored,
+            rpdbSwitch = rpdbSwitch,
+            hasRatingAddress = CustomPosterUrlRepository.hasRatingAddress(),
+            mdbListActive = mdbList.isActive,
+            mdbListAwaitsKey = mdbList.enabled && !mdbList.isActive,
+        )
+    }
 
     private fun publish() = synchronized(publishLock) {
         val inputs = inputs()

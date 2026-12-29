@@ -169,9 +169,11 @@ class MdbListScoresStoreTest {
         device.store.want(byImdb, byImdb)
         settle()
         now += 1_000
-        val answer = MdbListTitleAnswer(mapOf("imdb" to "tt1", "tmdb" to "7"), mapOf("trakt" to 91), "R")
-        device.store.accept(MdbListRatingsCredential.ApiKey("key-one"), byImdb, listOf(answer), now)
-        device.store.accept(MdbListRatingsCredential.ApiKey("other"), byImdb, listOf(answer.copy(scores = emptyMap())), now)
+        // The title page does not wait for the question of the posters.
+        server.beforeAnswer = {}
+        server.body = { """[{"ids":{"imdb":"tt1","tmdb":7},"certification":"R","ratings":[{"source":"trakt","value":91}]}]""" }
+        assertEquals(91, device.store.answer(byImdb[0], opened = true)?.scores?.get("trakt"))
+        server.body = null
         gate.complete(Unit)
         settle()
 
@@ -248,46 +250,36 @@ class MdbListScoresStoreTest {
 
         sources.first = { throw IOException("down") }
         assertEquals(70, sources.show(2))
+        // Posters leave a source that failed alone for a while, but not the others.
+        assertEquals(70, sources.show(3))
+        assertEquals(listOf("first", "first", "second", "second"), sources.asked)
+        sources.asked.clear()
+        now += MdbListScoresStore.FIRST_PAUSE_MS
         for ((next, expected) in listOf(
             MdbListNextSource.ALWAYS to 70, MdbListNextSource.NEVER to null, MdbListNextSource.OPENED_ONLY to null,
         )) {
             sources.first = { reply(it, MdbListTitleState.UNAVAILABLE, null, next) }
             assertEquals(expected, sources.show(10 + next.ordinal), "$next")
         }
-        assertEquals(listOf("first", "second", "first", "second", "first", "first"), sources.asked.drop(1))
+        assertEquals(listOf("first", "second", "first", "first"), sources.asked)
     }
 
     @Test
-    fun onlyTheTitlesLeftOpenGoToTheNextSource() = runTest {
+    fun onlyTheTitlesLeftOpenGoToTheNextSourceAndPendingOnesNever() = runTest {
         val sources = TwoSources(this)
         sources.first = { question ->
             val (known, open) = question.titles.partition { it.id == "tt1" }
             MdbListScoresReply(
                 known.associateWith { MdbListTitleReply(MdbListTitleState.OK, scores(60)) } +
-                    open.drop(1).associateWith { MdbListTitleReply(MdbListTitleState.PENDING) },
+                    open.take(1).associateWith { MdbListTitleReply(MdbListTitleState.PENDING) },
                 MdbListNextSource.ALWAYS,
             )
         }
-        val row = imdbTitles(1..3)
+        val row = imdbTitles(1..4)
         sources.store.want(row, row)
         settle()
-        assertEquals(listOf(row, row.drop(1)), sources.questions)
-        assertEquals(listOf(60, 70, 70), row.map { sources.store.scores.value[it]?.scores?.get("trakt") })
-    }
-
-    @Test
-    fun aSourceIsLeftAloneUntilTheTimeItNamed() = runTest {
-        val sources = TwoSources(this)
-        val end = now + 5_000
-        sources.first = { reply(it, MdbListTitleState.UNAVAILABLE, null, MdbListNextSource.NEVER, end) }
-        assertNull(sources.show(1))
-        assertNull(sources.show(1))
-        assertEquals(listOf("first"), sources.asked)
-        now = end
-        sources.first = { reply(it, MdbListTitleState.UNAVAILABLE, null, MdbListNextSource.ALWAYS, end + 5_000) }
-        assertEquals(70, sources.show(1))
-        assertEquals(70, sources.show(2))
-        assertEquals(listOf("first", "first", "second", "second"), sources.asked)
+        assertEquals(listOf(row, row.drop(2)), sources.questions)
+        assertEquals(listOf(60, null, 70, 70), row.map { sources.store.scores.value[it]?.scores?.get("trakt") })
     }
 
     @Test
@@ -366,8 +358,7 @@ class MdbListScoresStoreTest {
         state: MdbListTitleState,
         scores: MdbListTitleScores?,
         next: MdbListNextSource,
-        notBefore: Long? = null,
-    ) = MdbListScoresReply(question.titles.associateWith { MdbListTitleReply(state, scores) }, next, notBefore)
+    ) = MdbListScoresReply(question.titles.associateWith { MdbListTitleReply(state, scores) }, next)
 
     private fun TestScope.device() = MdbListTestDevice(backgroundScope, server, { now })
 

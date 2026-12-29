@@ -1,11 +1,14 @@
 package com.nuvio.app.features.mdblist
 
 import com.nuvio.app.features.addons.RawHttpResponse
+import com.nuvio.app.features.details.MetaExternalRating
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlin.test.assertEquals
 
 internal class MdbListTestScoresStorage : MdbListScoresStorage {
     val files = mutableMapOf<String, String>()
@@ -58,6 +61,49 @@ internal class MdbListTestServer(var now: () -> Long) {
     }
 }
 
+internal fun parseMdbListRatings(payload: String): List<MetaExternalRating> =
+    parseMdbListTitleAnswers("[$payload]").single().ratings
+
+internal fun parseMdbListRatingsBatch(payload: String): Map<String, List<MetaExternalRating>> =
+    parseMdbListTitleAnswers(payload).mapNotNull { answer -> answer.ids["imdb"]?.let { it to answer.ratings } }.toMap()
+
+/** The user's scores server: it answers [entry] for each title asked, or [answer] for the whole question. */
+internal class MdbListTestScoresServer : MdbListServerHttp {
+    class Question(val url: String, val key: String, val titles: List<String>, val opened: Boolean, val body: String)
+
+    val questions = mutableListOf<Question>()
+    var status = 200
+    var upstream = "ok"
+    var retryAfter: Long? = 0
+    var beforeAnswer: suspend (Question) -> Unit = {}
+    var entry: (title: String) -> String = { ok(it, 60) }
+    var answer: ((Question) -> String)? = null
+
+    override suspend fun post(url: String, key: String, body: String): MdbListHttpResponse {
+        val content = Json.parseToJsonElement(body).jsonObject
+        assertEquals(setOf("titles", "opened"), content.keys)
+        val question = Question(
+            url, key,
+            content.getValue("titles").jsonArray.map { it.jsonPrimitive.content },
+            content.getValue("opened").jsonPrimitive.boolean,
+            body,
+        )
+        questions += question
+        beforeAnswer(question)
+        val payload = answer?.invoke(question)
+            ?: """{"titles":[${question.titles.joinToString(transform = entry)}],"upstream":"$upstream","retry_after":$retryAfter}"""
+        return MdbListHttpResponse(status, payload)
+    }
+
+    companion object {
+        fun ok(title: String, score: Int, age: Long = 0, state: String = "ok", certification: String? = "PG") =
+            """{"title":"$title","state":"$state","age":$age,"ratings":[{"source":"trakt","value":$score,"score":$score}],
+                "certification":${certification?.let { "\"$it\"" }}}"""
+
+        fun without(title: String, state: String) = """{"title":"$title","state":"$state"}"""
+    }
+}
+
 /** One device; [restarted] is the same device after the app was closed. */
 internal class MdbListTestDevice(
     private val scope: CoroutineScope,
@@ -66,24 +112,31 @@ internal class MdbListTestDevice(
     val storage: MdbListTestScoresStorage = MdbListTestScoresStorage(),
     var key: String? = "key-one",
     maxTitles: Int = 5_000,
+    var ownServer: MdbListServer? = null,
+    private val ownServerHttp: MdbListServerHttp = MdbListServerHttp { _, _, _ -> error("no scores server") },
 ) {
     private val harness = MdbListTestHarness()
     val quota = MdbListQuota(storage, clock)
-    private val http = MdbListKeyHttp(quota) { _, url, body -> server.answer(url, body) }
-    private val client = MdbListRatingsClient(harness.api, harness.store, getText = http::get, post = http::post)
+    private val http = MdbListKeyHttp(quota) { url, body -> server.answer(url, body) }
+    private val client = MdbListRatingsClient(harness.api, harness.store, http::post)
     val direct = MdbListDirectSource(client, quota, harness.store::quotaAccounts, clock)
-    val store = store(listOf(direct), maxTitles)
+    val serverSource = MdbListServerSource(ownServerHttp, clock)
+    val store = store(listOf(serverSource, direct), maxTitles)
 
     fun store(sources: List<MdbListScoresSource>, maxTitles: Int = 5_000) = MdbListScoresStore(
         sources = sources,
         disk = MdbListScoresDisk(storage, maxTitles),
         scope = scope,
-        credential = { key?.let { MdbListRatingsCredential.ApiKey(it) } },
-        accountName = { harness.store.quotaAccounts(it).firstOrNull() },
+        access = {
+            val access = MdbListScoresAccess(ownServer, key?.let { MdbListRatingsCredential.ApiKey(it) })
+            access.takeIf { it.server != null || it.credential != null }
+        },
+        accountName = { it.accountName(harness.store::quotaAccounts) },
         nowEpochMs = clock,
     )
 
-    fun restarted() = MdbListTestDevice(scope, server, clock, storage, key)
+    fun restarted() =
+        MdbListTestDevice(scope, server, clock, storage, key, ownServer = ownServer, ownServerHttp = ownServerHttp)
 }
 
 internal fun imdbTitles(range: IntRange, type: String = "movie") = range.map { MdbListTitleRef("imdb", type, "tt$it") }

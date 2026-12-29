@@ -485,6 +485,7 @@ object MetaDetailsRepository {
                 meta = meta,
                 fallbackItemId = fallbackItemId,
                 settings = settings,
+                opened = true,
             )
         } ?: meta
         val enrichedMeta = applyMoreLikeThisSource(
@@ -620,6 +621,7 @@ object MetaDetailsRepository {
         return buildString {
             append("${settings.enabled}:${settings.apiKey.trim()}:$providers")
             append("|mdblist_account=${settings.accountScope.takeUnless { settings.hasApiKey }}")
+            append("|scores_server=${settings.server.hashCode()}")
             append("|more_like=${trackingSettings.moreLikeThisSource}:$traktAuthMode")
             append("|tmdb=${tmdbSettings.enabled}:${tmdbSettings.useMoreLikeThis}:${tmdbSettings.language}")
         }

@@ -44,13 +44,13 @@ import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_save
 import nuvio.composeapp.generated.resources.settings_mdb_rating_order_description
 import nuvio.composeapp.generated.resources.settings_mdb_rating_reorder
-import nuvio.composeapp.generated.resources.settings_mdb_ratings_credentials_required
 import nuvio.composeapp.generated.resources.settings_mdb_ratings_key_override_description
 import nuvio.composeapp.generated.resources.settings_mdb_ratings_connected_account
 import nuvio.composeapp.generated.resources.settings_mdb_api_key_label
 import nuvio.composeapp.generated.resources.settings_mdb_api_key_title
 import nuvio.composeapp.generated.resources.settings_mdb_enable_ratings
 import nuvio.composeapp.generated.resources.settings_mdb_enable_ratings_description
+import nuvio.composeapp.generated.resources.settings_mdb_scores_missing
 import nuvio.composeapp.generated.resources.settings_mdb_section_api_key
 import nuvio.composeapp.generated.resources.settings_mdb_section_rating_providers
 import nuvio.composeapp.generated.resources.settings_mdb_section_title
@@ -96,11 +96,11 @@ internal fun LazyListScope.mdbListSettingsContent(
                     isTablet = isTablet,
                     onCheckedChange = MdbListSettingsRepository::setShowOnHero,
                 )
-                if (!settings.hasCredentials) {
+                if (!settings.hasCredentials && settings.server == null) {
                     SettingsGroupDivider(isTablet = isTablet)
                     MdbListInfoRow(
                         isTablet = isTablet,
-                        text = stringResource(Res.string.settings_mdb_ratings_credentials_required),
+                        text = stringResource(Res.string.settings_mdb_scores_missing),
                     )
                 }
             }
@@ -122,6 +122,8 @@ internal fun LazyListScope.mdbListSettingsContent(
             }
         }
     }
+
+    mdbListServerSettings(isTablet, settings)
 
     val orderedProviders = normalizeMdbListRatingOrder(settings.ratingOrder)
 

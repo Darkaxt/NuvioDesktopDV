@@ -1,7 +1,5 @@
 package com.nuvio.app.features.mdblist
 
-import com.nuvio.app.features.addons.httpGetText
-import com.nuvio.app.features.addons.httpPostJson
 import io.ktor.http.encodeURLParameter
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
@@ -21,44 +19,18 @@ internal sealed interface MdbListRatingsCredential {
 internal class MdbListRatingsClient(
     private val accountApi: MdbListApiClient,
     private val authStore: MdbListAuthStore,
-    private val getText: suspend (String) -> String = { httpGetText(it) },
-    private val postJson: suspend (String, String) -> String = { url, body -> httpPostJson(url, body) },
-    /** As [postJson], with the headers when the connection shows them. */
-    private val post: suspend (String, String) -> MdbListHttpResponse = { url, body ->
-        MdbListHttpResponse(200, postJson(url, body))
-    },
+    /** Sends a question with a key of its own. */
+    private val post: suspend (String, String) -> MdbListHttpResponse,
 ) {
     fun checkCredential(credential: MdbListRatingsCredential) {
         if (credential is MdbListRatingsCredential.Account) authStore.checkScope(credential.scope)
     }
 
-    suspend fun getMedia(
-        mediaType: String,
-        imdbId: String,
-        credential: MdbListRatingsCredential,
-    ): String = when (credential) {
-        is MdbListRatingsCredential.ApiKey -> getText(
-            "https://api.mdblist.com/imdb/$mediaType/$imdbId/?apikey=${credential.value.encodeURLParameter()}&append_to_response=keyword"
-        )
-        is MdbListRatingsCredential.Account -> accountApi.get(
-            "/imdb/$mediaType/$imdbId/",
-            query = mapOf("append_to_response" to "keyword"),
-            scope = credential.scope,
-        ).body
-    }
-
-    suspend fun getMediaBatch(
-        mediaType: String,
-        ids: List<String>,
-        credential: MdbListRatingsCredential,
-        idProvider: String = "imdb",
-    ): String = postMediaBatch(mediaType, ids, credential, idProvider).body
-
     suspend fun postMediaBatch(
         mediaType: String,
         ids: List<String>,
         credential: MdbListRatingsCredential,
-        idProvider: String,
+        idProvider: String = "imdb",
     ): MdbListHttpResponse {
         val body = buildJsonObject {
             put("ids", JsonArray(ids.map(::JsonPrimitive)))

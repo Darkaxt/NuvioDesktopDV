@@ -104,6 +104,7 @@ internal fun rememberCatalogFilterState(
     val listScores = remember(result, localFilter, facts, baseTarget) {
         catalogListScores(result.items, localFilter, facts, baseTarget.listScoreOrigin())
     }
+    LaunchedEffect(Unit) { MdbListScoresRepository.showFilterBar() }
     LaunchedEffect(uiState.items, result.pending, scoresState.isLoading, scoresState.failed) {
         // The first frame can still hold the previous list; its titles are not worth a request.
         if (result.pending.isNotEmpty() && CatalogRepository.uiState.value.items === uiState.items) {

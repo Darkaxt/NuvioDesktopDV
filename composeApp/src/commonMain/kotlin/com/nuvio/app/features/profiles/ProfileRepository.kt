@@ -27,6 +27,7 @@ import com.nuvio.app.features.library.LibraryRepository
 import com.nuvio.app.features.catalog.CatalogFilterRepository
 import com.nuvio.app.features.library.LibraryDisplaySettingsRepository
 import com.nuvio.app.features.mdblist.MdbListSettingsRepository
+import com.nuvio.app.features.mdblist.MdbListServerStorage
 import com.nuvio.app.features.mdblist.MdbListSettingsStorage
 import com.nuvio.app.features.rpdb.RpdbSettingsRepository
 import com.nuvio.app.features.rpdb.RpdbSettingsStorage
@@ -394,6 +395,7 @@ object ProfileRepository {
         UsenetRepository.removeProfile(profileIndex)
         DebridSettingsStorage.removeProfile(profileIndex)
         MdbListSettingsStorage.removeProfile(profileIndex)
+        MdbListServerStorage.removeProfile(profileIndex)
         RpdbSettingsStorage.removeProfile(profileIndex)
         TmdbSettingsStorage.removeProfile(profileIndex)
         AddonStorage.saveInstalledAddonUrls(profileIndex, emptyList())
