@@ -288,6 +288,41 @@ class AnimeReviewsAuditTest {
     }
 
     @Test
+    fun hangingServiceIsGivenUpAfterTheSecondHang() = runTest {
+        val rounds = mutableListOf<MutableList<Int>>()
+        val repo = malOnlyRepository(12, rounds) {
+            delay(60_000)
+            null
+        }
+        assertFailsWith<IllegalStateException> { repo.getCommentsPage(meta("tt2560140")) }
+        assertEquals(listOf(listOf(1), listOf(2)), rounds)
+        assertEquals(16_000L, testScheduler.currentTime)
+    }
+
+    @Test
+    fun hangingServiceIsNotAskedAgainWhileAniListGoesOn() = runTest {
+        val malAsked = mutableListOf<Int>()
+        val repo = CommentsRepositoryImpl(
+            isTraktConnected = { false },
+            activeProfileId = { 1 },
+            // Three batches at AniList, of which only the last has a review.
+            resolveAnimeIds = { ResolvedAnimeIds((1..60).map { ArmEntry(anilist = it, myanimelist = it) }) },
+            fetchAniList = { ids, _ ->
+                SourceReviewsPage(if (60 in ids.anilistIds) listOf(review(60, CommentSource.ANILIST)) else emptyList())
+            },
+            fetchMyAnimeList = { pending, labels, timeout ->
+                MyAnimeListReviewsSource.fetchReviews(pending, labels, timeout) {
+                    malAsked += it.malId
+                    delay(60_000)
+                    null
+                }
+            },
+        )
+        assertEquals(listOf(60L), repo.getCommentsPage(meta("tt2560140")).items.map { it.id })
+        assertEquals(listOf(1, 2), malAsked)
+    }
+
+    @Test
     fun tooManyRequestsStopAtOnceAlsoAfterAFailedSeason() = runTest {
         val rounds = mutableListOf<MutableList<Int>>()
         val repo = malOnlyRepository(6, rounds) {
