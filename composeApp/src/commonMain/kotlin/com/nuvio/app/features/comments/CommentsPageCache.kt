@@ -85,7 +85,8 @@ internal class CommentsPageCache(private val nowMs: () -> Long) {
         for (key in pages.keys.toList()) {
             val title = pages.getValue(key)
             val fresh = title.filterValues {
-                now - it.updatedAtMs <= if (it.isPartial) PARTIAL_FAILURE_CACHE_TTL_MS else GOOD_CACHE_TTL_MS
+                // Below 0 the clock was set back, and how old the page is cannot be told.
+                now - it.updatedAtMs in 0..if (it.isPartial) PARTIAL_FAILURE_CACHE_TTL_MS else GOOD_CACHE_TTL_MS
             }
             if (fresh.isEmpty()) pages.remove(key) else if (fresh.size < title.size) pages[key] = fresh
         }

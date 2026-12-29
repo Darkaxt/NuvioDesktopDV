@@ -12,6 +12,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TestTimeSource
 
 // An entry whose IMDb number is another title's.
 private const val OTHER =
@@ -94,6 +96,60 @@ class AnimeReviewsAuditTest {
         now += 61_000L
         repo.getCommentsPage(meta("anilist:5"))
         assertEquals(2, asked)
+    }
+
+    @Test
+    fun incompletePageIsNotKeptWhenTheClockIsSetBack() = runTest {
+        var now = 100 * 60_000L
+        var isListThere = false
+        val repo = CommentsRepositoryImpl(
+            isTraktConnected = { false },
+            activeProfileId = { 1 },
+            resolveAnimeIds = { _, _ ->
+                ResolvedAnimeIds(
+                    listOf(AnimeEntry(anilist = if (isListThere) 5 else 4)),
+                    lookupError = if (isListThere) null else IllegalStateException("not there yet"),
+                )
+            },
+            fetchAniList = { ids, _ -> SourceReviewsPage(List(5) { review(ids.anilistIds.single() * 10L + it, CommentSource.ANILIST) }) },
+            fetchMyAnimeList = { _, _, _ -> MalFetchResult(emptyList()) },
+            nowMs = { now },
+        )
+        // With an AniList number of its own the title would always be asked for by that one.
+        assertEquals(40L, repo.getCommentsPage(meta("mal:4")).items.first().id)
+        isListThere = true
+        now -= 60 * 60_000L
+        assertEquals(50L, repo.getCommentsPage(meta("mal:4")).items.first().id)
+    }
+
+    @Test
+    fun refusalLastsItsTimeWhateverTheClockIsSetTo() = runTest {
+        for (change in listOf(-60 * 60_000L, 60 * 60_000L)) {
+            var now = 100 * 60_000L
+            var asked = 0
+            val clock = TestTimeSource()
+            val repo = CommentsRepositoryImpl(
+                isTraktConnected = { false },
+                activeProfileId = { 1 },
+                resolveAnimeIds = { _, _ -> ResolvedAnimeIds(listOf(AnimeEntry(anilist = 10))) },
+                fetchAniList = { _, _ ->
+                    asked++
+                    if (asked == 1) throw RateLimitedException("429", retryAfterSeconds = 30)
+                    SourceReviewsPage(List(5) { review(it.toLong(), CommentSource.ANILIST) })
+                },
+                fetchMyAnimeList = { _, _, _ -> MalFetchResult(emptyList()) },
+                nowMs = { now },
+                clock = clock,
+            )
+            runCatching { repo.getCommentsPage(meta("anilist:10")) }
+            now += change
+            clock += 10.seconds
+            runCatching { repo.getCommentsPage(meta("anilist:10"), forceRefresh = true) }
+            assertEquals(1, asked)
+            clock += 20.seconds
+            assertEquals(5, repo.getCommentsPage(meta("anilist:10"), forceRefresh = true).items.size)
+            assertEquals(2, asked)
+        }
     }
 
     @Test

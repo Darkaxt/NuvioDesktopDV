@@ -191,6 +191,45 @@ class AnimeListStoreTest {
         assertTrue(platform.files.isEmpty())
     }
 
+    /** The list A on the disk, and B only in memory because it could not be saved. */
+    private suspend fun keepNewListInMemoryOnly() {
+        platform.published = "[${AnimeListFixture.ATTACK_ON_TITAN}]"
+        assertEquals(emptyList<Int?>(), frieren())
+        platform.published = AnimeListFixture.ALL
+        platform.etag = "\"2\""
+        platform.canWrite = false
+        now += 7 * DAY
+        frieren()
+        assertEquals(seasons, frieren())
+        platform.canWrite = true
+        now += 7 * DAY
+    }
+
+    @Test
+    fun listThatCouldNotBeSavedIsSavedWithTheNextAnswer() = runTest {
+        keepNewListInMemoryOnly()
+        assertEquals(seasons, frieren())
+        assertEquals(listOf(null, "\"1\"", "\"2\""), platform.asked)
+        startAgain()
+        assertEquals(seasons, frieren())
+        assertEquals(3, platform.asked.size)
+    }
+
+    @Test
+    fun failureAfterAnUnsavedListDoesNotMakeTheSavedOneCurrent() = runTest {
+        keepNewListInMemoryOnly()
+        platform.status = 503
+        assertEquals(seasons, frieren())
+        platform.status = 200
+        startAgain()
+        // The failure's pause holds; then the list on the disk is asked for with its own mark.
+        assertEquals(emptyList<Int?>(), frieren())
+        now += HOUR
+        frieren()
+        assertEquals(listOf(null, "\"1\"", "\"2\"", "\"1\""), platform.asked)
+        assertEquals(seasons, frieren())
+    }
+
     @Test
     fun twoPagesShareOneDownload() = runTest {
         val answer = CompletableDeferred<Unit>()

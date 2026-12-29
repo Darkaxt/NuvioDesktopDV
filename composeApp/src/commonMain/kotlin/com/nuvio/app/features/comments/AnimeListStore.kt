@@ -51,6 +51,9 @@ internal class AnimeListStore(
     private var isLoaded = false
     private var list: AnimeList? = null
     private var state = State()
+    /** What the state file may say: it always speaks of the list in the list file, which a full disk can leave behind. */
+    private var savedState = State()
+    private var isListSaved = false
     private var download: Deferred<Result<AnimeList>>? = null
     private var lastError: Throwable? = null
 
@@ -78,6 +81,8 @@ internal class AnimeListStore(
         state = readKept(STATE_FILE)?.let { State.from(it) } ?: State()
         // The answer "not changed" would be of no use without the copy.
         if (list == null) state = State(failedAtMs = state.failedAtMs)
+        savedState = state
+        isListSaved = list != null
         isLoaded = true
     }
 
@@ -99,22 +104,24 @@ internal class AnimeListStore(
         val parser = AnimeListParser()
         val answer = platform().download(ANIME_LIST_URL, etag, parser::feed)
         if (answer.status == 304 && kept != null) {
-            changeState(State(checkedAtMs = nowMs(), etag = etag))
+            keep(kept, isNew = false, State(checkedAtMs = nowMs(), etag = etag))
             return kept
         }
         if (answer.status != 200) throw IllegalStateException("The anime list answered HTTP ${answer.status}")
         val fresh = parser.finish(minEntries, minLinked)
-        val isKept = runCatching { platform().write(LIST_FILE, fresh.toByteArray()) }
-            .onFailure { log.w(it) { "Could not keep the anime list" } }.isSuccess
-        // The state follows the list: it must never speak of a list that is not there.
-        changeState(State(checkedAtMs = nowMs(), etag = answer.etag), isKept)
+        keep(fresh, isNew = true, State(checkedAtMs = nowMs(), etag = answer.etag))
         return fresh
     }
 
     private suspend fun finished(result: Result<AnimeList>) {
         result.exceptionOrNull()?.let { error ->
             log.w(error) { "The anime list could not be loaded" }
-            changeState(mutex.withLock { state }.copy(failedAtMs = nowMs()))
+            val saved = mutex.withLock {
+                state = state.copy(failedAtMs = nowMs())
+                savedState = savedState.copy(failedAtMs = state.failedAtMs)
+                savedState
+            }
+            save(STATE_FILE, saved.toByteArray())
         }
         mutex.withLock {
             result.onSuccess { list = it }
@@ -123,12 +130,23 @@ internal class AnimeListStore(
         }
     }
 
-    private suspend fun changeState(new: State, isKept: Boolean = true) {
-        mutex.withLock { state = new }
-        if (!isKept) return
-        runCatching { platform().write(STATE_FILE, new.toByteArray()) }
-            .onFailure { log.w(it) { "Could not keep the state of the anime list" } }
+    /** Saves the list too when it is new or could not be saved before; its state only follows when that worked. */
+    private suspend fun keep(list: AnimeList, isNew: Boolean, new: State) {
+        val isSaved = mutex.withLock {
+            state = new
+            if (isNew) isListSaved = false
+            isListSaved
+        }
+        if (!isSaved && !save(LIST_FILE, list.toByteArray())) return
+        mutex.withLock {
+            isListSaved = true
+            savedState = new
+        }
+        save(STATE_FILE, new.toByteArray())
     }
+
+    private fun save(name: String, bytes: ByteArray): Boolean =
+        runCatching { platform().write(name, bytes) }.onFailure { log.w(it) { "Could not keep $name" } }.isSuccess
 
     private data class State(
         val checkedAtMs: Long = NEVER,
