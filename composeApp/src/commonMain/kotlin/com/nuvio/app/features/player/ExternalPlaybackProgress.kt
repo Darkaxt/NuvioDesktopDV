@@ -1,5 +1,6 @@
 package com.nuvio.app.features.player
 
+import com.nuvio.app.core.sync.AccountWrites
 import com.nuvio.app.features.addons.AddonEventDispatcher
 import com.nuvio.app.features.addons.AddonPlayerAction
 import com.nuvio.app.features.addons.AddonPlayerEventTarget
@@ -15,7 +16,9 @@ import com.nuvio.app.features.watching.domain.isShortPlaceholderDuration
 import com.nuvio.app.features.watchprogress.WatchProgressPlaybackSession
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
 
-internal fun PlayerLaunch.externalPlaybackSession(): WatchProgressPlaybackSession = WatchProgressPlaybackSession(
+internal fun PlayerLaunch.externalPlaybackSession(
+    account: Long = AccountWrites.ticket(),
+): WatchProgressPlaybackSession = WatchProgressPlaybackSession(
     profileId = profileId,
     contentType = contentType ?: parentMetaType,
     parentMetaId = parentMetaId,
@@ -35,6 +38,7 @@ internal fun PlayerLaunch.externalPlaybackSession(): WatchProgressPlaybackSessio
     lastStreamSubtitle = streamSubtitle,
     pauseDescription = pauseDescription,
     lastSourceUrl = sourceUrl,
+    account = account,
 )
 
 internal fun externalContentEndPercent(contentEndSeconds: Double?, durationMs: Long): Double? =
