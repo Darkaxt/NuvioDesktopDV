@@ -42,7 +42,7 @@ internal object MdbListScoresRepository {
 
     fun request(titles: List<MdbListTitleRef>, bar: MdbListScoresStore.FilterBar) = store.request(titles, bar)
 
-    fun retry() = store.retry()
+    fun retry(bar: MdbListScoresStore.FilterBar) = store.retry(bar)
 
     suspend fun answer(title: MdbListTitleRef, opened: Boolean): MdbListTitleScores? = store.answer(title, opened)
 

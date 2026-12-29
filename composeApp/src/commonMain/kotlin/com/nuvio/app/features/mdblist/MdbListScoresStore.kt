@@ -25,10 +25,15 @@ internal data class MdbListScoresState(
     /** Counts the accounts and profiles in use one after the other; scores belong to one of them. */
     val session: Int = 0,
     val scores: Map<MdbListTitleRef, MdbListTitleScores> = emptyMap(),
-    /** The question of the filter bar; posters never show theirs. */
-    val isLoading: Boolean = false,
-    val failed: Boolean = false,
+    /** The lists that wait for scores, or did so in vain; posters never show theirs. */
+    val lists: Map<MdbListScoresStore.FilterBar, MdbListListState> = emptyMap(),
 )
+
+/** [failed] are those of its titles that are not asked about again until its Retry. */
+internal data class MdbListListState(val isLoading: Boolean, val failed: Set<MdbListTitleRef>) {
+    /** Whether only Retry helps the list with [titles]; ones that it did not ask about yet have not failed. */
+    fun hasFailed(titles: List<MdbListTitleRef>): Boolean = !isLoading && titles.all { it in failed }
+}
 
 /**
  * The scores and age ratings of titles, for posters, the filter bar, the hero and the title page
@@ -89,8 +94,11 @@ internal class MdbListScoresStore(
         var isScheduled = false
         val pauses = mutableMapOf<MdbListScoresSource, Pause>()
 
-        /** The lists that wait for their titles, each with its newest demand. */
+        /** The newest demand of each list, unless it was met. */
         val demands = mutableMapOf<FilterBar, Demand>()
+
+        /** The titles that each list asked about in vain, until its Retry or its end. */
+        val failures = mutableMapOf<FilterBar, Set<MdbListTitleRef>>()
 
         /** When a title page got its final answer. */
         val openedAt = mutableMapOf<MdbListTitleRef, Long>()
@@ -106,13 +114,12 @@ internal class MdbListScoresStore(
         }
     }
 
-    /** The [titles] a list waits for; those of [asked] were asked about since it needs them without a break. */
-    private class Demand(val titles: Set<MdbListTitleRef>, var asked: Set<MdbListTitleRef>)
+    /** The [titles] a list waits for; those of [asked] have failed, or were asked about since it needs them without a break. */
+    private class Demand(val titles: Set<MdbListTitleRef>, var asked: Set<MdbListTitleRef>, var isRunning: Boolean)
 
     /** One list with a filter bar. The titles of its last [request] count as shown until [showFilterBar] ends. */
     class FilterBar {
         internal var isClosed = false
-        internal var hasFailed = false
         internal var leave: () -> Unit = {}
     }
 
@@ -159,28 +166,26 @@ internal class MdbListScoresStore(
         } finally {
             synchronized(lock) {
                 bar.isClosed = true
-                release(bar)
+                bar.leave()
+                session?.failures?.remove(bar)
+                publishLists()
             }
         }
     }
 
     /**
      * The list of [bar] needs [titles] from now on, and those of its last request no more; none when it is not sorted or
-     * filtered by scores. After a failure nothing is asked again until [retry].
+     * filtered by scores. Titles that failed are not asked about again until [retry], the others are.
      */
     fun request(titles: List<MdbListTitleRef>, bar: FilterBar) {
         if (titles.isNotEmpty()) {
             inSession { session -> if (!bar.isClosed) demand(session, bar, titles.toSet()) }
         } else {
-            synchronized(lock) { release(bar) }
+            synchronized(lock) {
+                bar.leave()
+                publishLists()
+            }
         }
-    }
-
-    /** The failure of a list is not shown for the next one either. */
-    private fun release(bar: FilterBar) {
-        bar.leave()
-        publishDemands(failed = _state.value.failed && !bar.hasFailed)
-        bar.hasFailed = false
     }
 
     private fun demand(session: Session, bar: FilterBar, titles: Set<MdbListTitleRef>) {
@@ -194,13 +199,12 @@ internal class MdbListScoresStore(
             session.demands.remove(bar)
             session.changes.value++
         }
-        if (!_state.value.failed) {
-            bar.hasFailed = false
-            val demand = Demand(titles, before?.asked.orEmpty() intersect titles)
-            session.demands[bar] = demand
-            session.scope.launch { answerFilterBar(session, bar, demand) }
-        }
-        publishDemands()
+        val failed = session.failures[bar].orEmpty().filter { it in titles && isStale(it) }.toSet()
+        val asked = before?.asked.orEmpty() intersect titles
+        val demand = Demand(titles, asked + failed, isRunning = failed.size < titles.size)
+        session.demands[bar] = demand
+        if (demand.isRunning) session.scope.launch { answerFilterBar(session, bar, demand) }
+        publishLists()
     }
 
     /** Ends without a word when [demand] is not the one of [bar] any more. */
@@ -218,16 +222,27 @@ internal class MdbListScoresStore(
         }
         synchronized(lock) {
             if (isOver()) return
-            session.demands.remove(bar)
-            bar.hasFailed = demand.titles.any(::isStale)
-            publishDemands(failed = _state.value.failed || bar.hasFailed)
+            val failed = demand.titles.filter(::isStale)
+            if (failed.isEmpty()) session.demands.remove(bar) else session.failures[bar] = session.failures[bar].orEmpty() + failed
+            demand.isRunning = false
+            publishLists()
         }
     }
 
-    private fun publishDemands(failed: Boolean = _state.value.failed) =
-        publish(_state.value.copy(isLoading = session?.demands.orEmpty().isNotEmpty(), failed = failed))
+    private fun publishLists() {
+        val session = session ?: return
+        val lists = session.demands.mapValues { (bar, demand) ->
+            MdbListListState(demand.isRunning, session.failures[bar].orEmpty() intersect demand.titles)
+        }
+        publish(_state.value.copy(lists = lists))
+    }
 
-    fun retry() = synchronized(lock) { publish(_state.value.copy(failed = false)) }
+    /** The next [request] of [bar] asks about its failed titles too. */
+    fun retry(bar: FilterBar) = synchronized(lock) {
+        session?.failures?.remove(bar)
+        session?.demands?.remove(bar)
+        publishLists()
+    }
 
     /**
      * The scores of one title, for its own page ([opened]) or a place that shows it alone; older ones when no

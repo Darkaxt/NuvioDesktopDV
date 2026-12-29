@@ -202,7 +202,7 @@ class MdbListScoresStoreTest {
         settle()
         assertEquals(1, server.questions.size)
         server.status = 200
-        device.store.retry()
+        device.store.retry(device.bar)
         device.request(imdbTitles(1..405))
         settle()
         assertFalse(device.store.state.value.failed || device.store.state.value.isLoading)
@@ -320,7 +320,7 @@ class MdbListScoresStoreTest {
         settle()
         assertTrue(sources.store.state.value.failed)
         list.cancel()
-        sources.store.retry()
+        sources.store.retry(bar)
 
         sources.first = { reply(it, MdbListTitleState.PENDING, old, MdbListNextSource.NEVER) }
         assertEquals(50, sources.show(1))

@@ -426,13 +426,76 @@ class MdbListScoresOwnerTest {
         pass(120_000)
         assertEquals(1 to 0, asked)
         assertFalse(device.store.state.value.failed)
-        // Sorted again, it asks anew, up to its failure, which ends with the sort too.
+        // Sorted again, it asks anew, up to its failure, which shows only while the list needs those titles.
         device.request(listOf(title(1)))
         pass(120_000)
         assertEquals(5 to 0, asked)
         assertTrue(device.store.state.value.failed)
         device.request(emptyList())
         assertFalse(device.store.state.value.failed)
+        device.request(listOf(title(1)))
+        assertTrue(device.store.state.value.failed)
+        pass(120_000)
+        assertEquals(5 to 0, asked)
+    }
+
+    @Test
+    fun aFailureHoldsForItsTitlesUntilRetryAndForNoOthers() = world {
+        server.entry = { if (it.endsWith("tt1")) without(it, "pending") else ok(it, 60) }
+        backgroundLaunch { device.showFilterBar() }
+        fun list() = device.store.state.value.lists[device.bar]
+        val (a, b, both) = listOf(listOf(title(1)), listOf(title(2)), listOf(title(1), title(3)))
+        device.request(a)
+        pass(120_000)
+        assertEquals(4, asked(1))
+        assertEquals(true, list()?.hasFailed(a))
+        // Another genre with other titles, before and after it is asked about.
+        assertEquals(false, list()?.hasFailed(b))
+        device.request(b)
+        assertEquals(MdbListListState(isLoading = true, failed = emptySet()), list())
+        pass(MdbListScoresStore.JOIN_MS)
+        assertEquals(60, score(2))
+        assertNull(list())
+        device.request(emptyList())
+        // Back again.
+        device.request(a)
+        assertEquals(true, list()?.hasFailed(a))
+        // Of a genre with some of the same titles only the others are asked about, and then Retry is left.
+        device.request(both)
+        assertEquals(false, list()?.hasFailed(both))
+        assertEquals(true, list()?.isLoading)
+        pass(120_000)
+        assertEquals(60, score(3))
+        assertEquals(true, list()?.hasFailed(a))
+        assertEquals(listOf(4, 1, 1), (1..3).map(::asked))
+        device.store.retry(device.bar)
+        assertNull(list())
+        device.request(a)
+        pass(120_000)
+        assertEquals(listOf(8, 1, 1), (1..3).map(::asked))
+        assertEquals(true, list()?.hasFailed(a))
+    }
+
+    @Test
+    fun twoListsWaitAndFailEachForItself() = world {
+        server.entry = { without(it, if (it.endsWith("tt1")) "pending" else "unavailable") }
+        val (first, second) = List(2) { device.newBar() }
+        listOf(first, second).forEach { bar -> backgroundLaunch { device.showFilterBar(bar) } }
+        fun states() = listOf(first, second).map { device.store.state.value.lists[it]?.isLoading }
+        device.request(listOf(title(1)), first)
+        device.request(listOf(title(2)), second)
+        assertEquals(listOf<Boolean?>(true, true), states())
+        pass(MdbListScoresStore.JOIN_MS)
+        assertEquals(listOf<Boolean?>(true, false), states())
+        // The Retry of one is not that of the other.
+        device.store.retry(second)
+        device.request(listOf(title(2)), second)
+        assertEquals(listOf<Boolean?>(true, true), states())
+        pass(120_000)
+        assertEquals(listOf<Boolean?>(false, false), states())
+        assertEquals(listOf(4, 2), (1..2).map(::asked))
+        device.store.retry(first)
+        assertEquals(listOf(null, false), states())
     }
 
     @Test

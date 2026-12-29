@@ -166,6 +166,9 @@ them or the page, and lifts only a hold that was there when it began, a limit on
 other question, apart from a single timeout. Saving a pair ends the failures of that pair, not a wait the server named, and nothing of another
 pair. A filter bar counts only for the titles it needs at this moment: none when its sort or filter is cleared. A list that needs others now
 ends its older request without a word, does not wait for it, and does not ask again about titles it needed all along.
+Each list waits and fails for itself, title by title. Titles that failed wait for the Retry of that list, also when it needed others in
+between; titles it has not asked about yet are asked. So a genre that shares some failed titles with the one before asks about its other
+titles only, and shows Retry when those are done.
 
 **Removing the account.** Scores, daily limits and the numbers of server titles are each cleared by their owner, in one step with what it has in
 memory. A question or write from before that stores nothing afterwards.
