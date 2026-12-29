@@ -77,6 +77,37 @@ class RatingPosterRefreshTest {
     }
 
     @Test
+    fun `a poster with a minute left is asked for again once that minute has passed`() = runBlocking {
+        service.headers = mapOf("Cache-Control" to "public, max-age=7200", "Age" to "7140")
+        val loader = loader()
+        loader.show(Poster)
+        service.color = Green
+        time += 30.seconds.inWholeMilliseconds
+        assertEquals(Red, loader.show(Poster))
+        time += 90.seconds.inWholeMilliseconds
+
+        assertEquals(Green, loader.show(Poster))
+        assertEquals(2, service.requests.size)
+    }
+
+    @Test
+    fun `a poster that may not be kept is asked for once per view`() = runBlocking {
+        val loader = loader()
+        for (cacheControl in listOf("max-age=0", "no-cache")) {
+            service.headers = mapOf("Cache-Control" to cacheControl)
+            service.color = Red
+            service.requests.clear()
+            assertEquals(Red, loader.show(Poster))
+            Thread.sleep(200)
+            assertEquals(1, service.requests.size)
+
+            service.color = Green
+            assertEquals(Green, loader.show(Poster))
+            assertEquals(2, service.requests.size)
+        }
+    }
+
+    @Test
     fun `an expired poster is replaced in the same view and stored`() = runBlocking {
         val loader = loader()
         loader.show(Poster)
@@ -118,6 +149,20 @@ class RatingPosterRefreshTest {
     }
 
     @Test
+    fun `memory copies do not keep the old scores when the disk copy is gone`() = runBlocking {
+        val loader = loader()
+        assertEquals(Red, loader.show(Poster, size = 20))
+        assertEquals(Red, loader.show(Poster, size = 20, extra = "other card"))
+        assertEquals(true, loader.diskCache?.remove(Poster))
+        service.color = Green
+        time += 3.hours.inWholeMilliseconds
+
+        assertEquals(Green, loader.show(Poster, size = 20))
+        assertEquals(Green, loader.show(Poster, size = 20, extra = "other card"))
+        assertEquals(2, service.requests.size)
+    }
+
+    @Test
     fun `offline shows the stored poster and tries again at a later view`() = runBlocking {
         checkFailure { service.failure = IOException("offline") }
     }
@@ -129,7 +174,88 @@ class RatingPosterRefreshTest {
 
     @Test
     fun `a web page instead of a picture keeps the stored poster`() = runBlocking {
-        checkFailure { service.headers = service.headers + ("Content-Type" to "text/html") }
+        checkFailure {
+            service.headers = service.headers + ("Content-Type" to "text/html")
+            service.posterBody = "<html>Down for maintenance</html>".encodeToByteArray()
+        }
+    }
+
+    @Test
+    fun `an answer without a picture keeps the stored poster`() = runBlocking {
+        checkFailure { service.posterBody = """{"error":"limit reached"}""".encodeToByteArray() }
+    }
+
+    @Test
+    fun `an empty answer keeps the stored poster`() = runBlocking {
+        checkFailure { service.posterBody = ByteArray(0) }
+    }
+
+    @Test
+    fun `a stored poster is still there after an answer without a picture and a restart`() = runBlocking {
+        val loader = loader()
+        loader.show(Poster)
+        time += 3.hours.inWholeMilliseconds
+        service.color = Green
+        service.posterBody = """{"error":"limit reached"}""".encodeToByteArray()
+
+        assertEquals(Red, loader.show(Poster))
+        assertEquals(Red, restarted(loader).show(Poster))
+    }
+
+    @Test
+    fun `a first answer without a picture is not stored`() = runBlocking {
+        service.posterBody = """{"error":"limit reached"}""".encodeToByteArray()
+        val loader = loader()
+        assertEquals(Red, loader.show(Poster))
+        assertEquals(NormalPoster, service.requests.last().url)
+
+        service.posterBody = null
+        service.color = Green
+        assertEquals(Green, loader.show(Poster))
+        assertEquals(2, service.requests.count { it.url == Poster })
+    }
+
+    @Test
+    fun `a damaged picture keeps the stored poster and is not stored on a first answer`() = runBlocking {
+        val whole = picture(Green)
+        // Only the signature, cut inside the header, and a whole header without any picture data.
+        for (length in listOf(8, 20, 33)) {
+            directory.deleteRecursively()
+            service.posterBody = null
+            service.color = Red
+            service.requests.clear()
+            val loader = loader()
+            assertEquals(Red, loader.show(Poster))
+            time += 3.hours.inWholeMilliseconds
+            service.color = Green
+            service.posterBody = whole.copyOf(length)
+
+            assertEquals(Red, loader.show(Poster))
+            val afterRestart = restarted(loader)
+            assertEquals(Red, afterRestart.show(Poster))
+            assertTrue(service.requests.none { it.url == NormalPoster })
+
+            afterRestart.diskCache?.remove(Poster)
+            afterRestart.memoryCache?.clear()
+            time += 3.hours.inWholeMilliseconds
+            assertEquals(Green, afterRestart.show(Poster))
+            assertEquals(NormalPoster, service.requests.last().url)
+            assertEquals(false, afterRestart.diskCache?.openSnapshot(Poster)?.use { true } == true)
+            afterRestart.diskCache?.shutdown()
+        }
+    }
+
+    @Test
+    fun `JPEG and WebP posters are stored too`() = runBlocking {
+        for (format in listOf(EncodedImageFormat.JPEG, EncodedImageFormat.WEBP)) {
+            directory.deleteRecursively()
+            service.requests.clear()
+            service.posterBody = picture(Red, format)
+            val loader = loader()
+            loader.show(Poster)
+            restarted(loader).also { it.show(Poster) }.diskCache?.shutdown()
+            assertEquals(listOf(Poster), service.requests.map { it.url })
+        }
     }
 
     private suspend fun checkFailure(breakService: () -> Unit) {
@@ -146,6 +272,7 @@ class RatingPosterRefreshTest {
 
         service.failure = null
         service.code = 200
+        service.posterBody = null
         service.headers = goodHeaders
         time += 6.minutes.inWholeMilliseconds
         assertEquals(Green, loader.show(Poster))
@@ -264,6 +391,8 @@ class RatingPosterRefreshTest {
         val requests: MutableList<NetworkRequest> = Collections.synchronizedList(mutableListOf())
         @Volatile var color = Red
         @Volatile var code = 200
+        /** Sent instead of the rating poster. */
+        @Volatile var posterBody: ByteArray? = null
         @Volatile var failure: IOException? = null
         @Volatile var silent = false
         @Volatile var bodyDelay: Duration = Duration.ZERO
@@ -280,7 +409,11 @@ class RatingPosterRefreshTest {
             requests += request
             failure?.let { throw it }
             if (silent) awaitCancellation()
-            val bytes = if (code == 200) picture(color) else ByteArray(0)
+            val bytes = when {
+                code != 200 -> ByteArray(0)
+                request.url == Poster -> posterBody ?: picture(color)
+                else -> picture(color)
+            }
             val source = SlowSource(Buffer().write(bytes), bodyDelay).buffer()
             return block(
                 NetworkResponse(
@@ -318,10 +451,10 @@ class RatingPosterRefreshTest {
         const val Red = 0xFFFF0000.toInt()
         const val Green = 0xFF00FF00.toInt()
 
-        fun picture(color: Int): ByteArray {
-            val bitmap = Bitmap().apply { allocPixels(ImageInfo.makeN32Premul(40, 60)) }
+        fun picture(color: Int, format: EncodedImageFormat = EncodedImageFormat.PNG): ByteArray {
+            val bitmap = Bitmap().apply { allocPixels(ImageInfo.makeN32Premul(400, 600)) }
             Canvas(bitmap).use { it.clear(color) }
-            return Image.makeFromBitmap(bitmap).encodeToData(EncodedImageFormat.PNG)!!.bytes
+            return Image.makeFromBitmap(bitmap).encodeToData(format)!!.bytes
         }
     }
 }

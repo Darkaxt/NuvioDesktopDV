@@ -1,10 +1,16 @@
 package com.nuvio.app.features.trakt
 
 import co.touchlab.kermit.Logger
-import com.nuvio.app.features.addons.httpGetTextWithHeaders
+import com.nuvio.app.features.addons.RawHttpResponse
 import com.nuvio.app.features.addons.httpRequestRaw
+import com.nuvio.app.features.comments.RateLimitedException
+import com.nuvio.app.features.comments.parseRetryAfterSeconds
 import com.nuvio.app.features.details.MetaDetails
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -15,6 +21,7 @@ import org.jetbrains.compose.resources.getString
 private const val COMMENTS_SORT = "likes"
 private const val COMMENTS_LIMIT = 100
 private const val COMMENTS_CACHE_TTL_MS = 10 * 60_000L
+private const val COMMENTS_CACHE_MAX_TITLES = 20
 private val INLINE_SPOILER_REGEX = Regex(
     "(?is)\\[spoiler\\].*?\\[/spoiler\\]"
 )
@@ -23,6 +30,9 @@ private val SPACES_IN_LINE_REGEX = Regex("[^\\S\\n]+")
 private val EXTRA_BLANK_LINES_REGEX = Regex("\\n{3,}")
 
 private val commentsJson = Json { ignoreUnknownKeys = true }
+
+/** There is a login, but it could not be renewed now. */
+internal class TraktSignInUnavailableException : IllegalStateException()
 
 object TraktCommentsRepository {
     private val log = Logger.withTag("TraktComments")
@@ -33,6 +43,20 @@ object TraktCommentsRepository {
         val itemCount: Int,
         val updatedAtMs: Long,
     )
+
+    private val loginScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /** Renewing the login goes on when the caller stops waiting: Trakt accepts the old refresh token only once. */
+    internal var authorizedHeaders: suspend () -> Map<String, String>? = {
+        loginScope.async { TraktAuthRepository.authorizedHeaders() }.await()
+            ?: if (TraktAuthRepository.isAuthenticated.value) throw TraktSignInUnavailableException() else null
+    }
+    internal var request: suspend (String, Map<String, String>) -> RawHttpResponse = { url, headers ->
+        httpRequestRaw(method = "GET", url = url, headers = mapOf("Accept" to "application/json") + headers, body = "")
+    }
+    internal var failureMessage: suspend (Int) -> String = { status ->
+        getString(Res.string.details_comments_trakt_load_failed_with_code, status)
+    }
 
     private val cacheMutex = Mutex()
     private val cache = mutableMapOf<String, TimedCache>()
@@ -68,7 +92,7 @@ object TraktCommentsRepository {
             }
         }
 
-        val headers = TraktAuthRepository.authorizedHeaders()
+        val headers = authorizedHeaders()
             ?: return TraktCommentsPage(emptyList(), page, 0, 0)
 
         val endpoint = when (target.type) {
@@ -78,12 +102,7 @@ object TraktCommentsRepository {
         val url = "https://api.trakt.tv/$endpoint/${target.pathId}/comments/$COMMENTS_SORT?page=$page&limit=$COMMENTS_LIMIT"
 
         val response = try {
-            httpRequestRaw(
-                method = "GET",
-                url = url,
-                headers = headers,
-                body = "",
-            )
+            request(url, headers)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -91,14 +110,7 @@ object TraktCommentsRepository {
             throw e
         }
 
-        if (response.status == 404) {
-            return TraktCommentsPage(emptyList(), page, 0, 0)
-        }
-        if (response.status !in 200..299) {
-            throw IllegalStateException(
-                getString(Res.string.details_comments_trakt_load_failed_with_code, response.status),
-            )
-        }
+        if (!hasContent(response)) return TraktCommentsPage(emptyList(), page, 0, 0)
 
         val dtos = commentsJson.decodeFromString<List<TraktCommentDto>>(response.body)
         val pageCount = response.headers["X-Pagination-Page-Count"]?.toIntOrNull()
@@ -117,6 +129,9 @@ object TraktCommentsRepository {
                 itemCount = itemCount,
                 updatedAtMs = currentTimeMillis(),
             )
+            val oldest = currentTimeMillis() - COMMENTS_CACHE_TTL_MS
+            cache.keys.filter { cache.getValue(it).updatedAtMs < oldest }.forEach(cache::remove)
+            while (cache.size > COMMENTS_CACHE_MAX_TITLES) cache.remove(cache.keys.first())
         }
 
         return TraktCommentsPage(
@@ -125,6 +140,25 @@ object TraktCommentsRepository {
             pageCount = pageCount,
             itemCount = itemCount,
         )
+    }
+
+    /** False for "nothing there" (404 or empty). Any other failure throws, with Trakt's own waiting time for a 429. */
+    private suspend fun hasContent(response: RawHttpResponse): Boolean {
+        if (response.status == 404) return false
+        if (response.status == 429) {
+            throw RateLimitedException(failureMessage(429), parseRetryAfterSeconds(response.headers))
+        }
+        if (response.status !in 200..299) throw IllegalStateException(failureMessage(response.status))
+        return response.body.isNotBlank()
+    }
+
+    /** What is still known without asking Trakt. */
+    internal suspend fun cachedPage(meta: MetaDetails, page: Int): TraktCommentsPage? {
+        val type = resolveCommentsType(meta) ?: return null
+        val pathId = resolveDirectPathId(meta) ?: return null
+        val cached = cacheMutex.withLock { cache["${type.apiValue}|$pathId"] } ?: return null
+        if (currentTimeMillis() - cached.updatedAtMs > COMMENTS_CACHE_TTL_MS) return null
+        return cached.pages[page]?.let { TraktCommentsPage(it, page, cached.pageCount, cached.itemCount) }
     }
 
     fun clearCache() {
@@ -183,11 +217,12 @@ object TraktCommentsRepository {
         type: TraktCommentsType,
         tmdbId: Int,
     ): ResolvedCommentsTarget? {
-        val headers = TraktAuthRepository.authorizedHeaders() ?: return null
+        val headers = authorizedHeaders() ?: return null
         val url = "https://api.trakt.tv/search/tmdb/$tmdbId?type=${type.apiValue}"
         return try {
-            val responseText = httpGetTextWithHeaders(url, headers)
-            val results = commentsJson.decodeFromString<List<TraktCommentsSearchResultDto>>(responseText)
+            val response = request(url, headers)
+            if (!hasContent(response)) return null
+            val results = commentsJson.decodeFromString<List<TraktCommentsSearchResultDto>>(response.body)
             val matched = results.firstOrNull {
                 it.type.equals(type.apiValue, ignoreCase = true)
             }
@@ -201,7 +236,7 @@ object TraktCommentsRepository {
             throw e
         } catch (e: Exception) {
             log.w(e) { "TMDB→Trakt lookup failed for tmdbId=$tmdbId" }
-            null
+            throw e
         }
     }
 }

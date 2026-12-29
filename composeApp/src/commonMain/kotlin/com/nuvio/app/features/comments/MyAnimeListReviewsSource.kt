@@ -8,14 +8,28 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
 
+/** One page of one season's reviews. */
+internal data class MalPage(val malId: Int, val page: Int = 1)
+
+/** A page used up a whole time limit alone. */
+internal class MalHangException(cause: Throwable) : IllegalStateException("MyAnimeList timed out", cause)
+
 internal data class MalFetchResult(
     val items: List<TraktCommentReview>,
     val error: Throwable? = null,
     val rateLimited: RateLimitedException? = null,
+    /** What is still to be asked, the next page first. Empty after the last page of the last season. */
+    val pending: List<MalPage> = emptyList(),
+    val finishedPages: Int = 0,
+    /** The pages that failed, or did not end within a time of their own. They are still in [pending]. */
+    val failed: Map<MalPage, Throwable> = emptyMap(),
 )
 
-// Cap multi-season MAL scrapes to 3 seasons so fallback stays fast and polite to MyAnimeList.
-private const val MAX_MAL_SEASONS = 3
+// Pages asked for one page of comments, so the fallback stays fast and polite to MyAnimeList.
+private const val MAX_MAL_PAGES = 3
+
+// The link to the next page, which the last page does not have.
+private const val MAL_NEXT_PAGE_MARK = "review-more-reviews"
 
 private val MAL_REVIEW_SPLIT_REGEX = Regex("(?=<div\\b[^>]*\\bclass=\"[^\"]*\\breview-element\\b)")
 private val MAL_PERMALINK_ID_REGEX = Regex("reviews\\.php\\?id=(\\d+)")
@@ -55,23 +69,29 @@ private val MAL_MONTHS = mapOf(
 internal object MyAnimeListReviewsSource {
     private val log = Logger.withTag("MyAnimeListReviews")
 
+    /** Asks for the first pages of [pending], one after another, and keeps the finished ones on error, 429 or timeout. */
     suspend fun fetchReviews(
-        malIds: List<Int>,
+        pending: List<MalPage>,
         seasonLabels: Map<Int, String> = emptyMap(),
         timeoutMs: Long = 8_000L,
-        fetcher: suspend (Int) -> String? = ::defaultFetchPage,
+        fetcher: suspend (MalPage) -> String? = ::defaultFetchPage,
     ): MalFetchResult {
-        if (malIds.isEmpty()) return MalFetchResult(emptyList())
+        val queue = ArrayDeque(pending)
+        val failed = linkedMapOf<MalPage, Throwable>()
         val combined = mutableListOf<TraktCommentReview>()
         var firstError: Throwable? = null
         var rateLimited: RateLimitedException? = null
+        var asked = 0
+        var finished = 0
 
-        // At most MAX_MAL_SEASONS seasons are fetched; keep finished seasons on error, 429, or timeout.
         try {
             withTimeout(timeoutMs) {
-                for (malId in malIds.take(MAX_MAL_SEASONS)) {
+                while (asked < MAX_MAL_PAGES && queue.isNotEmpty()) {
+                    // Stays first until it is finished: a timeout or 429 goes on from here.
+                    val next = queue.first()
+                    asked++
                     val html = try {
-                        fetcher(malId)
+                        fetcher(next)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: RateLimitedException) {
@@ -79,24 +99,39 @@ internal object MyAnimeListReviewsSource {
                         if (firstError == null) firstError = e
                         break
                     } catch (e: Exception) {
-                        log.w(e) { "Failed to load MyAnimeList reviews for malId=$malId" }
+                        log.w(e) { "Failed to load MyAnimeList reviews for $next" }
                         if (firstError == null) firstError = e
+                        // Asked again after the others, so one broken season does not hide them.
+                        failed[queue.removeFirst()] = e
                         continue
                     }
-                    if (!html.isNullOrBlank()) {
-                        combined += parseMyAnimeListReviewsHtml(html, seasonLabel = seasonLabels[malId])
-                    }
+                    queue.removeFirst()
+                    finished++
+                    if (html.isNullOrBlank()) continue
+                    val isCut = html.endsWith(CUT_BODY_MARK)
+                    if (isCut && firstError == null) firstError = IllegalStateException("MyAnimeList page is too large")
+                    // The last review of a cut page is not whole.
+                    val whole = if (isCut) html.substringBeforeLast("review-element") else html
+                    val reviews = parseMyAnimeListReviewsHtml(whole, seasonLabel = seasonLabels[next.malId])
+                    combined += reviews
+                    if (reviews.isNotEmpty() && MAL_NEXT_PAGE_MARK in html) queue.addFirst(next.copy(page = next.page + 1))
                 }
             }
         } catch (e: TimeoutCancellationException) {
             log.w { "MyAnimeList reviews timed out after ${timeoutMs}ms (kept ${combined.size} reviews)" }
-            if (firstError == null) firstError = IllegalStateException("MyAnimeList timed out", e)
+            val error = MalHangException(e)
+            if (firstError == null) firstError = error
+            // A page that shared its time with others before it may just have started late.
+            if (asked == 1) queue.firstOrNull()?.let { failed[it] = error }
         }
 
         return MalFetchResult(
             items = combined.sortedByDescending { it.likes },
             error = firstError,
             rateLimited = rateLimited,
+            pending = queue + failed.keys.filter { it !in queue },
+            finishedPages = finished,
+            failed = failed,
         )
     }
 
@@ -139,17 +174,21 @@ internal object MyAnimeListReviewsSource {
         return reviews
     }
 
-    private suspend fun defaultFetchPage(malId: Int): String? {
-        val url = "https://myanimelist.net/anime/$malId/x/reviews"
+    private suspend fun defaultFetchPage(at: MalPage): String? {
+        val firstPage = "https://myanimelist.net/anime/${at.malId}/x/reviews"
         val response = httpRequestRaw(
             method = "GET",
-            url = url,
+            url = if (at.page == 1) firstPage else "$firstPage?p=${at.page}",
             headers = mapOf(
                 "Accept" to "text/html,application/xhtml+xml",
                 "User-Agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
             ),
             body = "",
+            // Past its last page MyAnimeList sends to the first one, whose reviews are shown already.
+            followRedirects = at.page == 1,
+            maxResponseBodyBytes = REVIEWS_MAX_RESPONSE_BYTES,
         )
+        if (at.page > 1 && response.status in 300..399) return null
         if (response.status == 429) {
             val retryAfter = parseRetryAfterSeconds(response.headers)
             throw RateLimitedException("MyAnimeList rate limit exceeded (HTTP 429)", retryAfterSeconds = retryAfter)

@@ -69,7 +69,7 @@
     <string name="settings_meta_collection">தொகுப்பு</string>
     <string name="settings_meta_collection_description">தொடர்புடைய தொகுப்பு அல்லது திரைப்படத் தொடரின் வரிசை.</string>
     <string name="settings_meta_comments">கருத்துகள்</string>
-    <string name="settings_meta_comments_description">Trakt விமர்சனங்கள்</string>
+    <string name="settings_meta_comments_description">Trakt, AniList மற்றும் MyAnimeList விமர்சனங்கள்</string>
     <string name="settings_meta_details">விவரங்கள்</string>
     <string name="settings_meta_details_description">இயங்கும் நேரம், நிலை, வெளியீடு, மொழி மற்றும் தொடர்புடைய தகவல்கள்.</string>
     <string name="settings_meta_hero_trailer_playback">முக்கியக் காட்சி டிரெய்லர் பிளேபேக்</string>

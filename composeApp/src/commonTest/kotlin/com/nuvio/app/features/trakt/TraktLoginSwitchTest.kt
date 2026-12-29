@@ -26,7 +26,6 @@ class TraktLoginSwitchTest {
     private val defaultPollWait = auth.devicePollWait
     private val defaultCredentials = auth.credentialsConfigured
     private val defaultText = auth.localizedString
-    private val defaultLibraryHeaders = TraktLibraryRepository.headers
 
     private val payloads = mutableMapOf<Int, String>()
     private lateinit var syncStore: MemoryTraktSyncStore
@@ -51,6 +50,7 @@ class TraktLoginSwitchTest {
         auth.loadPayload = { null }
         auth.savePayload = { _, _ -> }
         auth.clearLocalState()
+        stopTraktLibrary()
         auth.activeProfileId = defaultActive
         auth.loadPayload = defaultLoad
         auth.savePayload = defaultSave
@@ -60,7 +60,6 @@ class TraktLoginSwitchTest {
         auth.devicePollWait = defaultPollWait
         auth.credentialsConfigured = defaultCredentials
         auth.localizedString = defaultText
-        TraktLibraryRepository.headers = defaultLibraryHeaders
     }
 
     @Test
@@ -373,6 +372,19 @@ class TraktLoginSwitchTest {
 
         assertEquals("bob", auth.uiState.value.username)
         assertEquals("Bearer bob-token", auth.authorizedHeaders()?.get("Authorization"))
+    }
+
+    @Test
+    fun `a library refresh left over from one test gets no headers from the next one`() = runBlocking {
+        tearDown()
+        auth.loadPayload = { payloads[it] }
+        auth.savePayload = { profileId, payload -> payloads[profileId] = payload }
+        auth.credentialsConfigured = { true }
+        switchTo(1)
+
+        assertTrue(auth.isAuthenticated.value)
+        // Not assertNull: its message would print the headers, with the app's Trakt key.
+        assertTrue(TraktLibraryRepository.headers() == null)
     }
 
     /** Loads [profileId] with an unanswered device code and waits until its sign-in is over. */

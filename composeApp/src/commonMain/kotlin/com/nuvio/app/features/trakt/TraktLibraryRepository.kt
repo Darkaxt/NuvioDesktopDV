@@ -80,7 +80,8 @@ object TraktLibraryRepository {
     /** The UI shows what it holds: what Trakt has confirmed, with the changes on their way. */
     private val ledger = TraktLibraryLedger()
     private var storedRevision = 0L
-    private var refreshJob: Job? = null
+    internal var refreshJob: Job? = null
+        private set
     private var lastRefreshAtMs: Long = 0L
     private var lastListTabsRefreshAtMs: Long = 0L
     private val storageLock = SynchronizedObject()

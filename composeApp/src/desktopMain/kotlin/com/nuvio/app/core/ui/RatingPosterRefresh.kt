@@ -43,14 +43,17 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okio.Buffer
+import org.jetbrains.skia.Codec
+import org.jetbrains.skia.Data
 
 /** How long a stored rating poster waits for the service before it is shown as it is. */
 private val AnswerLimit = 3.seconds
 
-/** The shortest time between two requests for one poster, also after a failed one. */
-private val ShortestPause = 5.minutes
+/** How long a poster is left alone after a failed request. A good answer lasts exactly as long as it says. */
+private val RetryPause = 5.minutes
 
 /** For a service that names no time limit; the limit RPDB gives posters whose scores still move. */
 private val UnstatedLimit = 2.hours
@@ -94,20 +97,29 @@ private class RatingPosterChecks(private val now: () -> Long) {
     }
 
     fun failed(url: String) {
-        val check = Check(now() + ShortestPause.inWholeMilliseconds, failed = true)
+        val check = Check(now() + RetryPause.inWholeMilliseconds, failed = true)
         synchronized(checks) { checks[url] = check }
     }
 
-    /** Remembers the limit of [response]; false when it has passed. */
+    /** A good answer from the service replaces whatever was known, even when its limit has already passed. */
+    fun answered(url: String, response: NetworkResponse) {
+        val check = Check(response.validUntil(), failed = false)
+        synchronized(checks) { checks[url] = check }
+    }
+
+    /** Remembers the limit of a stored [response]; false when it has passed. */
     fun acceptIfFresh(url: String, response: NetworkResponse): Boolean {
         val time = now()
-        val validUntil = response.responseMillis + response.headers.freshFor(response.responseMillis).inWholeMilliseconds
+        val validUntil = response.validUntil()
         // An answer "from the future" was stored under a wrong system clock.
         if (time >= validUntil || response.responseMillis > time) return false
         synchronized(checks) { checks[url] = Check(validUntil, failed = false) }
         return true
     }
 }
+
+private fun NetworkResponse.validUntil(): Long =
+    responseMillis + headers.freshFor(responseMillis).inWholeMilliseconds
 
 private val MaxAge = Regex("""(?:^|[,\s])max-age\s*=\s*"?(\d+)""")
 
@@ -124,7 +136,7 @@ private fun NetworkHeaders.freshFor(receivedMillis: Long): Duration {
     }
     // Shared caches in front of the services report how much of the limit was used up on the way.
     val used = this["Age"]?.trim()?.toLongOrNull()?.seconds ?: Duration.ZERO
-    return (stated.coerceAtMost(LongestLimit) - used).coerceAtLeast(ShortestPause)
+    return (stated.coerceAtMost(LongestLimit) - used).coerceAtLeast(Duration.ZERO)
 }
 
 private fun String?.httpDateMillis(): Long? = this?.let {
@@ -182,7 +194,7 @@ private class RatingPosterFetcher(
     private val answerLimit: Duration,
 ) : Fetcher {
     override suspend fun fetch(): FetchResult? {
-        if (!hasStoredCopy()) return current.fetch()
+        if (!hasStoredCopy()) return fetchCurrent()
         val result = try {
             fetchCurrentInTime()
         } catch (e: Exception) {
@@ -193,6 +205,11 @@ private class RatingPosterFetcher(
             checks.failed(url)
             return stored.fetch()
         }
+        return result
+    }
+
+    private suspend fun fetchCurrent(): FetchResult? {
+        val result = current.fetch()
         if (result is SourceFetchResult && result.dataSource == DataSource.NETWORK) forgetMemoryCopies()
         return result
     }
@@ -206,7 +223,7 @@ private class RatingPosterFetcher(
         val answer = CompletableDeferred<FetchResult?>()
         val job = scope.launch {
             try {
-                val result = current.fetch()
+                val result = fetchCurrent()
                 if (!answer.complete(result)) result.close()
             } catch (e: Throwable) {
                 answer.completeExceptionally(e)
@@ -271,14 +288,11 @@ private class RatingPosterCacheStrategy(private val checks: RatingPosterChecks) 
     ): CacheStrategy.WriteResult {
         // Coil stores a 404 over the picture. Throwing keeps the picture and closes its file; "don't write"
         // would leave the file open, and the poster could not be updated until the next start.
-        if (cacheResponse?.isPicture == true) {
-            if (!networkResponse.isPicture) throw HttpException(networkResponse)
-            if (networkResponse.headers["Content-Type"]?.startsWith("text/", ignoreCase = true) == true) {
-                throw IOException("The rating service answered with a page instead of a poster")
-            }
-        }
+        if (cacheResponse?.isPicture == true && !networkResponse.isPicture) throw HttpException(networkResponse)
         val result = CacheStrategy.DEFAULT.write(cacheResponse, networkRequest, networkResponse, options)
-        result.response?.let { checks.acceptIfFresh(networkRequest.url, it) }
+        result.response?.let {
+            if (it.isPicture) checks.answered(networkRequest.url, it) else checks.failed(networkRequest.url)
+        }
         return result
     }
 
@@ -287,18 +301,33 @@ private class RatingPosterCacheStrategy(private val checks: RatingPosterChecks) 
         get() = code in 200..299 || code == 304
 }
 
-/** Hands an answer on once it is complete, so the stored poster stays readable during a slow download. */
+/**
+ * Hands an answer on once it is complete, so the stored poster stays readable during a slow download. A good
+ * status with anything but a whole picture (an error text, a web page, a damaged file) counts as a failed request, so it is
+ * never stored.
+ */
 private class WholeAnswerNetworkClient(private val client: NetworkClient) : NetworkClient {
     override suspend fun <T> executeRequest(
         request: NetworkRequest,
         block: suspend (response: NetworkResponse) -> T,
     ): T = client.executeRequest(request) { response ->
-        val body = response.body?.let { body ->
-            val whole = Buffer()
-            body.writeTo(whole)
-            currentCoroutineContext().ensureActive()
-            NetworkResponseBody(whole)
+        val whole = Buffer()
+        response.body?.writeTo(whole)
+        currentCoroutineContext().ensureActive()
+        if (response.code in 200..299) {
+            val isPicture = withContext(Dispatchers.Default) { whole.copy().readByteArray().isDecodable() }
+            if (!isPicture) throw IOException("The rating service answered without a usable picture")
         }
-        block(response.copy(body = body))
+        block(response.copy(body = response.body?.let { NetworkResponseBody(whole) }))
     }
+}
+
+/** Decodes the whole picture as it will be shown: Skia has no smaller scale for all formats. */
+private fun ByteArray.isDecodable(): Boolean = try {
+    Data.makeFromBytes(this).use { data ->
+        Codec.makeFromData(data).use { codec -> codec.readPixels().close() }
+    }
+    true
+} catch (_: IllegalArgumentException) {
+    false
 }

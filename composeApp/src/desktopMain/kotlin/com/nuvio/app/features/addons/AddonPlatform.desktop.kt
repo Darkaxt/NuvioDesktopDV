@@ -3,7 +3,10 @@ package com.nuvio.app.features.addons
 import com.nuvio.app.core.build.appUserAgent
 import com.nuvio.app.core.storage.DesktopStorage
 import com.nuvio.app.core.network.DesktopIPv4FirstDns
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.InternalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
@@ -18,6 +21,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.ResponseBody
 import org.jetbrains.compose.resources.getString
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.TimeUnit
 
@@ -106,6 +110,7 @@ actual suspend fun httpPostJsonWithHeaders(
         body = body,
     )
 
+@OptIn(InternalCoroutinesApi::class)
 actual suspend fun httpRequestRaw(
     method: String,
     url: String,
@@ -125,7 +130,12 @@ actual suspend fun httpRequestRaw(
     }
     val request = buildDesktopRequest(method, url, headers, body, bodyBytes)
 
-    client.newCall(request).execute().use { response ->
+    val call = client.newCall(request)
+    // At once: a blocking read would hold back the completion itself.
+    val cancelHandle = coroutineContext[Job]?.invokeOnCompletion(onCancelling = true) { cause ->
+        if (cause is CancellationException) call.cancel()
+    }
+    try { call.execute().use { response ->
         RawHttpResponse(
             status = response.code,
             statusText = response.message,
@@ -137,6 +147,11 @@ actual suspend fun httpRequestRaw(
                 name.lowercase()
             },
         )
+    } } catch (error: IOException) {
+        if (call.isCanceled()) throw CancellationException("Cancelled HTTP request", error)
+        throw error
+    } finally {
+        cancelHandle?.dispose()
     }
 }
 

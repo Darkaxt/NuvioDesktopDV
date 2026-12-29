@@ -179,7 +179,8 @@ internal fun LazyListScope.trackingSettingsContent(
         }
     }
 
-    if (traktUiState.mode == TraktConnectionMode.CONNECTED) {
+    // Always there: the Comments switch rules AniList and MyAnimeList too.
+    (traktUiState.mode == TraktConnectionMode.CONNECTED).let { traktConnected ->
         item {
             SettingsSection(
                 title = stringResource(Res.string.settings_tracking_viewing_discovery),
@@ -188,7 +189,7 @@ internal fun LazyListScope.trackingSettingsContent(
                 TrackingViewingAndDiscovery(
                     isTablet = isTablet,
                     settingsUiState = settingsUiState,
-                    traktConnected = true,
+                    traktConnected = traktConnected,
                     commentsEnabled = commentsEnabled,
                     onCommentsEnabledChange = onCommentsEnabledChange,
                 )
@@ -426,7 +427,7 @@ private fun TrackingViewingAndDiscovery(
     )
 
     SettingsGroup(isTablet = isTablet) {
-        TrackingPreferenceActionRow(
+        if (traktConnected) TrackingPreferenceActionRow(
             title = stringResource(Res.string.trakt_continue_watching_window),
             description = stringResource(
                 if (traktProgressActive) Res.string.trakt_continue_watching_subtitle
@@ -437,7 +438,7 @@ private fun TrackingViewingAndDiscovery(
             isTablet = isTablet,
             onClick = { activePickerName = TrackingViewingPicker.CONTINUE_WATCHING.name },
         )
-        SettingsGroupDivider(isTablet = isTablet)
+        if (traktConnected) SettingsGroupDivider(isTablet = isTablet)
         SettingsSwitchRow(
             title = stringResource(Res.string.settings_trakt_comments),
             description = stringResource(Res.string.settings_trakt_comments_description),
