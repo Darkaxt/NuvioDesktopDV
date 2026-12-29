@@ -85,6 +85,8 @@ object MdbListTracker : TrackingAuthProvider {
         account.stopPolling()
         store.clearAllProfiles()
         PlatformMdbListSyncStorage.clearAll()
+        // The key and server in memory go first, or the posters on the screen would ask with them again.
+        MdbListSettingsRepository.onProfileChanged()
         MdbListScoresRepository.wipe()
         authenticated.value = false
     }

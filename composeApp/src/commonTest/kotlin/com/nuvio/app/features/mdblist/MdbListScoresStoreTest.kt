@@ -5,6 +5,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -222,6 +223,21 @@ class MdbListScoresStoreTest {
     }
 
     @Test
+    fun aViewThatComesDuringAWipeDoesNotBringTheOldScoresBack() = runTest(UnconfinedTestDispatcher()) {
+        val storage = MdbListTestScoresStorage()
+        val device = MdbListTestDevice(backgroundScope, server, { now }, storage)
+        showPosters(device.store, imdbTitles(1..1))
+        settle()
+        assertEquals(1, device.store.scores.value.size)
+        storage.beforeClear = { showPosters(device.store, imdbTitles(1..1)) }
+        device.store.wipe()
+        assertEquals(emptyMap(), device.store.scores.value)
+        assertNull(storage.files[MdbListScoresStorage.TITLES])
+        settle()
+        assertEquals(1, server.questions.size)
+    }
+
+    @Test
     fun theDiskCopyIsBoundedAndADamagedOneCountsAsEmpty() = runTest {
         val device = MdbListTestDevice(backgroundScope, server, { now }, maxTitles = 100)
         showPosters(device.store, imdbTitles(1..80), emptyList())
@@ -235,12 +251,15 @@ class MdbListScoresStoreTest {
         assertEquals(100, restarted.store.scores.value.size)
         assertTrue(restarted.store.scores.value.keys.containsAll(imdbTitles(201..280)))
 
-        MdbListScoresStorage.names.forEach { device.storage.files[it] = "{\"a\":[{\"ref\"" }
+        listOf(MdbListScoresStorage.TITLES, MdbListScoresStorage.QUOTA).forEach { device.storage.files[it] = "{\"a\":[{\"ref\"" }
         val damaged = device.restarted()
         showPosters(damaged.store, imdbTitles(1..3), emptyList())
         settle()
         assertEquals(3, damaged.store.scores.value.size)
         damaged.store.wipe()
+        // Each owner clears its own file.
+        assertEquals(setOf(MdbListScoresStorage.QUOTA), device.storage.files.keys)
+        damaged.quota.wipe()
         assertTrue(device.storage.files.isEmpty())
     }
 

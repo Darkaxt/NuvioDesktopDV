@@ -103,44 +103,44 @@ internal class MdbListServerSource(
             askedAt = nowEpochMs()
             answer = send(server, question)
         }
-        when (answer) {
-            is Answer.Scores -> return reply(server, question, answer.body, askedAt)
-            Answer.WrongKey -> {
-                hold(server, Hold(Long.MAX_VALUE, ALWAYS)) { it.copy(isKeyRefused = true) }
-                log.w { "The scores server refused its key" }
-            }
-            Answer.None, Answer.NotFound, Answer.Failed -> {
-                hold(server, Hold(nowEpochMs() + NO_CONNECTION_MS, ALWAYS))
-                log.w { "No scores from the scores server for ${question.titles.size} titles" }
-            }
-        }
+        if (answer is Answer.Scores) return reply(server, question, answer.body, askedAt)
+        holdAfterFailure(server, answer)
         return MdbListScoresReply(emptyMap(), nextNow(question) ?: ALWAYS)
     }
 
-    /** One question for the settings; a server that works again is asked again at once. */
+    /**
+     * One question for the settings. What it learns counts as from any other question, and a server that works again
+     * is asked again at once.
+     */
     suspend fun check(server: MdbListServer): MdbListServerCheck {
         val title = MdbListTitleRef("imdb", "movie", "tt0111161")
         val question = MdbListScoresQuestion(listOf(title), MdbListScoresAccess(server))
         val holdBefore = known.value[server]?.hold
-        return when (val answer = send(server, question)) {
-            Answer.WrongKey -> MdbListServerCheck.WRONG_KEY.also { update(server) { it.copy(isKeyRefused = true) } }
+        val askedAt = nowEpochMs()
+        val answer = send(server, question)
+        // One timeout does not say yet that there is no connection.
+        if (answer !is Answer.Scores && answer !== Answer.None) holdAfterFailure(server, answer)
+        return when (answer) {
+            Answer.WrongKey -> MdbListServerCheck.WRONG_KEY
             Answer.NotFound -> MdbListServerCheck.NO_MDBLIST_KEY
             Answer.None, Answer.Failed -> MdbListServerCheck.NOT_REACHABLE
             is Answer.Scores -> {
                 val upstream = answer.body.text("upstream")
+                learn(server, answer.body, answer.body.repliesTo(question.titles, askedAt), question)
                 update(server) { now ->
                     // What was learned while this was on its way is newer, and a limit ends only when MDBList answers.
                     val isOver = now.hold === holdBefore && (upstream == "ok" || now.hold?.next == ALWAYS)
-                    now.copy(hold = now.hold.takeUnless { isOver }, isKeyRefused = false)
+                    val hold = now.hold.takeUnless { isOver }
+                    now.copy(hold = hold, isKeyRefused = now.isKeyRefused && hold?.untilEpochMs == Long.MAX_VALUE)
                 }
                 if (upstream == "key_refused") MdbListServerCheck.NO_MDBLIST_KEY else MdbListServerCheck.CONNECTED
             }
         }
     }
 
-    /** The address or key was changed. */
-    fun release() {
-        known.value = emptyMap()
+    /** The user saved [server] anew, so its failures are over; a wait that the server itself named is not. */
+    fun release(server: MdbListServer) = update(server) { now ->
+        now.copy(hold = now.hold?.takeUnless { it.next == ALWAYS }, isKeyRefused = false)
     }
 
     private fun heldNow(server: MdbListServer): Hold? =
@@ -159,6 +159,14 @@ internal class MdbListServerSource(
             )
             change(known).copy(hold = if (isWeaker) active else next)
         }
+    }
+
+    private fun holdAfterFailure(server: MdbListServer, answer: Answer) = if (answer === Answer.WrongKey) {
+        hold(server, Hold(Long.MAX_VALUE, ALWAYS)) { it.copy(isKeyRefused = true) }
+        log.w { "The scores server refused its key" }
+    } else {
+        hold(server, Hold(nowEpochMs() + NO_CONNECTION_MS, ALWAYS))
+        log.w { "No scores from the scores server" }
     }
 
     private sealed interface Answer {
@@ -207,12 +215,19 @@ internal class MdbListServerSource(
         if (known.value[server]?.isKeyRefused == true) {
             update(server) { it.copy(hold = it.hold?.takeUnless { hold -> hold.untilEpochMs == Long.MAX_VALUE }, isKeyRefused = false) }
         }
-        val asked = question.titles.associateBy { it.serverName }
-        val titles = (body["titles"] as JsonArray).mapNotNull { element ->
-            val entry = element as? JsonObject ?: return@mapNotNull null
-            val title = asked[entry.text("title")] ?: return@mapNotNull null
-            title to entry.toReply(askedAt)
-        }.toMap()
+        val titles = body.repliesTo(question.titles, askedAt)
+        val next = learn(server, body, titles, question)
+        // A limit that another question met meanwhile counts for these titles too.
+        return MdbListScoresReply(titles, minOf(next, nextNow(question) ?: next))
+    }
+
+    /** The waits that an answer names, and what the titles without scores in it may do. */
+    private fun learn(
+        server: MdbListServer,
+        body: JsonObject,
+        titles: Map<MdbListTitleRef, MdbListTitleReply>,
+        question: MdbListScoresQuestion,
+    ): MdbListNextSource {
         val upstream = body.text("upstream")
         val mustWait = upstream in listOf("limit", "key_refused", "unreachable")
         val isReserveLeft = question.titles.any { (titles[it]?.state ?: MdbListTitleState.UNAVAILABLE) == MdbListTitleState.UNAVAILABLE }
@@ -229,8 +244,7 @@ internal class MdbListServerSource(
                 update(server) { it.copy(reserveUntilEpochMs = maxOf(until, it.reserveUntilEpochMs)) }
             }
         }
-        // A limit that another question met meanwhile counts for these titles too.
-        return MdbListScoresReply(titles, minOf(next, nextNow(question) ?: next))
+        return next
     }
 
     companion object {
@@ -247,6 +261,15 @@ private val MdbListTitleRef.serverName: String get() = "$idProvider:$mediaType:$
 
 private fun JsonObject.text(name: String): String? =
     (get(name) as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+private fun JsonObject.repliesTo(titles: List<MdbListTitleRef>, askedAtEpochMs: Long): Map<MdbListTitleRef, MdbListTitleReply> {
+    val asked = titles.associateBy { it.serverName }
+    return (get("titles") as JsonArray).mapNotNull { element ->
+        val entry = element as? JsonObject ?: return@mapNotNull null
+        val title = asked[entry.text("title")] ?: return@mapNotNull null
+        title to entry.toReply(askedAtEpochMs)
+    }.toMap()
+}
 
 /** An entry that is not complete says nothing about its title; above all not that it has no scores or age rating. */
 private fun JsonObject.toReply(askedAtEpochMs: Long): MdbListTitleReply {

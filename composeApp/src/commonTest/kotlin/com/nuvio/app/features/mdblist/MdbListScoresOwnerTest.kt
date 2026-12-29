@@ -293,6 +293,78 @@ class MdbListScoresOwnerTest {
         assertEquals(now, server.questions.size)
     }
 
+    @Test
+    fun whatACheckLearnsCountsForTheTitlesToo() {
+        class Case(val status: Int, val upstream: String, val check: MdbListServerCheck, val mdbListQuestions: Int)
+        val cases = listOf(
+            Case(200, "limit", MdbListServerCheck.CONNECTED, 0),
+            Case(200, "unreachable", MdbListServerCheck.CONNECTED, 1),
+            Case(200, "key_refused", MdbListServerCheck.NO_MDBLIST_KEY, 1),
+            Case(401, "ok", MdbListServerCheck.WRONG_KEY, 1),
+            Case(404, "ok", MdbListServerCheck.NO_MDBLIST_KEY, 1),
+            Case(503, "ok", MdbListServerCheck.NOT_REACHABLE, 1),
+        )
+        for (case in cases) for (hadFailed in listOf(false, true)) world {
+            val name = "${case.status} ${case.upstream} $hadFailed"
+            if (hadFailed) {
+                server.status = 503
+                device.serverSource.ask(MdbListScoresQuestion(listOf(title(9)), MdbListScoresAccess(pair)))
+            }
+            server.status = case.status
+            server.upstream = case.upstream
+            server.retryAfter = 3_600
+            assertEquals(case.check, device.serverSource.check(pair), name)
+            val before = server.questions.size
+            server.status = 503
+            open(1).await()
+            assertEquals(before to case.mdbListQuestions, asked, name)
+            // A check that finds the server well again ends all of it.
+            server.status = 200
+            server.upstream = "ok"
+            assertEquals(MdbListServerCheck.CONNECTED, device.serverSource.check(pair), name)
+            open(2).await()
+            assertEquals(before + 2 to case.mdbListQuestions, asked, name)
+            assertFalse(device.isRefused(pair), name)
+        }
+    }
+
+    @Test
+    fun aCheckLearnsThatOnlyTheReserveIsLeft() = world {
+        server.entry = { without(it, "unavailable") }
+        server.retryAfter = 3_600
+        assertEquals(MdbListServerCheck.CONNECTED, device.serverSource.check(pair))
+        show(1)
+        assertEquals(1 to 0, asked)
+        open(1).await()
+        assertEquals(2 to 0, asked)
+    }
+
+    @Test
+    fun savingAPairEndsItsOwnFailuresAndNothingElse() = world {
+        val source = device.serverSource
+        val other = requireNotNull(MdbListServer.of("https://other.example", "other-key"))
+        suspend fun next(server: MdbListServer) =
+            source.ask(MdbListScoresQuestion(listOf(title(1)), MdbListScoresAccess(server), opened = true)).next
+        server.beforeAnswer = { server.status = if (it.key == other.key) 401 else 200 }
+        server.upstream = "limit"
+        server.retryAfter = 3_600
+        next(pair)
+        next(other)
+        val before = server.questions.size
+        // Another profile saves its own server.
+        source.release(requireNotNull(MdbListServer.of("https://third.example", "third-key")))
+        assertEquals(MdbListNextSource.NEVER to MdbListNextSource.ALWAYS, next(pair) to next(other))
+        assertEquals(before, server.questions.size)
+        source.release(other)
+        assertFalse(device.isRefused(other))
+        next(other)
+        assertEquals(before + 1, server.questions.size)
+        // The limit is one of the account, not of the address: only an answer or its time ends it.
+        source.release(pair)
+        assertEquals(MdbListNextSource.NEVER, next(pair))
+        assertEquals(before + 1, server.questions.size)
+    }
+
     // What is not shown any more is not sent.
 
     @Test
@@ -339,6 +411,66 @@ class MdbListScoresOwnerTest {
         assertEquals(1, asked(1))
         assertEquals(4, asked(2))
         assertTrue(asked(3) >= 4)
+        assertTrue(device.store.state.value.failed)
+    }
+
+    @Test
+    fun aListThatNeedsNoScoresAnyMoreIsNotAskedAbout() = world {
+        server.entry = { without(it, "pending") }
+        backgroundLaunch { device.showFilterBar() }
+        device.request(listOf(title(1)))
+        pass(MdbListScoresStore.JOIN_MS)
+        assertTrue(device.store.state.value.isLoading)
+        device.request(emptyList())
+        assertFalse(device.store.state.value.isLoading)
+        pass(120_000)
+        assertEquals(1 to 0, asked)
+        assertFalse(device.store.state.value.failed)
+        // Sorted again, it asks anew, up to its failure, which ends with the sort too.
+        device.request(listOf(title(1)))
+        pass(120_000)
+        assertEquals(5 to 0, asked)
+        assertTrue(device.store.state.value.failed)
+        device.request(emptyList())
+        assertFalse(device.store.state.value.failed)
+    }
+
+    @Test
+    fun aReplacedRequestNeitherHoldsUpNorFailsTheNextOne() = world {
+        server.entry = { if (it.endsWith("tt1")) without(it, "pending") else ok(it, 60) }
+        backgroundLaunch { device.showFilterBar() }
+        device.request(listOf(title(1)))
+        pass(MdbListScoresStore.JOIN_MS)
+        device.request(listOf(title(2)))
+        assertTrue(device.store.state.value.isLoading)
+        pass(MdbListScoresStore.JOIN_MS)
+        assertEquals(60, score(2))
+        assertFalse(device.store.state.value.isLoading)
+        pass(120_000)
+        assertEquals(1, asked(1))
+        assertFalse(device.store.state.value.failed)
+    }
+
+    @Test
+    fun aRequestThatOnlyLosesOrGainsTitlesDoesNotAskAboutTheOthersAgain() = world {
+        server.entry = {
+            when {
+                it.endsWith("tt1") -> without(it, "unavailable")
+                it.endsWith("tt2") -> without(it, "pending")
+                else -> ok(it, 60)
+            }
+        }
+        backgroundLaunch { device.showFilterBar() }
+        device.request(listOf(title(1), title(2), title(3)))
+        pass(MdbListScoresStore.JOIN_MS)
+        device.request(listOf(title(1), title(2)))
+        pass(1_000)
+        device.request(listOf(title(1), title(2), title(4)))
+        pass(1_000)
+        assertEquals(listOf(1, 1, 1, 1), (1..4).map(::asked))
+        assertTrue(device.store.state.value.isLoading)
+        pass(120_000)
+        assertEquals(listOf(1, 4, 1, 1), (1..4).map(::asked))
         assertTrue(device.store.state.value.failed)
     }
 

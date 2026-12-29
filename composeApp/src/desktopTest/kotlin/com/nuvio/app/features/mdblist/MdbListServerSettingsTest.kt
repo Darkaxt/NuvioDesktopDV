@@ -5,6 +5,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
@@ -150,8 +151,9 @@ class MdbListServerSettingsTest {
         NuvioTheme { LazyColumn { mdbListServerSettings(isTablet = true, settings = settings, check = check) } }
     }
 
+    /** Also one that is not enabled, which has no action to type. */
     private fun field(label: StringResource) =
-        compose.onNode(hasText(runBlocking { getString(label) }) and hasSetTextAction())
+        compose.onNode(hasText(runBlocking { getString(label) }) and SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText))
 
     private val typedKey
         get() = field(Res.string.settings_scores_server_key).fetchSemanticsNode().config[SemanticsProperties.EditableText].text.length
@@ -161,10 +163,17 @@ class MdbListServerSettingsTest {
         form()
         val addressField = field(Res.string.settings_scores_server_address)
         val keyField = field(Res.string.settings_scores_server_key)
-        // Typed first, it goes with the address that follows.
-        keyField.performTextReplacement(key)
+        // There is no key without an address.
+        keyField.assertIsNotEnabled()
+        addressField.performTextReplacement("http://scores.example")
+        keyField.assertIsNotEnabled()
         addressField.performTextReplacement(address)
-        assertEquals(key.length, typedKey)
+        keyField.assertIsEnabled().performTextReplacement(key)
+        // The first address is replaced by another one, without a second edit of the key.
+        addressField.performTextReplacement("https://new.example")
+        assertEquals(0, typedKey)
+        addressField.performTextReplacement(address)
+        assertEquals(0, typedKey)
         // Typed for an address, it does not go to another one, saved or not.
         keyField.performTextReplacement("$key-2")
         addressField.performTextReplacement(" HTTPS://Scores.Example:443/ ")
@@ -181,6 +190,23 @@ class MdbListServerSettingsTest {
         addressField.performTextReplacement("$address/films")
         assertEquals(0, typedKey)
         assertEquals(address to key, stored)
+        // Without an address there is nothing to type or save.
+        keyField.performTextReplacement(key)
+        addressField.performTextReplacement("")
+        keyField.assertIsNotEnabled()
+        assertEquals(0, typedKey)
+        MdbListSettingsRepository.setServer(" ", key)
+        assertNull(MdbListServerStorage.loadKey()?.takeIf(String::isNotEmpty))
+    }
+
+    @Test
+    fun anAccountCleanUpForgetsThePairInMemoryToo() {
+        MdbListSettingsRepository.setEnabled(true)
+        MdbListSettingsRepository.setServer(address, key)
+        MdbListServerStorage.removeProfile(profile)
+        MdbListSettingsStorage.removeProfile(profile)
+        MdbListTracker.clearLocalState()
+        assertNull(MdbListSettingsRepository.snapshot().scoresAccess())
     }
 
     @Test

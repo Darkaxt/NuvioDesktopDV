@@ -80,8 +80,6 @@ private fun ScoresServerForm(
     var address by remember(server, storedAddress) { mutableStateOf(storedAddress) }
     // Not saved with the state of the screen, as it is a secret.
     var key by remember(server, storedAddress) { mutableStateOf(storedKey) }
-    // A key belongs to the address it was typed for; one typed before there was any goes with the first.
-    var isKeyForAddress by remember(server, storedAddress) { mutableStateOf(storedAddress.isNotEmpty()) }
     val refused by MdbListScoresRepository.server.refused.collectAsState(emptySet())
     // A check belongs to its profile and saved pair, and ends with them and with the page.
     val profileId = ProfileRepository.state.collectAsState().value.activeProfile?.profileIndex
@@ -120,7 +118,8 @@ private fun ScoresServerForm(
         OutlinedTextField(
             value = address,
             onValueChange = { value ->
-                if (isKeyForAddress && addressMeant(value) != addressMeant(address)) key = ""
+                // A key belongs to its address; another spelling of that is still the same one.
+                if (MdbListServer.normalizeAddress(value) != normalized) key = ""
                 address = value
             },
             modifier = Modifier.fillMaxWidth(),
@@ -130,12 +129,10 @@ private fun ScoresServerForm(
         )
         SettingsSecretTextField(
             value = key,
-            onValueChange = {
-                key = it
-                isKeyForAddress = address.isNotBlank()
-            },
+            onValueChange = { key = it },
             modifier = Modifier.fillMaxWidth(),
             label = stringResource(Res.string.settings_scores_server_key),
+            enabled = normalized != null,
         )
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { onSave(address, key) }, enabled = isChanged && !isInvalid) {
@@ -161,9 +158,6 @@ private fun ScoresServerForm(
         }
     }
 }
-
-/** Equal for two spellings of one address; what is not an address yet counts as typed. */
-private fun addressMeant(typed: String): String = MdbListServer.normalizeAddress(typed) ?: typed.trim()
 
 private fun MdbListServerCheck.text(): StringResource = when (this) {
     MdbListServerCheck.CONNECTED -> Res.string.settings_scores_server_connected

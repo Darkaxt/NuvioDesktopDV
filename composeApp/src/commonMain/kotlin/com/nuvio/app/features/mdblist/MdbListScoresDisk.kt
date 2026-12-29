@@ -41,7 +41,11 @@ internal class MdbListScoresDisk(
         write(stored + (account to stored[account].orEmpty().withAnswers(titles, nowEpochMs)))
     }
 
-    fun clear() = synchronized(lock) { storage.clear() }
+    /** [forget] drops what was read from here before; nothing is read or saved between the two. */
+    fun clear(forget: () -> Unit) = synchronized(lock) {
+        storage.clear(MdbListScoresStorage.TITLES)
+        forget()
+    }
 
     private fun read(): Map<String, Map<MdbListTitleRef, MdbListTitleScores>> =
         // A damaged file counts as empty; its titles are asked again.

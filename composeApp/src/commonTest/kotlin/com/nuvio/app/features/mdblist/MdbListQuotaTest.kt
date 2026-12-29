@@ -1,6 +1,8 @@
 package com.nuvio.app.features.mdblist
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -88,13 +90,13 @@ class MdbListQuotaTest {
         val quota = MdbListQuota(storage) { now }
         val account = listOf("a")
         val start = now
-        quota.observe("a", 429) { null }
+        quota.observe("a", 429, quota.generation) { null }
         assertEquals(start + MdbListQuota.STOP_MS, quota.stoppedUntil(account))
         assertNull(quota.stoppedUntil(listOf("b")))
 
         fun end(vararg headers: Pair<String, String>): Long? {
             val other = MdbListQuota(MdbListTestScoresStorage()) { now }
-            other.observe("a", 429) { headers.toMap()[it] }
+            other.observe("a", 429, other.generation) { headers.toMap()[it] }
             return other.stoppedUntil(account)
         }
         val reset = server.resetSeconds()
@@ -140,10 +142,10 @@ class MdbListQuotaTest {
     fun aLateAnswerOfTheDayBeforeDoesNotCount() {
         val quota = MdbListQuota(MdbListTestScoresStorage()) { now }
         val yesterday = mapOf("x-ratelimit-remaining" to "3", "x-ratelimit-reset" to "${now / 1_000 - 1}")
-        quota.observe("a", 200) { yesterday[it] }
+        quota.observe("a", 200, quota.generation) { yesterday[it] }
         assertTrue(quota.allowsPosters(listOf("a")))
         val today = yesterday + ("x-ratelimit-reset" to "${server.resetSeconds()}")
-        quota.observe("a", 200) { today[it] }
+        quota.observe("a", 200, quota.generation) { today[it] }
         assertFalse(quota.allowsPosters(listOf("a")))
     }
 
@@ -181,6 +183,30 @@ class MdbListQuotaTest {
         expectMdbListFailure<MdbListApiException> { source.ask(question) }
         assertFalse(MdbListQuota(storage) { harness.now }.allowsPosters(accounts))
         assertFalse(storage.files.values.any { "access-one" in it })
+    }
+
+    @Test
+    fun aRequestThatEndsAfterAWipeWritesNothing() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        server.beforeAnswer = { gate.await() }
+        val storage = MdbListTestScoresStorage()
+        val quota = MdbListQuota(storage) { now }
+        val library = MdbListKeyHttp(quota) { url, body -> server.answer(url, body) }
+        val late = backgroundScope.launch { library.post("https://api.mdblist.com/imdb/movie/?apikey=key-one", """{"ids":["tt9"]}""") }
+        // A question of posters counts itself even when it is cancelled.
+        val device = MdbListTestDevice(backgroundScope, server, { now })
+        ask(device, 1)
+        assertEquals(2, server.questions.size)
+        device.store.wipe()
+        device.quota.wipe()
+        quota.wipe()
+        gate.complete(Unit)
+        settle()
+        assertTrue(late.isCompleted)
+        assertEquals(emptyMap(), storage.files + device.storage.files)
+        // The next ones count again.
+        library.post("https://api.mdblist.com/imdb/movie/?apikey=key-one", """{"ids":["tt9"]}""")
+        assertEquals(setOf(MdbListScoresStorage.QUOTA), storage.files.keys)
     }
 
     private fun limits(remaining: Int) = mapOf(

@@ -46,7 +46,7 @@ class ServerTitleNumbersTest {
         ids.values.forEach { WatchProgressRepository.clearProgress(it) }
         removeFakeServer()
         WatchProgressRepository.clearLocalState()
-        ServerTitleNumbers.app.clear()
+        ServerTitleNumbers.app.wipe()
     }
 
     @Test
@@ -143,6 +143,26 @@ class ServerTitleNumbersTest {
         assertEquals(setOf(id(2), id(3)), open().known.value.kept.keys)
         storage.files[MdbListScoresStorage.SERVER_TITLES] = "damaged"
         assertEquals(emptyMap(), open().known.value.kept)
+    }
+
+    @Test
+    fun aTitleStillToBeWrittenDoesNotComeBackAfterAWipe() = runTest {
+        val storage = MdbListTestScoresStorage()
+        val id = ServerItemRef("c", "1").encode()
+        val numbers = ServerTitleNumbers(storage, backgroundScope)
+        numbers.keep(id, TrackingExternalIds(tmdb = 1))
+        numbers.wipe()
+        runCurrent()
+        assertNull(numbers.known.value.of(id))
+        assertEquals(emptyMap(), storage.files)
+        // One that is played afterwards is kept, and goes with the next wipe.
+        numbers.keep(id, TrackingExternalIds(tmdb = 1))
+        runCurrent()
+        assertEquals(setOf(MdbListScoresStorage.SERVER_TITLES), storage.files.keys)
+        numbers.wipe()
+        val reopened = ServerTitleNumbers(storage, backgroundScope)
+        runCurrent()
+        assertNull(reopened.known.value.of(id))
     }
 
     private fun play(id: String, type: String, season: Int? = null, episode: Int? = null) = WatchProgressRepository.upsertPlaybackProgress(

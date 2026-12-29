@@ -83,6 +83,7 @@ internal class MdbListDirectSource(
         client.checkCredential(credential)
         val kind = question.titles.first()
         val askedAt = nowEpochMs()
+        val askedIn = quota.generation
         var isCounted = false
         val body = try {
             val response = client.postMediaBatch(
@@ -96,7 +97,7 @@ internal class MdbListDirectSource(
         } finally {
             // Without a number nobody knows what is left, so these questions have a limit of their own.
             if (question.isForPosters && !isCounted) {
-                names.firstOrNull()?.let(quota::countPosterQuestionWithoutNumber)
+                names.firstOrNull()?.let { quota.countPosterQuestionWithoutNumber(it, askedIn) }
             }
         }
         client.checkCredential(credential)

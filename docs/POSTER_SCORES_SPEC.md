@@ -162,8 +162,13 @@ time. What may be sent is decided when it is sent, not when it was wanted.
 "Answered" is "Not wanted" with a stored answer. A server is **held** for as long as the table above says, each address and key for itself. Of two
 holds the stricter one stays (limit, then `key_refused` or `unreachable`, then a failure), and of equal ones the longer. The time in which only
 the reserve is left counts beside them, for posters only. A check in the settings belongs to its profile and saved pair: it ends with
-them or the page, and lifts only a hold that was there when it began, a limit only when MDBList answers again. A filter bar counts only for its
-own titles, and its own end.
+them or the page, and lifts only a hold that was there when it began, a limit only when MDBList answers again. What it learns itself counts as from any
+other question, apart from a single timeout. Saving a pair ends the failures of that pair, not a wait the server named, and nothing of another
+pair. A filter bar counts only for the titles it needs at this moment: none when its sort or filter is cleared. A list that needs others now
+ends its older request without a word, does not wait for it, and does not ask again about titles it needed all along.
+
+**Removing the account.** Scores, daily limits and the numbers of server titles are each cleared by their owner, in one step with what it has in
+memory. A question or write from before that stores nothing afterwards.
 
 **Who may ask.** One decision for every place that shows scores (posters, filter bar and its Retry, hero, hover preview, title page, continue
 watching, TV's prefetch, the recommendations after playing):
@@ -179,10 +184,10 @@ watching, TV's prefetch, the recommendations after playing):
 Only opening a title's page sends `opened`; preview, hero, prefetch and Back do not.
 
 **Address and key.** One pair per profile, stored on the device in its own place: not in the synchronised settings and not in the
-synchronised provider keys, where MDBList's key is. Only https, redirects are not followed. Changing the address clears the key, stored
-or typed, as soon as another address stands in the form; another spelling of the same address does not, and a key typed before any address stays. A
-change of profile, address or key ends open questions, and late answers are dropped. The server's key goes only to that address, MDBList's
-only to MDBList. No address, key or title in logs or error texts, in the apps and on the server.
+synchronised provider keys, where MDBList's key is. Only https, redirects are not followed. There is no key without an address: its
+field can be used only while a usable address stands in the form, and any change of that address clears it, stored or typed. Another spelling of the
+same address does not. A change of profile, address or key ends open questions, and late answers are dropped. The server's key goes only to that
+address, MDBList's only to MDBList. No address, key or title in logs or error texts, in the apps and on the server.
 
 **Server operation.** A module of its own that is off without its MDBList key file (then 404); a fault in it does not touch the manga part.
 Its storage is bounded, survives restarts and is separate from the manga data. `/health` names the state of `upstream` without turning red.

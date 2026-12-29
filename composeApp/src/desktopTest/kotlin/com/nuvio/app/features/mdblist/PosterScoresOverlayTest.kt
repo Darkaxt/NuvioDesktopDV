@@ -172,7 +172,7 @@ class PosterScoresOverlayTest {
             compose.waitForIdle()
             assertEquals(listOf<String?>("IMDb 81%", "IMDb 72%"), labels())
         } finally {
-            ServerTitleNumbers.app.clear()
+            ServerTitleNumbers.app.wipe()
         }
     }
 

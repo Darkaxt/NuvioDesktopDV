@@ -10,5 +10,5 @@ internal actual object PlatformMdbListScoresStorage : MdbListScoresStorage {
 
     actual override fun write(name: String, value: String) = DesktopStorage.store(name).putString(payloadKey, value)
 
-    actual override fun clear() = MdbListScoresStorage.names.forEach { DesktopStorage.store(it).clear() }
+    actual override fun clear(name: String) = DesktopStorage.store(name).clear()
 }

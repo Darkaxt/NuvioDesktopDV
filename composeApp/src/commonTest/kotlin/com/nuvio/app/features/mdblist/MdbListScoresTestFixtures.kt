@@ -20,7 +20,11 @@ internal class MdbListTestScoresStorage : MdbListScoresStorage {
     val files = mutableMapOf<String, String>()
     override fun read(name: String): String? = files[name]
     override fun write(name: String, value: String) { files[name] = value }
-    override fun clear() = files.clear()
+    var beforeClear: (name: String) -> Unit = {}
+    override fun clear(name: String) {
+        beforeClear(name)
+        files -= name
+    }
 }
 
 /** MDBList for one account: every question costs one request of the day, whatever device sent it. */
