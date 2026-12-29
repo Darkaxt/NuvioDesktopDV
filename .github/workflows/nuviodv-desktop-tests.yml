@@ -9,6 +9,11 @@ on:
         description: Optional test filter, for example com.nuvio.app.features.player.*
         required: false
         type: string
+      without_maven_central:
+        description: Check that no download needs Maven Central, by blocking it and starting with empty caches
+        required: false
+        type: boolean
+        default: false
       translation_live:
         description: Also download the comment translator with three languages and translate with it
         required: false
@@ -81,6 +86,20 @@ jobs:
           java-version: 25
 
       - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-disabled: ${{ inputs.without_maven_central }}
+
+      - name: Block Maven Central
+        if: ${{ inputs.without_maven_central }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '\n127.0.0.1 repo.maven.apache.org\n127.0.0.1 repo1.maven.org\n' >> /c/Windows/System32/drivers/etc/hosts
+          ipconfig //flushdns
+          if curl --silent --head --max-time 20 https://repo.maven.apache.org/maven2/; then
+            echo "Maven Central still answers." >&2
+            exit 1
+          fi
 
       - name: Configure desktop runtime
         shell: bash
@@ -103,7 +122,7 @@ jobs:
           NUVIO_TRANSLATION_LIVE: ${{ inputs.translation_live }}
           NUVIO_ANIME_REVIEWS_LIVE: ${{ inputs.anime_reviews_live }}
         run: |
-          $arguments = @(':composeApp:desktopTest', "-Pnuvio.webview2.dir=$env:WEBVIEW2_ROOT", '--no-configuration-cache', '--no-daemon', '--stacktrace')
+          $arguments = @(':composeApp:desktopTest', "-Pnuvio.webview2.dir=$env:WEBVIEW2_ROOT", '--no-configuration-cache', '--no-daemon', '--stacktrace', '--init-script', '.github/maven-mirror.init.gradle')
           if (-not [string]::IsNullOrWhiteSpace($env:TEST_FILTER)) { $arguments += @('--tests', $env:TEST_FILTER) }
           & .\gradlew.bat @arguments
 

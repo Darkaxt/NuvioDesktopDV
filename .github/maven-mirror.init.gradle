@@ -1,0 +1,16 @@
+// Maven Central sometimes refuses GitHub's runners (HTTP 429), and Gradle then ends the build. The workflows pass this
+// script to Gradle, so that Google's mirror of Maven Central is asked first. Whatever the mirror does not have still
+// comes from the repositories in settings.gradle.kts. Local builds do not use it.
+beforeSettings { settings ->
+    [settings.pluginManagement.repositories, settings.dependencyResolutionManagement.repositories].each { repositories ->
+        repositories.maven {
+            name = 'MavenCentralMirror'
+            url = 'https://maven-central.storage-download.googleapis.com/maven2'
+            content {
+                // These come from Google's own repository.
+                excludeGroupAndSubgroups('androidx')
+                excludeGroupAndSubgroups('com.android')
+            }
+        }
+    }
+}
