@@ -449,7 +449,7 @@ internal data class MobileProfileSettingsFeatures(
 )
 
 @Serializable
-private data class NotificationsSettingsPayload(
+internal data class NotificationsSettingsPayload(
     @SerialName("episode_release_alerts_enabled") val episodeReleaseAlertsEnabled: Boolean = false,
 )
 
