@@ -42,8 +42,12 @@ object TraktCommentsRepository {
         val pages: Map<Int, List<TraktCommentReview>>,
         val pageCount: Int,
         val itemCount: Int,
+        /** When its first page was fetched: all pages end together, as each begins where the one before ended. */
         val updatedAtMs: Long,
     )
+
+    /** An age below 0 means that the clock was set back, and that nobody knows how old it is. */
+    private fun TimedCache.isFresh(): Boolean = nowMs() - updatedAtMs in 0..COMMENTS_CACHE_TTL_MS
 
     private val loginScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -58,6 +62,8 @@ object TraktCommentsRepository {
     internal var failureMessage: suspend (Int) -> String = { status ->
         getString(Res.string.details_comments_trakt_load_failed_with_code, status)
     }
+
+    internal var nowMs: () -> Long = { TraktPlatformClock.nowEpochMs() }
 
     private val cacheMutex = Mutex()
     private val cache = mutableMapOf<String, TimedCache>()
@@ -80,7 +86,7 @@ object TraktCommentsRepository {
                 val cached = cache[cacheKey]
                 if (
                     cached != null &&
-                    currentTimeMillis() - cached.updatedAtMs in 0..COMMENTS_CACHE_TTL_MS &&
+                    cached.isFresh() &&
                     cached.pages.containsKey(page)
                 ) {
                     return TraktCommentsPage(
@@ -123,15 +129,16 @@ object TraktCommentsRepository {
         val selected = filterDisplayableComments(dtos).map(::toReviewModel)
 
         cacheMutex.withLock {
-            val cached = cache[cacheKey]
+            val now = nowMs()
+            // Pages after this one may no longer follow it, and expired ones must not count as new.
+            cache.keys.filterNot { cache.getValue(it).isFresh() }.forEach(cache::remove)
+            val kept = cache[cacheKey]
             cache[cacheKey] = TimedCache(
-                pages = (cached?.pages.orEmpty()) + (page to selected),
+                pages = kept?.pages.orEmpty().filterKeys { it < page } + (page to selected),
                 pageCount = pageCount,
                 itemCount = itemCount,
-                updatedAtMs = currentTimeMillis(),
+                updatedAtMs = kept?.updatedAtMs ?: now,
             )
-            val oldest = currentTimeMillis() - COMMENTS_CACHE_TTL_MS
-            cache.keys.filter { cache.getValue(it).updatedAtMs < oldest }.forEach(cache::remove)
             while (cache.size > COMMENTS_CACHE_MAX_TITLES) cache.remove(cache.keys.first())
         }
 
@@ -158,7 +165,7 @@ object TraktCommentsRepository {
         val type = resolveCommentsType(meta) ?: return null
         val pathId = resolveDirectPathId(meta) ?: return null
         val cached = cacheMutex.withLock { cache["${type.apiValue}|$pathId"] } ?: return null
-        if (currentTimeMillis() - cached.updatedAtMs !in 0..COMMENTS_CACHE_TTL_MS) return null
+        if (!cached.isFresh()) return null
         return cached.pages[page]?.let { TraktCommentsPage(it, page, cached.pageCount, cached.itemCount) }
     }
 
@@ -296,5 +303,3 @@ internal fun toReviewModel(dto: TraktCommentDto): TraktCommentReview {
         language = dto.language,
     )
 }
-
-private fun currentTimeMillis(): Long = TraktPlatformClock.nowEpochMs()

@@ -42,7 +42,8 @@ Status lives in the issues of each app, not here.
   and not synchronised. After 7 days it is asked for again in the background, and sent only if it changed; the old copy is used
   until then. After a failure an hour passes first, but Retry asks at once when there is no copy at all. A failed, cut
   off or damaged download never replaces a copy. A refusal for too many requests
-  (AniList allows 30 a minute) stops every question to that source, for any title, until the time it names, else for a minute.
+  (AniList allows 30 a minute) stops every question to that source, for any title, until the time it names, else for a minute;
+  changing the device's clock makes no difference to that.
   An incomplete result is kept for one minute only.
 - **R9 One switch.** The present Comments switch rules all sources and can be used without a Trakt login. Its texts name the
   sources, in every language of the app that has them.

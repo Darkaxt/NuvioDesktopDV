@@ -18,9 +18,12 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 private const val SOURCE_TIMEOUT_MS = 8_000L
-internal const val DEFAULT_RATE_LIMIT_COOLDOWN_MS = 60_000L
+internal val DEFAULT_RATE_LIMIT_COOLDOWN = 60.seconds
 private const val MAL_FALLBACK_THRESHOLD = 5
 
 // One hanging page can be that season's fault. After the second the service itself hangs.
@@ -50,14 +53,16 @@ internal class CommentsRepositoryImpl(
         MyAnimeListReviewsSource.fetchReviews(pending, seasonLabels = labels, timeoutMs = timeout)
     },
     private val nowMs: () -> Long = { TraktPlatformClock.nowEpochMs() },
+    /** For the pauses after a refusal: a change of the device's clock neither ends nor prolongs them. */
+    private val clock: TimeSource = TimeSource.Monotonic,
     private val sourceTimeoutMs: Long = SOURCE_TIMEOUT_MS,
 ) {
     private val log = Logger.withTag("CommentsRepository")
 
     private val stateMutex = Mutex()
     private val cache = CommentsPageCache { nowMs() }
-    /** When a source refused, and for how long it is left alone. */
-    private val rateLimits = mutableMapOf<CommentSource, Pair<Long, Long>>()
+    /** Until when a source that refused is left alone. */
+    private val rateLimits = mutableMapOf<CommentSource, TimeMark>()
 
     suspend fun getCommentsPage(
         meta: MetaDetails,
@@ -346,14 +351,13 @@ internal class CommentsRepositoryImpl(
     }
 
     private suspend fun checkRateLimitCooldown(source: CommentSource): RateLimitedException? {
-        val (refusedAtMs, cooldownMs) = stateMutex.withLock { rateLimits[source] } ?: return null
-        val remainingMs = refusedAtMs + cooldownMs - nowMs()
-        // More than the whole pause is left when the clock was set back.
-        if (remainingMs !in 1..cooldownMs) {
+        val end = stateMutex.withLock { rateLimits[source] } ?: return null
+        val remaining = -end.elapsedNow()
+        if (!remaining.isPositive()) {
             stateMutex.withLock { rateLimits.remove(source) }
             return null
         }
-        val remainingSec = (remainingMs + 999L) / 1000L
+        val remainingSec = remaining.inWholeSeconds.let { if (remaining > it.seconds) it + 1 else it }
         return RateLimitedException(
             "${source.displayName} rate limit active (${remainingSec}s remaining)",
             retryAfterSeconds = remainingSec,
@@ -361,9 +365,9 @@ internal class CommentsRepositoryImpl(
     }
 
     private suspend fun recordRateLimit(source: CommentSource, retryAfterSeconds: Long?) {
-        val cooldownMs = (retryAfterSeconds?.takeIf { it > 0 }?.times(1000L)) ?: DEFAULT_RATE_LIMIT_COOLDOWN_MS
+        val cooldown = retryAfterSeconds?.takeIf { it > 0 }?.seconds ?: DEFAULT_RATE_LIMIT_COOLDOWN
         stateMutex.withLock {
-            rateLimits[source] = nowMs() to cooldownMs
+            rateLimits[source] = clock.markNow() + cooldown
         }
     }
 }

@@ -12,6 +12,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TestTimeSource
 
 // An entry whose IMDb number is another title's.
 private const val OTHER =
@@ -121,27 +123,33 @@ class AnimeReviewsAuditTest {
     }
 
     @Test
-    fun refusalDoesNotOutlastItsPauseWhenTheClockIsSetBack() = runTest {
-        var now = 100 * 60_000L
-        var asked = 0
-        val repo = CommentsRepositoryImpl(
-            isTraktConnected = { false },
-            activeProfileId = { 1 },
-            resolveAnimeIds = { _, _ -> ResolvedAnimeIds(listOf(AnimeEntry(anilist = 10))) },
-            fetchAniList = { _, _ ->
-                asked++
-                if (asked == 1) throw RateLimitedException("429", retryAfterSeconds = 30)
-                SourceReviewsPage(List(5) { review(it.toLong(), CommentSource.ANILIST) })
-            },
-            fetchMyAnimeList = { _, _, _ -> MalFetchResult(emptyList()) },
-            nowMs = { now },
-        )
-        runCatching { repo.getCommentsPage(meta("anilist:10")) }
-        now += 10_000L
-        runCatching { repo.getCommentsPage(meta("anilist:10"), forceRefresh = true) }
-        assertEquals(1, asked)
-        now -= 60 * 60_000L
-        assertEquals(5, repo.getCommentsPage(meta("anilist:10"), forceRefresh = true).items.size)
+    fun refusalLastsItsTimeWhateverTheClockIsSetTo() = runTest {
+        for (change in listOf(-60 * 60_000L, 60 * 60_000L)) {
+            var now = 100 * 60_000L
+            var asked = 0
+            val clock = TestTimeSource()
+            val repo = CommentsRepositoryImpl(
+                isTraktConnected = { false },
+                activeProfileId = { 1 },
+                resolveAnimeIds = { _, _ -> ResolvedAnimeIds(listOf(AnimeEntry(anilist = 10))) },
+                fetchAniList = { _, _ ->
+                    asked++
+                    if (asked == 1) throw RateLimitedException("429", retryAfterSeconds = 30)
+                    SourceReviewsPage(List(5) { review(it.toLong(), CommentSource.ANILIST) })
+                },
+                fetchMyAnimeList = { _, _, _ -> MalFetchResult(emptyList()) },
+                nowMs = { now },
+                clock = clock,
+            )
+            runCatching { repo.getCommentsPage(meta("anilist:10")) }
+            now += change
+            clock += 10.seconds
+            runCatching { repo.getCommentsPage(meta("anilist:10"), forceRefresh = true) }
+            assertEquals(1, asked)
+            clock += 20.seconds
+            assertEquals(5, repo.getCommentsPage(meta("anilist:10"), forceRefresh = true).items.size)
+            assertEquals(2, asked)
+        }
     }
 
     @Test
