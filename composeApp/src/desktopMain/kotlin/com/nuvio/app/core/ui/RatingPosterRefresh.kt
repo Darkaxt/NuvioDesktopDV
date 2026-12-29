@@ -43,10 +43,11 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okio.Buffer
-import okio.ByteString.Companion.decodeHex
-import okio.ByteString.Companion.encodeUtf8
+import org.jetbrains.skia.Codec
+import org.jetbrains.skia.Data
 
 /** How long a stored rating poster waits for the service before it is shown as it is. */
 private val AnswerLimit = 3.seconds
@@ -302,7 +303,7 @@ private class RatingPosterCacheStrategy(private val checks: RatingPosterChecks) 
 
 /**
  * Hands an answer on once it is complete, so the stored poster stays readable during a slow download. A good
- * status with anything but a picture (an error text, a web page, nothing) counts as a failed request, so it is
+ * status with anything but a whole picture (an error text, a web page, a damaged file) counts as a failed request, so it is
  * never stored.
  */
 private class WholeAnswerNetworkClient(private val client: NetworkClient) : NetworkClient {
@@ -313,18 +314,20 @@ private class WholeAnswerNetworkClient(private val client: NetworkClient) : Netw
         val whole = Buffer()
         response.body?.writeTo(whole)
         currentCoroutineContext().ensureActive()
-        if (response.code in 200..299 && !whole.startsWithPicture()) {
-            throw IOException("The rating service answered without a picture")
+        if (response.code in 200..299) {
+            val isPicture = withContext(Dispatchers.Default) { whole.copy().readByteArray().isDecodable() }
+            if (!isPicture) throw IOException("The rating service answered without a usable picture")
         }
         block(response.copy(body = response.body?.let { NetworkResponseBody(whole) }))
     }
 }
 
-private val PictureSignatures = listOf("ffd8ff", "89504e470d0a1a0a", "47494638").map { it.decodeHex() }
-private val HeifBrands = setOf("avif", "avis", "heic", "heix", "heim", "heis", "hevc", "hevx", "mif1", "msf1")
-
-/** JPEG, PNG, GIF, WebP, AVIF or HEIF. */
-private fun Buffer.startsWithPicture(): Boolean =
-    PictureSignatures.any { rangeEquals(0, it) } ||
-        rangeEquals(0, "RIFF".encodeUtf8()) && rangeEquals(8, "WEBP".encodeUtf8()) ||
-        rangeEquals(4, "ftyp".encodeUtf8()) && size >= 12 && snapshot(12).substring(8).utf8() in HeifBrands
+/** Decodes the whole picture as it will be shown: Skia has no smaller scale for all formats. */
+private fun ByteArray.isDecodable(): Boolean = try {
+    Data.makeFromBytes(this).use { data ->
+        Codec.makeFromData(data).use { codec -> codec.readPixels().close() }
+    }
+    true
+} catch (_: IllegalArgumentException) {
+    false
+}
