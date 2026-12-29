@@ -5,6 +5,14 @@ import com.nuvio.app.features.addons.httpRequestRaw
 import com.nuvio.app.features.trakt.CommentSource
 import com.nuvio.app.features.trakt.TraktCommentReview
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withTimeout
+
+internal data class MalFetchResult(
+    val items: List<TraktCommentReview>,
+    val error: Throwable? = null,
+    val rateLimited: RateLimitedException? = null,
+)
 
 // Cap multi-season MAL scrapes to 3 seasons so fallback stays fast and polite to MyAnimeList.
 private const val MAX_MAL_SEASONS = 3
@@ -50,34 +58,46 @@ internal object MyAnimeListReviewsSource {
     suspend fun fetchReviews(
         malIds: List<Int>,
         seasonLabels: Map<Int, String> = emptyMap(),
+        timeoutMs: Long = 8_000L,
         fetcher: suspend (Int) -> String? = ::defaultFetchPage,
-    ): List<TraktCommentReview> {
-        if (malIds.isEmpty()) return emptyList()
+    ): MalFetchResult {
+        if (malIds.isEmpty()) return MalFetchResult(emptyList())
         val combined = mutableListOf<TraktCommentReview>()
         var firstError: Throwable? = null
+        var rateLimited: RateLimitedException? = null
 
-        // At most MAX_MAL_SEASONS seasons are fetched; a single season failure does not hide others.
-        for (malId in malIds.take(MAX_MAL_SEASONS)) {
-            val html = try {
-                fetcher(malId)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: RateLimitedException) {
-                if (combined.isNotEmpty()) break else throw e
-            } catch (e: Exception) {
-                log.w(e) { "Failed to load MyAnimeList reviews for malId=$malId" }
-                if (firstError == null) firstError = e
-                continue
+        // At most MAX_MAL_SEASONS seasons are fetched; keep finished seasons on error, 429, or timeout.
+        try {
+            withTimeout(timeoutMs) {
+                for (malId in malIds.take(MAX_MAL_SEASONS)) {
+                    val html = try {
+                        fetcher(malId)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: RateLimitedException) {
+                        rateLimited = e
+                        if (firstError == null) firstError = e
+                        break
+                    } catch (e: Exception) {
+                        log.w(e) { "Failed to load MyAnimeList reviews for malId=$malId" }
+                        if (firstError == null) firstError = e
+                        continue
+                    }
+                    if (!html.isNullOrBlank()) {
+                        combined += parseMyAnimeListReviewsHtml(html, seasonLabel = seasonLabels[malId])
+                    }
+                }
             }
-            if (!html.isNullOrBlank()) {
-                combined += parseMyAnimeListReviewsHtml(html, seasonLabel = seasonLabels[malId])
-            }
+        } catch (e: TimeoutCancellationException) {
+            log.w { "MyAnimeList reviews timed out after ${timeoutMs}ms (kept ${combined.size} reviews)" }
+            if (firstError == null) firstError = IllegalStateException("MyAnimeList timed out", e)
         }
 
-        if (combined.isEmpty() && firstError != null) {
-            throw firstError
-        }
-        return combined.sortedByDescending { it.likes }
+        return MalFetchResult(
+            items = combined.sortedByDescending { it.likes },
+            error = firstError,
+            rateLimited = rateLimited,
+        )
     }
 
     internal fun parseMyAnimeListReviewsHtml(

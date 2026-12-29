@@ -300,7 +300,7 @@ class AnimeReviewsTest {
             </div>
         """.trimIndent()
 
-        val reviews = MyAnimeListReviewsSource.fetchReviews(
+        val result = MyAnimeListReviewsSource.fetchReviews(
             malIds = listOf(100, 200),
             seasonLabels = mapOf(100 to "Season 1", 200 to "Season 2"),
             fetcher = { malId ->
@@ -308,9 +308,10 @@ class AnimeReviewsTest {
                 sampleHtml
             },
         )
-        assertEquals(1, reviews.size)
-        assertEquals("Season 2", reviews[0].seasonLabel)
-        assertEquals(888L, reviews[0].id)
+        assertEquals(1, result.items.size)
+        assertEquals("Season 2", result.items[0].seasonLabel)
+        assertEquals(888L, result.items[0].id)
+        assertTrue(result.error != null)
     }
 
     @Test
@@ -439,7 +440,7 @@ class AnimeReviewsTest {
                 ResolvedAnimeIds(listOf(ArmEntry(anilist = 16498, myanimelist = 16498, imdb = "tt2560140", media = "TV")))
             },
             fetchAniList = { _, _ -> SourceReviewsPage(emptyList(), hasNextPage = false, pageCount = 0, itemCount = 0) },
-            fetchMyAnimeList = { _, _ -> emptyList() },
+            fetchMyAnimeList = { _, _, _ -> MalFetchResult(emptyList()) },
         )
 
         // Non-anime movie goes directly to Trakt without ARM.
@@ -479,5 +480,209 @@ class AnimeReviewsTest {
         assertFailsWith<CancellationException> {
             cancelRepo.getCommentsPage(meta("anilist:10", type = "anime"), page = 1)
         }
+    }
+
+    @Test
+    fun armFastAniListHangsKeepsResolvedIdsForMalAndMappedTrakt() = runTest {
+        var traktImdb: String? = null
+        val traktItem = TraktCommentReview(id = 10L, authorDisplayName = "TraktUser", comment = "from trakt")
+        val malItem = TraktCommentReview(id = 20L, authorDisplayName = "MalUser", comment = "from mal", source = CommentSource.MYANIMELIST)
+
+        val repo = CommentsRepositoryImpl(
+            isTraktConnected = { true },
+            activeProfileId = { 1 },
+            fetchTrakt = { m, page, _ ->
+                traktImdb = m.imdbId
+                TraktCommentsPage(listOf(traktItem), page, 1, 1)
+            },
+            resolveAnimeIds = {
+                ResolvedAnimeIds(listOf(ArmEntry(anilist = 16498, myanimelist = 16498, imdb = "tt2560140", media = "TV")))
+            },
+            fetchAniList = { _, _ ->
+                delay(5_000)
+                SourceReviewsPage(emptyList())
+            },
+            fetchMyAnimeList = { ids, _, _ ->
+                assertEquals(listOf(16498), ids.malIds)
+                MalFetchResult(listOf(malItem))
+            },
+            sourceTimeoutMs = 100L,
+        )
+
+        val page = repo.getCommentsPage(meta("kitsu:7442", type = "anime"), page = 1)
+        assertEquals("tt2560140", traktImdb)
+        assertEquals(listOf(traktItem, malItem), page.items)
+    }
+
+    @Test
+    fun pagingAfterAniListFailureRetriesFailedPageWithoutSkipping() = runTest {
+        val traktRequested = mutableListOf<Int>()
+        val aniListRequested = mutableListOf<Int>()
+        var aniListFirstAttempt = true
+
+        val repo = CommentsRepositoryImpl(
+            isTraktConnected = { true },
+            activeProfileId = { 1 },
+            fetchTrakt = { _, page, _ ->
+                traktRequested += page
+                TraktCommentsPage(
+                    items = List(5) { i ->
+                        TraktCommentReview(id = (page * 100 + i).toLong(), authorDisplayName = "T$page-$i", comment = "t")
+                    },
+                    currentPage = page,
+                    pageCount = 5,
+                    itemCount = 25,
+                )
+            },
+            resolveAnimeIds = { ResolvedAnimeIds(listOf(ArmEntry(anilist = 10))) },
+            fetchAniList = { _, page ->
+                aniListRequested += page
+                if (aniListFirstAttempt) {
+                    aniListFirstAttempt = false
+                    throw IllegalStateException("AniList 500 on page 1")
+                }
+                SourceReviewsPage(
+                    items = listOf(
+                        TraktCommentReview(id = page.toLong(), authorDisplayName = "A$page", comment = "a", source = CommentSource.ANILIST),
+                    ),
+                    hasNextPage = true,
+                    pageCount = page + 1,
+                    itemCount = 10,
+                )
+            },
+        )
+
+        val m = meta("tt2560140", type = "anime")
+        // Combined page 1: Trakt 1 succeeds, AniList 1 fails.
+        repo.getCommentsPage(m, page = 1)
+        // Combined page 2: Trakt 2 + AniList 1 (retried, NOT skipped to 2!).
+        repo.getCommentsPage(m, page = 2)
+        // Combined page 3: Trakt 3 + AniList 2.
+        repo.getCommentsPage(m, page = 3)
+
+        assertEquals(listOf(1, 2, 3), traktRequested)
+        assertEquals(listOf(1, 1, 2), aniListRequested)
+    }
+
+    @Test
+    fun malRateLimitOnLaterSeasonKeepsFinishedReviewsStartsCooldownAndUsesOneMinuteCache() = runTest {
+        var now = 100_000L
+        var malCalls = 0
+        val s1Html = """
+            <div class="review-element js-review-element" data-reactions='{"num":15}'>
+              <div title="1:00 PM" class="update_at">Jan 2, 2024</div>
+              <div class="username"><a href="/profile/S1User">S1User</a></div>
+              <div class="text">Season 1 review text.</div>
+              <div class="open"><a href="https://myanimelist.net/reviews.php?id=101">Open</a></div>
+            </div>
+        """.trimIndent()
+
+        val repo = CommentsRepositoryImpl(
+            isTraktConnected = { false },
+            activeProfileId = { 1 },
+            resolveAnimeIds = { ResolvedAnimeIds(listOf(ArmEntry(myanimelist = 1), ArmEntry(myanimelist = 2))) },
+            fetchAniList = { _, _ -> SourceReviewsPage(emptyList(), hasNextPage = false) },
+            fetchMyAnimeList = { ids, labels, timeout ->
+                malCalls++
+                MyAnimeListReviewsSource.fetchReviews(ids.malIds, labels, timeout) { malId ->
+                    if (malId == 1) s1Html else throw RateLimitedException("MAL 429", retryAfterSeconds = 120)
+                }
+            },
+            nowMs = { now },
+        )
+
+        val p1 = repo.getCommentsPage(meta("mal:1", type = "anime"), page = 1)
+        assertEquals(1, p1.items.size)
+        assertEquals(101L, p1.items[0].id)
+        assertEquals(1, malCalls)
+
+        // Cooldown is active globally for MAL (120s): another title must not hit MAL.
+        now += 30_000L
+        assertFailsWith<RateLimitedException> {
+            repo.getCommentsPage(meta("mal:999", type = "anime"), page = 1)
+        }
+        assertEquals(1, malCalls)
+
+        // After 1 minute, partial page 1 cache expires, and cooldown still blocks MAL without a request.
+        now += 35_000L
+        assertFailsWith<RateLimitedException> {
+            repo.getCommentsPage(meta("mal:1", type = "anime"), page = 1)
+        }
+        assertEquals(1, malCalls)
+    }
+
+    @Test
+    fun malTimeoutOnThirdSeasonKeepsFirstTwoSeasonsAndMarksIncomplete() = runTest {
+        fun sample(id: Long, text: String) = """
+            <div class="review-element js-review-element" data-reactions='{"num":10}'>
+              <div title="1:00 PM" class="update_at">Jan 2, 2024</div>
+              <div class="username"><a href="/profile/U$id">U$id</a></div>
+              <div class="text">$text</div>
+              <div class="open"><a href="https://myanimelist.net/reviews.php?id=$id">Open</a></div>
+            </div>
+        """.trimIndent()
+
+        val result = MyAnimeListReviewsSource.fetchReviews(
+            malIds = listOf(1, 2, 3),
+            seasonLabels = mapOf(1 to "S1", 2 to "S2", 3 to "S3"),
+            timeoutMs = 150L,
+            fetcher = { malId ->
+                when (malId) {
+                    1 -> sample(11L, "Season 1 review")
+                    2 -> sample(22L, "Season 2 review")
+                    else -> {
+                        delay(5_000)
+                        sample(33L, "Season 3 review")
+                    }
+                }
+            },
+        )
+        assertEquals(listOf(11L, 22L), result.items.map { it.id }.sorted())
+        assertTrue(result.error != null)
+    }
+
+    @Test
+    fun aniListCleaningHandlesRealMarksAndPreservesLegitimateSymbols() {
+        val raw = """
+            ##Cowboy Bebop Review
+            __Review em Português:__
+            ___Shingeki no Kyojin_ (_Attack on Titan___)
+            #Genre and Summary
+
+            Bold across
+            a **single
+            line break** stays clean.
+
+            Keep #1 anime, I am #TeamLevi, snake_case, 5 * 3, and f****d untouched.
+        """.trimIndent()
+
+        val cleaned = AniListReviewsSource.cleanAniListReviewBody(raw).text
+        assertTrue(cleaned.contains("Cowboy Bebop Review"))
+        assertFalse(cleaned.contains("##"))
+        assertTrue(cleaned.contains("Review em Português:"))
+        assertFalse(cleaned.contains("__"))
+        assertTrue(cleaned.contains("Shingeki no Kyojin (Attack on Titan)"))
+        assertTrue(cleaned.contains("Genre and Summary"))
+        assertFalse(cleaned.contains("#Genre"))
+        assertTrue(cleaned.contains("a single\nline break stays clean."))
+        assertTrue(cleaned.contains("#1 anime"))
+        assertTrue(cleaned.contains("I am #TeamLevi"))
+        assertTrue(cleaned.contains("snake_case"))
+        assertTrue(cleaned.contains("5 * 3"))
+        assertTrue(cleaned.contains("f****d"))
+    }
+
+    @Test
+    fun twentyThousandCharacterReviewWithUnclosedMarksCleansAndGuessesQuickly() {
+        val sentence = "This story and the characters are really great, though some episodes were slow. "
+        val repeated = sentence.repeat(260) // > 20,000 chars
+        val raw = "~!Unclosed spoiler\n\n__Unclosed bold start $repeated\n\n~~~Unclosed center tail"
+        assertTrue(raw.length > 20_000)
+
+        val cleaned = AniListReviewsSource.cleanAniListReviewBody(raw)
+        assertTrue(cleaned.text.length > 19_000)
+        assertFalse(cleaned.text.contains("__Unclosed"))
+        assertTrue(cleaned.text.contains("Unclosed bold start"))
+        assertEquals("en", guessReviewLanguage(cleaned.text))
     }
 }
