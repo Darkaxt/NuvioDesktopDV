@@ -1,9 +1,11 @@
 package com.nuvio.app.features.comments
 
 import com.nuvio.app.features.details.MetaDetails
+import com.nuvio.app.features.trakt.CommentSource
 import kotlinx.coroutines.runBlocking
 import org.junit.Assume.assumeTrue
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
@@ -47,5 +49,23 @@ class AnimeReviewsLiveTest {
             }
             assertTrue(page.items.isNotEmpty(), "Expected reviews for $label")
         }
+    }
+
+    @Test
+    fun livePagingReachesTheLastMyAnimeListPageWithoutRepeats() = runBlocking {
+        assumeTrue(System.getenv("NUVIO_ANIME_REVIEWS_LIVE") == "true")
+
+        val repo = CommentsRepositoryImpl(isTraktConnected = { false }, activeProfileId = { 1 })
+        val meta = MetaDetails(id = "mal:400", type = "anime", name = "Outlaw Star")
+        val pages = mutableListOf(repo.getCommentsPage(meta, page = 1))
+        while (pages.last().currentPage < pages.last().pageCount && pages.size < 10) {
+            pages += repo.getCommentsPage(meta, page = pages.last().currentPage + 1)
+        }
+        val mal = pages.flatMap { it.items }.filter { it.source == CommentSource.MYANIMELIST }
+        println("=== Outlaw Star: ${pages.map { it.items.size }} reviews per page, ${mal.size} from MyAnimeList ===")
+        // More than the three pages of 20 that one page of comments asks for.
+        assertTrue(mal.size > 60, "only ${mal.size} reviews")
+        assertEquals(mal.size, mal.map { it.uniqueKey }.distinct().size)
+        assertEquals(pages.last().currentPage, pages.last().pageCount)
     }
 }
