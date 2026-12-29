@@ -4,6 +4,7 @@ import co.touchlab.kermit.Logger
 import com.nuvio.app.core.auth.AuthRepository
 import com.nuvio.app.core.auth.AuthState
 import com.nuvio.app.core.network.SupabaseProvider
+import com.nuvio.app.core.sync.AccountWrites
 import com.nuvio.app.core.sync.putSyncOriginClientId
 import com.nuvio.app.features.profiles.ProfileRepository
 import io.github.jan.supabase.postgrest.postgrest
@@ -45,6 +46,7 @@ object CollectionSyncService {
     }
 
     suspend fun pullFromServer(profileId: Int) {
+        val ticket = AccountWrites.ticket()
         if (ProfileRepository.activeProfileId != profileId) return
         runCatching {
             val params = buildJsonObject {
@@ -81,8 +83,11 @@ object CollectionSyncService {
             if (remoteCollections != null) {
                 if (ProfileRepository.activeProfileId != profileId) return@runCatching
                 isSyncingFromRemote = true
-                CollectionRepository.applyFromRemote(remoteCollections, remoteCollectionsJson)
+                val applied = AccountWrites.write(ticket) {
+                    CollectionRepository.applyFromRemote(remoteCollections, remoteCollectionsJson)
+                }
                 isSyncingFromRemote = false
+                if (applied == null) return
                 log.i { "pullFromServer — applied ${remoteCollections.size} collections from remote" }
             } else {
                 log.w { "pullFromServer — failed to parse remote collections JSON" }

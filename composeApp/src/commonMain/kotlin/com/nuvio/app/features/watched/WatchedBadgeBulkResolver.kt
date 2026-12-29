@@ -2,6 +2,7 @@ package com.nuvio.app.features.watched
 
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.media.isEpisodicType
+import com.nuvio.app.core.sync.AccountWrites
 import com.nuvio.app.features.details.MetaDetailsRepository
 import com.nuvio.app.features.simkl.SimklSyncRepository
 import com.nuvio.app.features.simkl.toSimklShowIdSiblings
@@ -31,6 +32,7 @@ suspend fun resolveWatchedBadgesBulk(
     progressEntries: List<WatchProgressEntry>,
     todayIsoDate: String = CurrentDateProvider.todayIsoDate(),
 ): Boolean = withContext(Dispatchers.Default) {
+    val account = AccountWrites.ticket()
     val completedProgressVideoIds = progressEntries
         .asSequence()
         .filter { entry -> entry.isEffectivelyCompleted }
@@ -96,7 +98,8 @@ suspend fun resolveWatchedBadgesBulk(
     }.awaitAll()
     val resolvedStates = resolutions.filterNotNull().toMap(linkedMapOf())
 
-    WatchedRepository.updateFullyWatchedSeriesStates(resolvedStates)
+    AccountWrites.write(account) { WatchedRepository.updateFullyWatchedSeriesStates(resolvedStates) }
+        ?: return@withContext false
     log.i { "Bulk badge resolution complete: resolved ${resolutions.count { it != null }}/${touchedSeriesIds.size}" }
 
     expandFullyWatchedWithSiblings()

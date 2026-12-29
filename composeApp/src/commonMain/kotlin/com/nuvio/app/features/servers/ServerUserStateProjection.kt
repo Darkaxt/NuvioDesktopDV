@@ -1,5 +1,6 @@
 package com.nuvio.app.features.servers
 
+import com.nuvio.app.core.sync.AccountWrites
 import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.watched.WatchedItem
 import com.nuvio.app.features.watched.WatchedRepository
@@ -7,7 +8,12 @@ import com.nuvio.app.features.watchprogress.WatchProgressEntry
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
 
 internal object ServerUserStateProjection {
+    /** After a sign-out the connection is gone, which [project] finds, and a clean-up waits until it is done. */
     fun apply(details: ServerItemDetails) {
+        AccountWrites.write { project(details) }
+    }
+
+    private fun project(details: ServerItemDetails) {
         val meta = details.meta
         val ref = ServerItemRef.parse(meta.id) ?: return
         val connection = ServerRepository.connection(ref.connectionId)?.takeIf { it.importWatchState } ?: return

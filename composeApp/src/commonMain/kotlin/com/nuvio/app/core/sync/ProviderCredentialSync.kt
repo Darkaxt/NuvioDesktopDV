@@ -88,7 +88,9 @@ object ProviderCredentialSync {
         }
     }
 
-    suspend fun syncFromRemote(profileId: Int): Boolean = syncMutex.withLock {
+    suspend fun syncFromRemote(profileId: Int): Boolean = syncFromRemote(profileId, AccountWrites.ticket())
+
+    private suspend fun syncFromRemote(profileId: Int, ticket: Long): Boolean = syncMutex.withLock {
         ensureRepositoriesLoaded()
         val credentialScope = currentScope(profileId) ?: return@withLock false
         try {
@@ -97,20 +99,22 @@ object ProviderCredentialSync {
             requireCurrentScope(credentialScope)
             val remoteSnapshot = localSnapshot.mergeRemote(rows)
             val applied = remoteSnapshot != localSnapshot
-            if (applied) {
-                isApplyingRemote = true
-                try {
-                    applySnapshot(remoteSnapshot, credentialScope)
-                } finally {
-                    isApplyingRemote = false
+            AccountWrites.write(ticket) {
+                if (applied) {
+                    isApplyingRemote = true
+                    try {
+                        applySnapshot(remoteSnapshot, credentialScope)
+                    } finally {
+                        isApplyingRemote = false
+                    }
                 }
-            }
-            requireCurrentScope(credentialScope)
-            synchronized(stateLock) {
-                observedSnapshots[profileId] = remoteSnapshot
-                baselineSnapshots[credentialScope] = remoteSnapshot
-            }
-            RpdbSettingsRepository.onKeysSynchronized()
+                requireCurrentScope(credentialScope)
+                synchronized(stateLock) {
+                    observedSnapshots[profileId] = remoteSnapshot
+                    baselineSnapshots[credentialScope] = remoteSnapshot
+                }
+                RpdbSettingsRepository.onKeysSynchronized()
+            } ?: throw CancellationException("Provider credential sync account signed out")
             log.d { "Synchronized ${remoteSnapshot.values.size} credentials for profile $profileId applied=$applied" }
             applied
         } catch (error: CancellationException) {
@@ -218,7 +222,7 @@ object ProviderCredentialSync {
         },
     )
 
-    private suspend fun applySnapshot(
+    private fun applySnapshot(
         snapshot: ProviderCredentialSnapshot,
         expectedScope: ProviderCredentialScope,
     ) {
@@ -249,31 +253,32 @@ object ProviderCredentialSync {
 
     private suspend fun handleLocalSnapshot(snapshot: ProviderCredentialSnapshot) {
         if (isApplyingRemote) return
+        val ticket = AccountWrites.ticket()
         syncMutex.withLock {
             if (ProfileRepository.activeProfileId != snapshot.profileId) return@withLock
             if (snapshot != currentSnapshot(snapshot.profileId)) return@withLock
-            val previous = synchronized(stateLock) {
-                observedSnapshots.put(snapshot.profileId, snapshot)
-            }
+            var replaced: ProviderCredentialSnapshot? = null
+            AccountWrites.write(ticket) {
+                replaced = synchronized(stateLock) { observedSnapshots.put(snapshot.profileId, snapshot) }
+            } ?: return@withLock
+            val previous = replaced
             val credentialScope = currentScope(snapshot.profileId) ?: return@withLock
             if (previous == null) {
-                synchronized(stateLock) {
-                    if (credentialScope !in baselineSnapshots) {
-                        baselineSnapshots[credentialScope] = snapshot
-                    }
+                AccountWrites.write(ticket) {
+                    synchronized(stateLock) { baselineSnapshots.getOrPut(credentialScope) { snapshot } }
                 }
                 return@withLock
             }
             if (previous == snapshot) return@withLock
-            val baseline = synchronized(stateLock) {
-                baselineSnapshots.getOrPut(credentialScope) { previous }
-            }
+            val baseline = AccountWrites.write(ticket) {
+                synchronized(stateLock) { baselineSnapshots.getOrPut(credentialScope) { previous } }
+            } ?: return@withLock
             if (baseline == snapshot) return@withLock
 
             try {
                 pushSnapshot(snapshot)
-                synchronized(stateLock) {
-                    baselineSnapshots[credentialScope] = snapshot
+                AccountWrites.write(ticket) {
+                    synchronized(stateLock) { baselineSnapshots[credentialScope] = snapshot }
                 }
             } catch (error: CancellationException) {
                 throw error

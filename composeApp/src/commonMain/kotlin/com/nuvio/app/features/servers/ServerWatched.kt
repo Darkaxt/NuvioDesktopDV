@@ -1,6 +1,7 @@
 package com.nuvio.app.features.servers
 
 import co.touchlab.kermit.Logger
+import com.nuvio.app.core.sync.AccountWrites
 import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.features.watched.WatchedItem
 import com.nuvio.app.features.watched.WatchedRepository
@@ -25,6 +26,7 @@ internal object ServerWatched {
     fun isServerItem(item: WatchedItem): Boolean = ServerItemRef.isServerId(item.id)
 
     suspend fun apply(items: Collection<WatchedItem>, played: Boolean) {
+        val account = AccountWrites.ticket()
         val targets = targets(items)
         val failed = write(targets, played)
         if (failed.isEmpty()) {
@@ -33,6 +35,11 @@ internal object ServerWatched {
         }
         log.w { "Could not mark ${failed.size} of ${targets.size} server items played=$played" }
         reportFailure()
+        AccountWrites.write(account) { takeBack(items, failed, played) } ?: return
+        failed.mapNotNull { ServerItemRef.parse(it.id) }.distinct().forEach { resync(it) }
+    }
+
+    private fun takeBack(items: Collection<WatchedItem>, failed: List<WatchedItem>, played: Boolean) {
         if (played) {
             val series = failed.filter { it.episode != null }.distinctBy { it.id }
             WatchedRepository.unmarkWatchedLocally(
@@ -42,7 +49,6 @@ internal object ServerWatched {
         } else {
             WatchedRepository.markWatchedLocally(failed)
         }
-        failed.mapNotNull { ServerItemRef.parse(it.id) }.distinct().forEach { resync(it) }
     }
 
     fun mirror(items: Collection<WatchedItem>, played: Boolean): Job? {

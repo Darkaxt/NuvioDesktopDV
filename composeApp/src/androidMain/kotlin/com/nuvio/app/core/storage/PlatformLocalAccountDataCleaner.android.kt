@@ -4,6 +4,9 @@ import android.content.Context
 import com.nuvio.app.features.addons.AddonHttpClientProvider
 
 internal actual object PlatformLocalAccountDataCleaner {
+    // DownloadsStorage is not wiped: the files and the transfers of the system are the device's.
+    actual val keepsDownloads: Boolean = true
+
     /** AccountStoresTest fails for a name that is neither here nor in [staysOnTheDevice]. */
     private val preferenceNames = listOf(
         "episode_shuffle",

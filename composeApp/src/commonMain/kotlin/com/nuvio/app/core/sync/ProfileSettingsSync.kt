@@ -111,6 +111,7 @@ object ProfileSettingsSync {
     }
 
     suspend fun pull(profileId: Int): Boolean {
+        val ticket = AccountWrites.ticket()
         ensureRepositoriesLoaded()
         return syncMutex.withLock {
             if (ProfileRepository.activeProfileId != profileId) {
@@ -152,8 +153,10 @@ object ProfileSettingsSync {
                     }
 
                     if (ProfileRepository.activeProfileId != profileId) return@withLock false
-                    applyRemoteBlob(remoteBlob)
-                    skipNextPushSignature = currentObservedStateSignature()
+                    AccountWrites.write(ticket) {
+                        applyRemoteBlob(remoteBlob)
+                        skipNextPushSignature = currentObservedStateSignature()
+                    } ?: return@withLock false
                 } finally {
                     isApplyingRemoteBlob = false
                 }

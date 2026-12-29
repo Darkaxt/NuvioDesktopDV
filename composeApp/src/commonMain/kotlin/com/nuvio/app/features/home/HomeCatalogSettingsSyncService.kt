@@ -4,6 +4,7 @@ import co.touchlab.kermit.Logger
 import com.nuvio.app.core.auth.AuthRepository
 import com.nuvio.app.core.auth.AuthState
 import com.nuvio.app.core.network.SupabaseProvider
+import com.nuvio.app.core.sync.AccountWrites
 import com.nuvio.app.core.sync.HOME_CATALOG_SHARED_SYNC_PLATFORM
 import com.nuvio.app.core.sync.putSyncOriginClientId
 import com.nuvio.app.features.profiles.ProfileRepository
@@ -91,14 +92,17 @@ object HomeCatalogSettingsSyncService {
     private var cachedSharedSettings: CachedSharedSettings? = null
 
     suspend fun pullFromServer(profileId: Int) {
+        val ticket = AccountWrites.ticket()
         runCatching {
             val pullToken = currentPullToken(profileId) ?: return
             val localPayload = HomeCatalogSettingsRepository.exportToSyncPayload()
             val remoteBlob = fetchRemoteBlob(profileId)
-            cachedSharedSettings = CachedSharedSettings(
-                token = pullToken,
-                settingsJson = remoteBlob?.settingsJson ?: buildJsonObject { },
-            )
+            AccountWrites.write(ticket) {
+                cachedSharedSettings = CachedSharedSettings(
+                    token = pullToken,
+                    settingsJson = remoteBlob?.settingsJson ?: buildJsonObject { },
+                )
+            } ?: return
             val remotePayload = remoteBlob?.let { blob ->
                 decodePayloadPreservingLocalDefaults(blob.settingsJson, localPayload)
             }
@@ -117,12 +121,12 @@ object HomeCatalogSettingsSyncService {
 
             if (remotePayload.items.isEmpty()) {
                 log.i { "pullFromServer — remote has empty items, preserving local catalog order" }
-                applyRemotePayload(remotePayload)
+                AccountWrites.write(ticket) { applyRemotePayload(remotePayload) } ?: return
                 markInitialPullComplete(pullToken)
                 return
             }
 
-            applyRemotePayload(remotePayload)
+            AccountWrites.write(ticket) { applyRemotePayload(remotePayload) } ?: return
             log.i { "pullFromServer — applied ${remotePayload.items.size} items from remote" }
             markInitialPullComplete(pullToken)
         }.onFailure { e ->

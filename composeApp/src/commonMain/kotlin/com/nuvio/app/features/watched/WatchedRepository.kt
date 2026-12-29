@@ -4,6 +4,7 @@ import co.touchlab.kermit.Logger
 import com.nuvio.app.core.auth.AuthRepository
 import com.nuvio.app.core.auth.AuthState
 import com.nuvio.app.core.media.isEpisodicType
+import com.nuvio.app.core.sync.AccountWrites
 import com.nuvio.app.core.tracking.ensureTrackingProvidersRegistered
 import com.nuvio.app.features.addons.ADDON_LIBRARY_RESOURCE
 import com.nuvio.app.features.addons.AddonEventDispatcher
@@ -183,8 +184,9 @@ object WatchedRepository {
     }
 
     suspend fun preload(profileId: Int) {
+        val account = AccountWrites.ticket()
         val payload = withContext(Dispatchers.Default) { readStoredPayload(profileId) } ?: return
-        payloadPreload.put(profileId, payload)
+        payloadPreload.put(account, profileId, payload)
     }
 
     fun onProfileChanged(profileId: Int) {
@@ -353,6 +355,19 @@ object WatchedRepository {
                 activeGeneration = sourceGeneration,
             )
 
+    /** The check and [save] are one step for a sign-out, whose clean-up waits for it or makes the check fail. */
+    private fun <T : Any> saveIfActive(operation: WatchedRefreshOperation, save: () -> T): T? =
+        AccountWrites.write { if (isActiveOperation(operation)) save() else null }
+
+    private fun saveDeltaCursor(operation: WatchedRefreshOperation, cursor: Long): Boolean {
+        saveIfActive(operation) {
+            deltaCursorEventId = cursor
+            deltaInitialized = true
+        } ?: return false
+        persist()
+        return true
+    }
+
     suspend fun pullFromServer(profileId: Int) {
         TrackingProviderRegistry.ensureLoaded()
         TrackingSettingsRepository.ensureLoaded()
@@ -462,13 +477,7 @@ object WatchedRepository {
             profileId = profileId,
             resetDeltaState = cursorBeforeSnapshot == null,
         )
-        if (!applied || !isActiveOperation(operation)) return false
-        if (cursorBeforeSnapshot != null) {
-            deltaCursorEventId = cursorBeforeSnapshot
-            deltaInitialized = true
-            persist()
-        }
-        return true
+        return applied && (cursorBeforeSnapshot == null || saveDeltaCursor(operation, cursorBeforeSnapshot))
     }
 
     private suspend fun pullSnapshotFromAdapter(
@@ -494,7 +503,9 @@ object WatchedRepository {
                 "itemKeys=[${diagnosticItemKeySample(serverItems)}] " +
                 "fullyWatchedKeys=[${fullyWatchedSeriesKeys.orEmpty().take(watchedDiagnosticSampleLimit).joinToString(",")}]"
         }
-        if (!isActiveOperation(operation)) {
+        saveIfActive(operation) {
+            applySnapshot(source, serverItems, fullyWatchedSeriesKeys, extraWatchedKeys, resetDeltaState)
+        } ?: run {
             log.w {
                 "Watched adapter result discarded source=$source profile=$profileId " +
                     "operationProfileGeneration=${operation.profileGeneration} currentProfileGeneration=$profileGeneration " +
@@ -503,6 +514,17 @@ object WatchedRepository {
             }
             return false
         }
+        persist()
+        return true
+    }
+
+    private fun applySnapshot(
+        source: WatchProgressSource,
+        serverItems: Collection<WatchedItem>,
+        fullyWatchedSeriesKeys: Set<String>?,
+        extraWatchedKeys: Set<String>,
+        resetDeltaState: Boolean,
+    ) {
         itemsStore.update { nuvioItems, providerItems, dirtyNuvioKeys, dirtyProviderKeys ->
             val items = source.providerId
                 ?.let { providerId -> providerItems[providerId]?.values.orEmpty() }
@@ -541,8 +563,6 @@ object WatchedRepository {
             }
         }
         publish()
-        persist()
-        return true
     }
 
     private suspend fun pullSupabaseDeltaFromServer(
@@ -573,11 +593,7 @@ object WatchedRepository {
                 profileId = profileId,
                 resetDeltaState = false,
             )
-            if (!applied || !isActiveOperation(operation)) return false
-            deltaCursorEventId = cursorBeforeSnapshot
-            deltaInitialized = true
-            persist()
-            return true
+            return applied && saveDeltaCursor(operation, cursorBeforeSnapshot)
         }
 
         var cursor = deltaCursorEventId
@@ -592,32 +608,39 @@ object WatchedRepository {
             if (!isActiveOperation(operation)) return false
             if (events.isEmpty()) break
 
-            itemsStore.update { nuvioItems, _, dirtyNuvioKeys, _ ->
-                applyWatchedDeltaEvents(
-                    targetItems = nuvioItems,
-                    dirtyKeys = dirtyNuvioKeys,
-                    events = events,
-                )
-            }
             cursor = maxOf(cursor, events.maxOf { it.eventId })
-            deltaCursorEventId = cursor
-            deltaInitialized = true
+            saveIfActive(operation) { applyDeltaPage(events, cursor) } ?: return false
             changed = true
 
             if (events.size < watchedItemsDeltaPageSize) break
         }
 
-        if (!isActiveOperation(operation)) return false
+        saveIfActive(operation) { finishDelta(changed) } ?: return false
+        if (changed) {
+            persist()
+        }
+        return true
+    }
+
+    private fun applyDeltaPage(events: Collection<WatchedDeltaEvent>, cursor: Long) {
+        itemsStore.update { nuvioItems, _, dirtyNuvioKeys, _ ->
+            applyWatchedDeltaEvents(
+                targetItems = nuvioItems,
+                dirtyKeys = dirtyNuvioKeys,
+                events = events,
+            )
+        }
+        deltaCursorEventId = cursor
+        deltaInitialized = true
+    }
+
+    private fun finishDelta(changed: Boolean) {
         nuvioHasLoaded = true
         val remoteReadinessChanged = !nuvioHasLoadedRemote
         nuvioHasLoadedRemote = true
         if (changed || remoteReadinessChanged) {
             publish()
         }
-        if (changed) {
-            persist()
-        }
-        return true
     }
 
     private fun applyWatchedDeltaEvents(
@@ -1206,6 +1229,7 @@ object WatchedRepository {
         val providerId = activeSource.providerId ?: return
         val adapter = TrackingProviderRegistry.connectedWatchedProviders()
             .firstOrNull { it.providerId == providerId } ?: return
+        val account = AccountWrites.ticket()
         extraKeysObserverJob = accountScopeSnapshot().launch {
             adapter.observeExtraWatchedKeys(currentProfileId)
                 .distinctUntilChanged()
@@ -1226,26 +1250,31 @@ object WatchedRepository {
                                 log.w(error) { "Failed to refresh watched items from ${providerId.storageId}" }
                             },
                         ) ?: return@collectLatest
-                        providerExtraWatchedKeys[providerId] = extraKeys
-                        itemsStore.update { _, providerItems, _, dirtyProviderKeys ->
-                            val dirtyKeys = dirtyProviderKeys.getOrPut(providerId, ::mutableSetOf)
-                            val merged = mergeWatchedSnapshot(
-                                serverItems = freshItems,
-                                localItems = providerItems[providerId]?.values.orEmpty().toList(),
-                                dirtyKeys = dirtyKeys,
-                                acknowledgeDirtyByPresence = true,
-                            )
-                            providerItems[providerId] = merged.items.toMutableMap()
-                            dirtyKeys.clear()
-                            dirtyKeys += merged.dirtyKeys
-                        }
-                        loadedProviders += providerId
-                        providersLoadedFromRemote += providerId
-                        publish()
+                        AccountWrites.write(account) { applyExtraKeys(providerId, extraKeys, freshItems) }
+                            ?: return@collectLatest
                         persist()
                     }
                 }
         }
+    }
+
+    private fun applyExtraKeys(providerId: TrackingProviderId, extraKeys: Set<String>, freshItems: Collection<WatchedItem>) {
+        providerExtraWatchedKeys[providerId] = extraKeys
+        itemsStore.update { _, providerItems, _, dirtyProviderKeys ->
+            val dirtyKeys = dirtyProviderKeys.getOrPut(providerId, ::mutableSetOf)
+            val merged = mergeWatchedSnapshot(
+                serverItems = freshItems,
+                localItems = providerItems[providerId]?.values.orEmpty().toList(),
+                dirtyKeys = dirtyKeys,
+                acknowledgeDirtyByPresence = true,
+            )
+            providerItems[providerId] = merged.items.toMutableMap()
+            dirtyKeys.clear()
+            dirtyKeys += merged.dirtyKeys
+        }
+        loadedProviders += providerId
+        providersLoadedFromRemote += providerId
+        publish()
     }
 
     private fun stopExtraKeysObserver() {
@@ -1254,6 +1283,9 @@ object WatchedRepository {
     }
 
     private fun persist() {
+        // Before the state is read: what a sign-out ended since then must not reach the next account's file.
+        val account = AccountWrites.ticket()
+        val profileId = currentProfileId
         val storedPayload = itemsStore.read { nuvioItems, providerItems, dirtyNuvioKeys, dirtyProviderKeys ->
             val providerIds = buildSet {
                 addAll(providerItems.keys)
@@ -1288,10 +1320,8 @@ object WatchedRepository {
                 },
             )
         }
-        WatchedStorage.savePayload(
-            currentProfileId,
-            json.encodeToString(storedPayload),
-        )
+        val payload = json.encodeToString(storedPayload)
+        AccountWrites.write(account) { WatchedStorage.savePayload(profileId, payload) }
     }
 
     private fun recordSuccessfulPush(
@@ -1299,13 +1329,18 @@ object WatchedRepository {
         operationGeneration: Long,
         items: Collection<WatchedItem>,
     ) {
-        if (profileId != currentProfileId || operationGeneration != profileGeneration) return
+        val changed = AccountWrites.write { acknowledgePush(profileId, operationGeneration, items) }
+        if (changed == true) persist()
+    }
+
+    private fun acknowledgePush(profileId: Int, operationGeneration: Long, items: Collection<WatchedItem>): Boolean {
+        if (profileId != currentProfileId || operationGeneration != profileGeneration) return false
         val latestPushed = items
             .asSequence()
             .map { item -> normalizeWatchedMarkedAtEpochMs(item.markedAtEpochMs) }
             .maxOrNull()
-            ?: return
-        val changed = itemsStore.update { nuvioItems, _, dirtyNuvioKeys, _ ->
+            ?: return false
+        return itemsStore.update { nuvioItems, _, dirtyNuvioKeys, _ ->
             val acknowledgedDirtyKeys = acknowledgeSuccessfulWatchedPush(
                 currentItems = nuvioItems,
                 dirtyKeys = dirtyNuvioKeys,
@@ -1324,7 +1359,6 @@ object WatchedRepository {
                 true
             }
         }
-        if (changed) persist()
     }
 
     private suspend fun pushToTargetsForSource(

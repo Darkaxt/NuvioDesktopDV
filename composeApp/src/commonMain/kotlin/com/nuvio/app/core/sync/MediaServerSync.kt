@@ -51,8 +51,9 @@ object MediaServerSync {
             ServerRepository.localChanges
                 .debounce(MEDIA_SERVER_PUSH_DEBOUNCE_MS)
                 .collect { profileId ->
+                    val ticket = AccountWrites.ticket()
                     try {
-                        syncMutex.withLock { sync(profileId, pushOnly = true) }
+                        syncMutex.withLock { sync(profileId, ticket, pushOnly = true) }
                     } catch (error: CancellationException) {
                         throw error
                     } catch (error: Throwable) {
@@ -68,9 +69,11 @@ object MediaServerSync {
         observeJob = null
     }
 
-    suspend fun syncFromRemote(profileId: Int): Boolean = syncMutex.withLock {
+    suspend fun syncFromRemote(profileId: Int): Boolean = syncFromRemote(profileId, AccountWrites.ticket())
+
+    private suspend fun syncFromRemote(profileId: Int, ticket: Long): Boolean = syncMutex.withLock {
         try {
-            sync(profileId, pushOnly = false)
+            sync(profileId, ticket, pushOnly = false)
         } catch (error: CancellationException) {
             throw error
         } catch (error: Throwable) {
@@ -80,24 +83,25 @@ object MediaServerSync {
         }
     }
 
-    private suspend fun sync(profileId: Int, pushOnly: Boolean): Boolean {
+    private suspend fun sync(profileId: Int, ticket: Long, pushOnly: Boolean): Boolean {
         if (!canSync(profileId)) return false
         val local = ServerRepository.syncSnapshot(profileId) ?: return false
         if (local.syncedKeys != null && (pushOnly || local.pendingPush)) {
-            if (local.pendingPush) push(local)
+            if (local.pendingPush) push(local, ticket)
             return false
         }
         val remote = pull(profileId)
         if (!canSync(profileId)) return false
         if (remote == null) {
-            if (local.servers.isNotEmpty() || local.pendingPush) push(local)
+            if (local.servers.isNotEmpty() || local.pendingPush) push(local, ticket)
             return false
         }
         val merged = mergeSyncedServers(local.servers, remote, local.syncedKeys)
         val remoteKeys = remote.mapTo(mutableSetOf()) { it.key }
-        if (!ServerRepository.applySync(local, merged, remoteKeys)) return false
+        val applied = AccountWrites.write(ticket) { ServerRepository.applySync(local, merged, remoteKeys) }
+        if (applied != true) return false
         if (merged.any { it.key !in remoteKeys && !refusedTypes.isRefused(it.providerId) }) {
-            ServerRepository.syncSnapshot(profileId)?.let { push(it) }
+            ServerRepository.syncSnapshot(profileId)?.let { push(it, ticket) }
         }
         log.d { "Synchronized ${merged.size} media servers for profile $profileId" }
         return merged != local.servers
@@ -112,7 +116,7 @@ object MediaServerSync {
             ?.servers
     }
 
-    private suspend fun push(snapshot: ServerSyncSnapshot) {
+    private suspend fun push(snapshot: ServerSyncSnapshot, ticket: Long) {
         val uploaded = refusedTypes.upload(snapshot) { allowed ->
             SupabaseProvider.client.postgrest.rpc(
                 function = "sync_push_media_servers",
@@ -123,7 +127,7 @@ object MediaServerSync {
                 },
             )
         }
-        ServerRepository.markPushed(uploaded)
+        AccountWrites.write(ticket) { ServerRepository.markPushed(uploaded) } ?: return
         if (uploaded.servers.size < snapshot.servers.size) {
             log.i { "Backend refused ${snapshot.servers.size - uploaded.servers.size} media servers; keeping them on this device" }
         }
