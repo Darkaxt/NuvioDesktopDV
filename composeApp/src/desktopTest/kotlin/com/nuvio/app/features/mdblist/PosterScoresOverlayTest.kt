@@ -2,6 +2,7 @@ package com.nuvio.app.features.mdblist
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -31,6 +32,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToIndex
@@ -51,6 +53,10 @@ import com.nuvio.app.core.ui.NuvioTheme
 import com.nuvio.app.core.ui.PosterCardStyleUiState
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.components.HomePosterCard
+import com.nuvio.app.features.home.components.HomePosterPreviewCard
+import com.nuvio.app.features.servers.ServerItemRef
+import com.nuvio.app.features.tracking.TrackingExternalIds
+import com.nuvio.app.features.watchprogress.ContinueWatchingItem
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -141,6 +147,67 @@ class PosterScoresOverlayTest {
         assertEquals("IMDb 81%, TMDB 72%", cards["T1"])
         assertEquals(null, cards["T2"])
         assertEquals("This list 64%", cards["T3"])
+    }
+
+    @Test
+    fun continueWatchingShowsTheScoresOfAServerTitleAlsoWhenItsNumberIsFoundLater() {
+        val source = source(listOf("imdb"), 1 to mapOf("imdb" to 81), 2 to mapOf("imdb" to 72))
+        val served = ServerItemRef("c", "overlay-test").encode()
+        fun entry(id: String) = ContinueWatchingItem(
+            parentMetaId = id, parentMetaType = "movie", videoId = id, title = id, subtitle = "", imageUrl = null,
+            resumePositionMs = 0, durationMs = 0, progressFraction = 0f,
+        )
+        compose.setContent {
+            Cards(source) {
+                Row {
+                    listOf("tt1", served).forEach { id -> Box(Modifier.size(130.dp, 195.dp)) { PosterScoresOverlay(entry(id), null) } }
+                }
+            }
+        }
+        fun labels() = compose.onAllNodes(SemanticsMatcher("scores") { it.scores() != null }, useUnmergedTree = true)
+            .fetchSemanticsNodes().map { it.scores() }
+        assertEquals(listOf<String?>("IMDb 81%"), labels())
+        try {
+            compose.runOnIdle { ServerTitleNumbers.app.see(mapOf(served to TrackingExternalIds(imdb = "tt2"))) }
+            compose.waitForIdle()
+            assertEquals(listOf<String?>("IMDb 81%", "IMDb 72%"), labels())
+        } finally {
+            ServerTitleNumbers.app.clear()
+        }
+    }
+
+    @Test
+    fun theHoverPreviewShowsTheStoredScoresAndAsksNothing() {
+        val before = MdbListSettingsRepository.snapshot()
+        MdbListSettingsRepository.setApiKey("made-up-key")
+        MdbListSettingsRepository.setEnabled(true)
+        try {
+            val source = source(null, 1 to mapOf("imdb" to 81, "trakt" to 64))
+            var id by mutableIntStateOf(1)
+            compose.setContent {
+                Cards(source) {
+                    HomePosterPreviewCard(
+                        item = film(id).copy(imdbRating = "7.7"), isWatched = false, isSaved = false, trailerEnabled = false,
+                        trailerSoundEnabled = false, trailerStartSeconds = 0, trailerPlaybackSource = null, modifier = Modifier,
+                        onClick = {}, onLongClick = {}, onWatchedClick = {}, onSaveClick = {},
+                    )
+                }
+            }
+            fun count(text: String) =
+                compose.onAllNodes(hasText(text, substring = true), useUnmergedTree = true).fetchSemanticsNodes().size
+            assertEquals(1, count("8.1"))
+            assertEquals(1, count("64"))
+            assertEquals(0, count("7.7"))
+            // Without scores in the store the catalog's own number stays.
+            compose.runOnIdle { id = 2 }
+            compose.waitForIdle()
+            assertEquals(1, count("IMDb 7.7"))
+            assertEquals(0, count("8.1"))
+            assertEquals(0, source.wants.get())
+        } finally {
+            MdbListSettingsRepository.setEnabled(before.enabled)
+            MdbListSettingsRepository.setApiKey(before.apiKey)
+        }
     }
 
     @Test

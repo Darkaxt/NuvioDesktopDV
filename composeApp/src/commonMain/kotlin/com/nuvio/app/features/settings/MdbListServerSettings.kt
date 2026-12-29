@@ -12,11 +12,12 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -28,7 +29,7 @@ import com.nuvio.app.features.mdblist.MdbListServer
 import com.nuvio.app.features.mdblist.MdbListServerCheck
 import com.nuvio.app.features.mdblist.MdbListSettings
 import com.nuvio.app.features.mdblist.MdbListSettingsRepository
-import kotlinx.coroutines.launch
+import com.nuvio.app.features.profiles.ProfileRepository
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_save
 import nuvio.composeapp.generated.resources.settings_scores_server_address
@@ -79,10 +80,17 @@ private fun ScoresServerForm(
     var address by remember(server, storedAddress) { mutableStateOf(storedAddress) }
     // Not saved with the state of the screen, as it is a secret.
     var key by remember(server, storedAddress) { mutableStateOf(storedKey) }
-    var isChecking by remember(server) { mutableStateOf(false) }
-    var checked by remember(server) { mutableStateOf<MdbListServerCheck?>(null) }
-    val refused by MdbListScoresRepository.server.refused.collectAsState()
-    val scope = rememberCoroutineScope()
+    // A key belongs to the address it was typed for; one typed before there was any goes with the first.
+    var isKeyForAddress by remember(server, storedAddress) { mutableStateOf(storedAddress.isNotEmpty()) }
+    val refused by MdbListScoresRepository.server.refused.collectAsState(emptySet())
+    // A check belongs to its profile and saved pair, and ends with them and with the page.
+    val profileId = ProfileRepository.state.collectAsState().value.activeProfile?.profileIndex
+    var checks by remember(server, profileId) { mutableIntStateOf(0) }
+    var checked by remember(server, profileId) { mutableStateOf<MdbListServerCheck?>(null) }
+    val isChecking = checks > 0 && checked == null
+    LaunchedEffect(server, profileId, checks) {
+        if (server != null && checks > 0) checked = check(server)
+    }
 
     val normalized = MdbListServer.normalizeAddress(address)
     val isInvalid = address.isNotBlank() && normalized == null
@@ -93,7 +101,7 @@ private fun ScoresServerForm(
         isChanged -> null
         isChecking -> Res.string.settings_scores_server_checking
         checked != null -> checked?.text()
-        server != null && refused == server -> Res.string.settings_scores_server_wrong_key
+        server != null && server in refused -> Res.string.settings_scores_server_wrong_key
         storedAddress.isNotEmpty() && server == null -> Res.string.settings_scores_server_key_missing
         else -> null
     }
@@ -112,9 +120,8 @@ private fun ScoresServerForm(
         OutlinedTextField(
             value = address,
             onValueChange = { value ->
+                if (isKeyForAddress && addressMeant(value) != addressMeant(address)) key = ""
                 address = value
-                // A key belongs to the address it was entered for.
-                if (key == storedKey && MdbListServer.normalizeAddress(value).orEmpty() != storedAddress) key = ""
             },
             modifier = Modifier.fillMaxWidth(),
             label = { Text(stringResource(Res.string.settings_scores_server_address)) },
@@ -123,7 +130,10 @@ private fun ScoresServerForm(
         )
         SettingsSecretTextField(
             value = key,
-            onValueChange = { key = it },
+            onValueChange = {
+                key = it
+                isKeyForAddress = address.isNotBlank()
+            },
             modifier = Modifier.fillMaxWidth(),
             label = stringResource(Res.string.settings_scores_server_key),
         )
@@ -133,13 +143,8 @@ private fun ScoresServerForm(
             }
             TextButton(
                 onClick = {
-                    server?.let {
-                        isChecking = true
-                        scope.launch {
-                            checked = check(it)
-                            isChecking = false
-                        }
-                    }
+                    checked = null
+                    checks++
                 },
                 enabled = server != null && !isChanged && !isChecking,
             ) {
@@ -156,6 +161,9 @@ private fun ScoresServerForm(
         }
     }
 }
+
+/** Equal for two spellings of one address; what is not an address yet counts as typed. */
+private fun addressMeant(typed: String): String = MdbListServer.normalizeAddress(typed) ?: typed.trim()
 
 private fun MdbListServerCheck.text(): StringResource = when (this) {
     MdbListServerCheck.CONNECTED -> Res.string.settings_scores_server_connected

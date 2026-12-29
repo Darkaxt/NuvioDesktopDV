@@ -3,6 +3,12 @@ package com.nuvio.app.features.mdblist
 import com.nuvio.app.features.addons.RawHttpResponse
 import com.nuvio.app.features.details.MetaExternalRating
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonArray
@@ -135,9 +141,28 @@ internal class MdbListTestDevice(
         nowEpochMs = clock,
     )
 
+    /** The list of most tests; it stays open unless [showFilterBar] of it ends. */
+    val bar = newBar()
+
+    fun newBar() = MdbListScoresStore.FilterBar()
+
+    fun request(titles: List<MdbListTitleRef>, bar: MdbListScoresStore.FilterBar = this.bar) = store.request(titles, bar)
+
+    suspend fun showFilterBar(bar: MdbListScoresStore.FilterBar = this.bar): Nothing = store.showFilterBar(bar)
+
+    suspend fun isRefused(server: MdbListServer) = server in serverSource.refused.first()
+
     fun restarted() =
         MdbListTestDevice(scope, server, clock, storage, key, ownServer = ownServer, ownServerHttp = ownServerHttp)
 }
+
+/** Posters of [titles] are on the screen until the job is cancelled, or the test ends. */
+@OptIn(ExperimentalCoroutinesApi::class)
+internal fun TestScope.showPosters(
+    store: MdbListScoresStore,
+    titles: List<MdbListTitleRef>,
+    around: List<MdbListTitleRef> = emptyList(),
+): Job = backgroundScope.launch { store.show(titles, around) }.also { runCurrent() }
 
 internal fun imdbTitles(range: IntRange, type: String = "movie") = range.map { MdbListTitleRef("imdb", type, "tt$it") }
 internal fun tmdbTitles(range: IntRange, type: String = "movie") = range.map { MdbListTitleRef("tmdb", type, "$it") }

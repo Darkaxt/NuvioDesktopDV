@@ -9,7 +9,8 @@ internal interface MdbListScoresStorage {
     companion object {
         const val TITLES = "nuvio_mdblist_scores"
         const val QUOTA = "nuvio_mdblist_quota"
-        val names = listOf(TITLES, QUOTA)
+        const val SERVER_TITLES = "nuvio_server_title_numbers"
+        val names = listOf(TITLES, QUOTA, SERVER_TITLES)
     }
 }
 

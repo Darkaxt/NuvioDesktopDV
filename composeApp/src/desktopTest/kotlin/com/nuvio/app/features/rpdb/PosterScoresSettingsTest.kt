@@ -152,6 +152,24 @@ class PosterScoresSettingsTest {
     }
 
     @Test
+    fun anOffFromBeforeTheUpdateStaysWhenSettingsWithoutItAreRestored() {
+        RpdbSettingsStorage.saveEnabled(false)
+        mdbList(true)
+        load()
+        assertEquals(OFF, choice)
+        restoreFromOlderApp(null)
+        assertEquals(OFF, choice)
+        load()
+        assertEquals(OFF, choice)
+        // A switch that was never used stays open.
+        freshProfile()
+        mdbList(true)
+        load()
+        assertEquals(OWN_LABELS, choice)
+        assertNull(RpdbSettingsStorage.loadChoice())
+    }
+
+    @Test
     fun aSwitchNeverUsedFollowsMdbListAndAStoredOffDoesNot() {
         assertEquals(OFF, choice)
         MdbListSettingsRepository.setEnabled(true)

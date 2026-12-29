@@ -3,6 +3,7 @@ package com.nuvio.app.features.mdblist
 import io.ktor.utils.io.errors.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -22,11 +23,11 @@ class MdbListScoresStoreTest {
     fun severalRowsShareOneQuestionPerKindFilledWithTheTitlesAround() = runTest {
         val device = device()
         val row = imdbTitles(1..150)
-        device.store.want(row.take(6), row)
+        showPosters(device.store, row.take(6), row)
         runCurrent()
         advanceTimeBy(200)
-        device.store.want(imdbTitles(501..506), imdbTitles(501..700))
-        device.store.want(tmdbTitles(1..3, "show"), tmdbTitles(1..40, "show") + imdbTitles(900..910, "show"))
+        showPosters(device.store, imdbTitles(501..506), imdbTitles(501..700))
+        showPosters(device.store, tmdbTitles(1..3, "show"), tmdbTitles(1..40, "show") + imdbTitles(900..910, "show"))
         advanceTimeBy(99)
         assertTrue(server.questions.isEmpty())
         settle()
@@ -41,7 +42,7 @@ class MdbListScoresStoreTest {
     fun theTitlesThatFollowOnTheScreenComeFirst() = runTest {
         val device = device()
         val list = imdbTitles(1..1_000)
-        device.store.want(list.subList(500, 510), list)
+        showPosters(device.store, list.subList(500, 510), list)
         settle()
         assertEquals((501..700).map { "tt$it" }, server.questions.single().ids)
     }
@@ -52,10 +53,10 @@ class MdbListScoresStoreTest {
         server.beforeAnswer = { gate.await() }
         val device = device()
         val row = imdbTitles(1..10)
-        device.store.want(row, row)
+        showPosters(device.store, row, row)
         settle()
-        device.store.want(row, row)
-        device.store.request(row)
+        showPosters(device.store, row, row)
+        device.request(row)
         settle()
         assertTrue(device.store.state.value.isLoading)
         assertEquals(1, server.questions.size)
@@ -70,14 +71,14 @@ class MdbListScoresStoreTest {
         server.body = { """[{"ids":{"imdb":"tt1"},"ratings":[{"source":"imdb","value":8.7}]}]""" }
         val first = device()
         val row = imdbTitles(1..2)
-        first.store.want(row, row)
+        showPosters(first.store, row, row)
         settle()
         assertEquals(mapOf("imdb" to 87), first.store.scores.value[row[0]]?.scores)
         assertEquals(emptyMap(), first.store.scores.value[row[1]]?.scores)
 
         now += MdbListTitleScores.FRESH_MS - 1
         val second = first.restarted()
-        second.store.want(row, row)
+        showPosters(second.store, row, row)
         settle()
         assertEquals(mapOf("imdb" to 87), second.store.scores.value[row[0]]?.scores)
         assertEquals(1, server.questions.size)
@@ -85,7 +86,7 @@ class MdbListScoresStoreTest {
         now += 1
         val gate = CompletableDeferred<Unit>()
         server.beforeAnswer = { gate.await() }
-        second.store.want(row, row)
+        showPosters(second.store, row, row)
         settle()
         assertEquals(2, server.questions.size)
         // The old answer shows until the new one is there.
@@ -99,28 +100,28 @@ class MdbListScoresStoreTest {
     fun withoutAConnectionOldAnswersShowAndPostersAskLessAndLess() = runTest {
         val device = device()
         val row = imdbTitles(1..5)
-        device.store.want(row, row)
+        showPosters(device.store, row, row)
         settle()
         now += 2 * MdbListTitleScores.FRESH_MS
         server.beforeAnswer = { throw IOException("offline") }
         val offline = device.restarted()
         fun asked(): Int = server.questions.size
-        offline.store.want(row, row); settle()
+        showPosters(offline.store, row, row); settle()
         assertEquals(2, asked())
         assertEquals(80, offline.store.scores.value[row[0]]?.scores?.get("trakt"))
         assertFalse(offline.store.state.value.failed)
         now += MdbListScoresStore.FIRST_PAUSE_MS - 1
-        offline.store.want(row, row); settle()
+        showPosters(offline.store, row, row); settle()
         assertEquals(2, asked())
         now += 1
-        offline.store.want(row, row); settle()
+        showPosters(offline.store, row, row); settle()
         assertEquals(3, asked())
         now += MdbListScoresStore.FIRST_PAUSE_MS
-        offline.store.want(row, row); settle()
+        showPosters(offline.store, row, row); settle()
         assertEquals(3, asked())
         server.beforeAnswer = {}
         now += MdbListScoresStore.FIRST_PAUSE_MS
-        offline.store.want(row, row); settle()
+        showPosters(offline.store, row, row); settle()
         assertEquals(now, offline.store.scores.value[row[0]]?.givenAtEpochMs)
     }
 
@@ -131,7 +132,7 @@ class MdbListScoresStoreTest {
         server.score = { 70 }
         val device = device()
         val row = imdbTitles(1..5)
-        device.store.want(row, row)
+        showPosters(device.store, row, row)
         settle()
         device.key = "key-two"
         gate.complete(Unit)
@@ -140,14 +141,14 @@ class MdbListScoresStoreTest {
         assertNull(device.storage.files[MdbListScoresStorage.TITLES])
 
         server.score = { 90 }
-        device.store.want(row, row)
+        showPosters(device.store, row, row)
         settle()
         assertEquals(90, device.store.scores.value[row[0]]?.scores?.get("trakt"))
         device.key = null
         device.store.sync()
         settle()
         assertTrue(device.store.scores.value.isEmpty())
-        device.store.want(row, row)
+        showPosters(device.store, row, row)
         settle()
         assertEquals(2, server.questions.size)
         device.key = "key-two"
@@ -163,25 +164,26 @@ class MdbListScoresStoreTest {
         val device = device()
         val byImdb = imdbTitles(1..1)
         val byTmdb = tmdbTitles(7..7)
-        device.store.want(byTmdb, byTmdb)
+        showPosters(device.store, byImdb)
         settle()
+        now += MdbListTitleScores.FRESH_MS
         server.beforeAnswer = { gate.await() }
-        device.store.want(byImdb, byImdb)
+        showPosters(device.store, byImdb)
         settle()
         now += 1_000
-        // The title page does not wait for the question of the posters.
+        // The page of the title under its other number does not wait for the question of the posters.
         server.beforeAnswer = {}
         server.body = { """[{"ids":{"imdb":"tt1","tmdb":7},"certification":"R","ratings":[{"source":"trakt","value":91}]}]""" }
-        assertEquals(91, device.store.answer(byImdb[0], opened = true)?.scores?.get("trakt"))
+        assertEquals(91, device.store.answer(byTmdb[0], opened = true)?.scores?.get("trakt"))
         server.body = null
         gate.complete(Unit)
         settle()
 
         val scores = device.store.scores.value
         assertEquals(91, scores[byImdb[0]]?.scores?.get("trakt"))
-        // The same title under its other number follows.
+        // The same title under its other number followed, and the late answer changed neither.
         assertEquals(91, scores[byTmdb[0]]?.scores?.get("trakt"))
-        assertEquals("R", scores[byTmdb[0]]?.ageRating)
+        assertEquals("R", scores[byImdb[0]]?.ageRating)
         val restarted = device.restarted().apply { store.sync() }
         settle()
         assertEquals(scores, restarted.store.scores.value)
@@ -191,16 +193,16 @@ class MdbListScoresStoreTest {
     fun aFailureOfTheFilterBarIsReportedAndNothingIsAskedUntilRetry() = runTest {
         val device = device()
         server.status = 500
-        device.store.request(imdbTitles(1..1))
+        device.request(imdbTitles(1..1))
         assertTrue(device.store.state.value.isLoading)
         settle()
         assertTrue(device.store.state.value.failed)
-        device.store.request(imdbTitles(1..1))
+        device.request(imdbTitles(1..1))
         settle()
         assertEquals(1, server.questions.size)
         server.status = 200
         device.store.retry()
-        device.store.request(imdbTitles(1..405))
+        device.request(imdbTitles(1..405))
         settle()
         assertFalse(device.store.state.value.failed || device.store.state.value.isLoading)
         assertEquals(listOf(200, 200, 5), server.questions.drop(1).map { it.ids.size })
@@ -211,7 +213,7 @@ class MdbListScoresStoreTest {
         val gate = CompletableDeferred<Unit>()
         server.beforeAnswer = { gate.await() }
         val device = device()
-        device.store.request(imdbTitles(1..1))
+        device.request(imdbTitles(1..1))
         settle()
         device.store.clear()
         gate.complete(Unit)
@@ -222,10 +224,10 @@ class MdbListScoresStoreTest {
     @Test
     fun theDiskCopyIsBoundedAndADamagedOneCountsAsEmpty() = runTest {
         val device = MdbListTestDevice(backgroundScope, server, { now }, maxTitles = 100)
-        device.store.want(imdbTitles(1..80), emptyList())
+        showPosters(device.store, imdbTitles(1..80), emptyList())
         settle()
         now += 1_000
-        device.store.want(imdbTitles(201..280), emptyList())
+        showPosters(device.store, imdbTitles(201..280), emptyList())
         settle()
         assertEquals(160, device.store.scores.value.size)
         val restarted = device.restarted().apply { store.sync() }
@@ -235,7 +237,7 @@ class MdbListScoresStoreTest {
 
         MdbListScoresStorage.names.forEach { device.storage.files[it] = "{\"a\":[{\"ref\"" }
         val damaged = device.restarted()
-        damaged.store.want(imdbTitles(1..3), emptyList())
+        showPosters(damaged.store, imdbTitles(1..3), emptyList())
         settle()
         assertEquals(3, damaged.store.scores.value.size)
         damaged.store.wipe()
@@ -276,7 +278,7 @@ class MdbListScoresStoreTest {
             )
         }
         val row = imdbTitles(1..4)
-        sources.store.want(row, row)
+        showPosters(sources.store, row, row)
         settle()
         assertEquals(listOf(row, row.drop(2)), sources.questions)
         assertEquals(listOf(60, null, 70, 70), row.map { sources.store.scores.value[it]?.scores?.get("trakt") })
@@ -293,9 +295,12 @@ class MdbListScoresStoreTest {
             assertTrue(sources.store.scores.value.isEmpty())
         }
         // The filter bar offers its retry instead of asking in a loop.
-        sources.store.request(row)
+        val bar = MdbListScoresStore.FilterBar()
+        val list = backgroundScope.launch { sources.store.showFilterBar(bar) }
+        sources.store.request(row, bar)
         settle()
         assertTrue(sources.store.state.value.failed)
+        list.cancel()
         sources.store.retry()
 
         sources.first = { reply(it, MdbListTitleState.PENDING, old, MdbListNextSource.NEVER) }
@@ -345,8 +350,11 @@ class MdbListScoresStoreTest {
 
         fun show(id: Int): Int? {
             val title = imdbTitles(id..id)
-            store.want(title, title)
+            val shown = test.showPosters(store, title, title)
             test.settle()
+            // Out of sight before a pending title would be asked again, so the next view is a new one.
+            shown.cancel()
+            test.advanceTimeBy(MdbListScoresStore.REPEAT_MS.first() + 1)
             return store.scores.value[title[0]]?.scores?.get("trakt")
         }
     }

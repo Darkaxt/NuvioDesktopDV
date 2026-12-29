@@ -54,12 +54,11 @@ object MdbListMetadataService {
     }
 
     /** The title as its posters are asked about too, so that a poster and the title's page show the same scores. */
-    internal fun titleRef(meta: MetaDetails, fallbackItemId: String): MdbListTitleRef? {
-        (extractImdbId(meta.id) ?: extractImdbId(fallbackItemId))?.let { return imdbRef(meta, it) }
-        return mdbListRef(meta.id, meta.type)
-            ?: mdbListRef(fallbackItemId, meta.type)
-            ?: extractImdbId(meta.imdbId)?.let { imdbRef(meta, it) }
-    }
+    internal fun titleRef(meta: MetaDetails, fallbackItemId: String): MdbListTitleRef? =
+        mdbListRef(fallbackItemId, meta.type)
+            ?: mdbListRef(meta.id, meta.type)
+            ?: meta.externalIds?.let { mdbListRef("", meta.type, it) }
+            ?: (extractImdbId(fallbackItemId) ?: extractImdbId(meta.id) ?: extractImdbId(meta.imdbId))?.let { imdbRef(meta, it) }
 
     private fun imdbRef(meta: MetaDetails, imdbId: String) =
         MdbListTitleRef("imdb", toMdbListMediaType(meta.type), imdbId)

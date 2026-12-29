@@ -37,9 +37,9 @@ internal object MdbListScoresRepository {
     suspend fun show(visible: List<MdbListTitleRef>, loadedAround: List<MdbListTitleRef>): Nothing =
         store.show(visible, loadedAround)
 
-    suspend fun showFilterBar(): Nothing = store.showFilterBar()
+    suspend fun showFilterBar(bar: MdbListScoresStore.FilterBar): Nothing = store.showFilterBar(bar)
 
-    fun request(titles: List<MdbListTitleRef>) = store.request(titles)
+    fun request(titles: List<MdbListTitleRef>, bar: MdbListScoresStore.FilterBar) = store.request(titles, bar)
 
     fun retry() = store.retry()
 
@@ -54,6 +54,7 @@ internal object MdbListScoresRepository {
     fun wipe() {
         if (lazyStore.isInitialized()) store.wipe()
         PlatformMdbListScoresStorage.clear()
+        ServerTitleNumbers.app.clear()
         MdbListTracker.quota.forget()
     }
 }

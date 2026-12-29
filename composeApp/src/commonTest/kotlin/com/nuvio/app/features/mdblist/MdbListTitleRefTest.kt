@@ -13,7 +13,8 @@ class MdbListTitleRefTest {
         assertEquals(MdbListTitleRef("imdb", "show", "tt12"), ref("imdb:tt12", "series"))
         assertEquals(MdbListTitleRef("tmdb", "movie", "5"), ref("tmdb:5", "movie"))
         assertEquals(MdbListTitleRef("tmdb", "show", "5"), ref("tmdb:5", "tv"))
-        assertEquals(MdbListTitleRef("imdb", "movie", "tt12"), ref("tmdb:5", "movie", TrackingExternalIds(imdb = "tt12", tmdb = 5)))
+        // The number that opens the title goes first, as its page knows no other one.
+        assertEquals(MdbListTitleRef("tmdb", "movie", "5"), ref("tmdb:5", "movie", TrackingExternalIds(imdb = "tt12", tmdb = 5)))
         assertNull(ref("tmdb:5", "anime"))
         assertNull(ref("kitsu:5", "series"))
     }

@@ -1,7 +1,11 @@
 package com.nuvio.app.features.mdblist
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -18,8 +22,11 @@ import com.nuvio.app.features.debrid.DebridSettings
 import com.nuvio.app.features.player.PlayerSettingsUiState
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.settings.SettingsScreen
+import com.nuvio.app.features.settings.mdbListServerSettings
 import com.nuvio.app.features.tmdb.TmdbSettings
 import com.sun.net.httpserver.HttpServer
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.settings_scores_server_address
@@ -27,8 +34,10 @@ import nuvio.composeapp.generated.resources.settings_scores_server_address_inval
 import nuvio.composeapp.generated.resources.settings_scores_server_check
 import nuvio.composeapp.generated.resources.settings_scores_server_key
 import nuvio.composeapp.generated.resources.settings_scores_server_key_missing
+import nuvio.composeapp.generated.resources.settings_scores_server_not_reachable
 import nuvio.composeapp.generated.resources.settings_scores_server_title
 import nuvio.composeapp.generated.resources.action_save
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.getString
 import org.junit.Rule
 import java.net.InetSocketAddress
@@ -133,6 +142,77 @@ class MdbListServerSettingsTest {
         compose.waitUntil(5_000) { stored.first == "https://new.example" }
         assertNull(MdbListServerStorage.loadKey())
         assertNull(used)
+    }
+
+    /** The form alone, with a check that answers when it is told to. */
+    private fun form(check: suspend (MdbListServer) -> MdbListServerCheck = { MdbListServerCheck.CONNECTED }) = compose.setContent {
+        val settings by MdbListSettingsRepository.uiState.collectAsState()
+        NuvioTheme { LazyColumn { mdbListServerSettings(isTablet = true, settings = settings, check = check) } }
+    }
+
+    private fun field(label: StringResource) =
+        compose.onNode(hasText(runBlocking { getString(label) }) and hasSetTextAction())
+
+    private val typedKey
+        get() = field(Res.string.settings_scores_server_key).fetchSemanticsNode().config[SemanticsProperties.EditableText].text.length
+
+    @Test
+    fun aKeyIsForgottenWithTheAddressItWasTypedForAlsoUnsaved() {
+        form()
+        val addressField = field(Res.string.settings_scores_server_address)
+        val keyField = field(Res.string.settings_scores_server_key)
+        // Typed first, it goes with the address that follows.
+        keyField.performTextReplacement(key)
+        addressField.performTextReplacement(address)
+        assertEquals(key.length, typedKey)
+        // Typed for an address, it does not go to another one, saved or not.
+        keyField.performTextReplacement("$key-2")
+        addressField.performTextReplacement(" HTTPS://Scores.Example:443/ ")
+        assertEquals(key.length + 2, typedKey)
+        addressField.performTextReplacement("https://new.example")
+        assertEquals(0, typedKey)
+
+        // The same for a saved pair and a key that was edited since.
+        compose.runOnIdle { MdbListSettingsRepository.setServer(address, key) }
+        compose.waitUntil(5_000) { typedKey == key.length }
+        keyField.performTextReplacement("$key-3")
+        addressField.performTextReplacement("$address/")
+        assertEquals(key.length + 2, typedKey)
+        addressField.performTextReplacement("$address/films")
+        assertEquals(0, typedKey)
+        assertEquals(address to key, stored)
+    }
+
+    @Test
+    fun aCheckEndsWithItsPairAndShowsNothingForTheNextOne() {
+        MdbListSettingsRepository.setServer(address, key)
+        val checked = mutableListOf<MdbListServer>()
+        var cancelled = 0
+        val gate = CompletableDeferred<Unit>()
+        form { server ->
+            checked += server
+            try {
+                gate.await()
+            } catch (error: CancellationException) {
+                cancelled++
+                throw error
+            }
+            MdbListServerCheck.NOT_REACHABLE
+        }
+        val label = runBlocking { getString(Res.string.settings_scores_server_check) }
+        val failed = runBlocking { getString(Res.string.settings_scores_server_not_reachable) }
+        compose.onNodeWithText(label).performClick()
+        compose.waitUntil(5_000) { checked.size == 1 }
+        compose.onNodeWithText(label).assertIsNotEnabled()
+        compose.runOnIdle { MdbListSettingsRepository.setServer(address, "$key-2") }
+        compose.waitUntil(5_000) { cancelled == 1 }
+        gate.complete(Unit)
+        compose.waitForIdle()
+        compose.onNodeWithText(failed).assertDoesNotExist()
+        // The next pair is checked for itself.
+        compose.onNodeWithText(label).assertIsEnabled().performClick()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText(failed)).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(listOf(key, "$key-2"), checked.map { it.key })
     }
 
     @Test

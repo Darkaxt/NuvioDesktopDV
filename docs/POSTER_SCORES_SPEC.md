@@ -64,7 +64,8 @@ labels do.
   | Switch never used, with or without a key | Our own labels | Off; our own labels as soon as MDBList is connected, until a choice is made |
 
   A stored "off" and a switch that was never used are different things; both are read from the storage itself, as the loaded
-  settings show "off" for both.
+  settings show "off" for both. "Switched off" is stored once as the choice "Off", so settings restored later without the switch
+  do not reopen it; a switch that was never used stays open.
 
   RPDB on becomes our own labels because that is what the owner asked for; the way back is this one setting, and the key
   is kept. A choice once made is never changed by an update. Settings from an older app, or restored without this
@@ -72,8 +73,9 @@ labels do.
   the key uses RPDB's public key, as today.
 - **L4 Never double.** With our own labels, posters come without a rating service's labels, on every screen that makes poster
   addresses itself (downloads too).
-- **L4a The right title.** Scores are asked with the title's typed numbers: IMDb, else TMDB together with film or series. Titles from
-  media servers bring their numbers along, apart from the number used to open them. Without a sure number: no label.
+- **L4a The right title.** Scores are asked with one typed number of the title: the one that opens it, as every place knows that one, else
+  the numbers a media server's title brings along (Plex, Jellyfin, Emby, Silo), IMDb before TMDB. TMDB only together with film or series.
+  Poster, hero and title page so ask under the same number. Without a sure number: no label.
 - **L5 Sparing.** When a poster without scores comes on the screen, the question takes along the other loaded titles of its row or
   list, up to 200, after a short wait (300 ms) that joins several rows. Never twice while a question is open; filter bar and
   posters share one store. Answers are kept on the device for a day and shown without a connection; older ones show until the
@@ -141,6 +143,28 @@ answering from storage; it recovers by itself.
 | No answer within 5 seconds | not known whether it was accepted: once more at the server after 5 seconds, then as "no connection" |
 | 401 or 403 | the settings say that the key is wrong; directly under L5a until address or key change |
 
+**One owner per title.** A session is one profile with one server and credential. In it a title is in one state, and in one question at a
+time. What may be sent is decided when it is sent, not when it was wanted.
+
+| Event | Not wanted | Wanted, not sent yet | In a question (of posters, filter bar, hero or page) | Accepted (`pending`), repeat to come |
+|---|---|---|---|---|
+| Poster, hero or filter bar shows it | wanted, unless its answer is less than a day old; sent after 300 ms | stays, with the stronger reason (page, then hero and filter bar, then poster) | joins; asked again only if a poster was refused and this is not one | joins the repeats |
+| Page opened | asked at once as opened, unless its answer is less than an hour old or a page got its final answer within the last hour | asked at once as opened | joins; afterwards asked as opened only if it has no answer new enough for a page | asked at once as opened, only at the server |
+| Last view gone, page left, filter bar left | - | dropped | goes on, as it was sent; no second attempt and no MDBList question if none of its titles is shown | dropped when the repeat is due, unless it is shown again before |
+| `ok`, `none` | - | an answer under its other number ends the wish | answered; for an opened title this is "opened recently", also with a repeat | - |
+| `pending` | - | - | repeat after 3, 10, 30 seconds, only at the server whatever it answers then; after the last one not wanted until a new view, or a page that joined | - |
+| `unavailable` | - | - | MDBList directly if the server's state (below) allows it for this question and the title was never accepted; else not wanted until the next view | - |
+| No connection, 404, 5xx, wrong key, second timeout | - | - | as `unavailable`, by the state of the server at that moment | - |
+| First timeout | - | - | 5 seconds later once more at the server, if nothing below forbids it by then | - |
+| Limit or failure learned by another question | - | not sent to the server while it is held | nothing goes to MDBList under a limit, not even a question's second part | the repeat ends without a question |
+| Profile, server, key or account changed | - | dropped | ended, a late answer is dropped | dropped |
+
+"Answered" is "Not wanted" with a stored answer. A server is **held** for as long as the table above says, each address and key for itself. Of two
+holds the stricter one stays (limit, then `key_refused` or `unreachable`, then a failure), and of equal ones the longer. The time in which only
+the reserve is left counts beside them, for posters only. A check in the settings belongs to its profile and saved pair: it ends with
+them or the page, and lifts only a hold that was there when it began, a limit only when MDBList answers again. A filter bar counts only for its
+own titles, and its own end.
+
 **Who may ask.** One decision for every place that shows scores (posters, filter bar and its Retry, hero, hover preview, title page, continue
 watching, TV's prefetch, the recommendations after playing):
 
@@ -155,8 +179,9 @@ watching, TV's prefetch, the recommendations after playing):
 Only opening a title's page sends `opened`; preview, hero, prefetch and Back do not.
 
 **Address and key.** One pair per profile, stored on the device in its own place: not in the synchronised settings and not in the
-synchronised provider keys, where MDBList's key is. Only https, redirects are not followed. Changing the address clears the key; a change of
-profile, address or key ends open questions, and late answers are dropped. The server's key goes only to that address, MDBList's
+synchronised provider keys, where MDBList's key is. Only https, redirects are not followed. Changing the address clears the key, stored
+or typed, as soon as another address stands in the form; another spelling of the same address does not, and a key typed before any address stays. A
+change of profile, address or key ends open questions, and late answers are dropped. The server's key goes only to that address, MDBList's
 only to MDBList. No address, key or title in logs or error texts, in the apps and on the server.
 
 **Server operation.** A module of its own that is off without its MDBList key file (then 404); a fault in it does not touch the manga part.
@@ -171,10 +196,11 @@ Its storage is bounded, survives restarts and is separate from the manga data. `
 | Downloads: rows and their menu (48 dp wide) | no room for a label: the plain poster, never a rating service's with our own labels or Off |
 | Days of the calendar | no: they are for choosing a date, not titles |
 | Wide cards | no: RPDB has none there either; they show a title logo in that corner |
-| Hover preview and title page | already show the scores from MDBList |
+| Hover preview | the scores already in the store, up to five in the order of the MDBList settings, instead of the catalog's IMDb number; it asks nothing |
+| Title page | already shows the scores from MDBList |
 | Desktop, phone and tablet, TV | yes, each with the same rules; TV also where it uses custom poster addresses |
 | TV: rows and recommendations on Android TV's own home screen | drawn by the system, which only takes a picture's address: they keep what they show today |
-| Titles from own media servers | yes when they have an IMDb or TMDB number |
+| Titles from own media servers | yes when they have an IMDb or TMDB number, also in the library and in continue watching: a saved title keeps its numbers in its entry; those of played and opened titles stay on this device by the server's id, apart from the progress, and are not synchronised |
 | Settings, their search, and their synchronisation between devices of one platform | yes; platforms do not share these settings, before or after |
 
 ## Plan
@@ -188,7 +214,7 @@ Its storage is bounded, survives restarts and is separate from the manga data. `
 | 5. Release of each app | all | audit, build, checks of the published files |
 
 Interface between 1 and 2: the store gives `StateFlow<Map<title reference, scores in percent by site, age rating, time>>` and
-takes `want(visible, loadedAround)`; the reference is typed (IMDb, or TMDB with film or series), never the number used to open the
+takes `show(visible, loadedAround)` for as long as posters are on the screen; the reference is typed (IMDb, or TMDB with film or series), never the number used to open the
 title. The list gives each poster `ListScore(origin or none, percent)` separately. TV has its own store and drawing with the
 same rules, as it shares no code with the others.
 

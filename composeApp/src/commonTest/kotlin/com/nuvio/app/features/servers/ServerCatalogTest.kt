@@ -3,7 +3,11 @@ package com.nuvio.app.features.servers
 import com.nuvio.app.features.addons.AddonManifest
 import com.nuvio.app.features.addons.AddonResource
 import com.nuvio.app.features.catalog.CatalogTarget
+import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.home.MetaPreview
+import com.nuvio.app.features.mdblist.MdbListMetadataService
+import com.nuvio.app.features.mdblist.MdbListTitleRef
+import com.nuvio.app.features.mdblist.mdbListRef
 import com.nuvio.app.features.tracking.TrackingExternalIds
 import kotlinx.coroutines.test.runTest
 import kotlin.test.AfterTest
@@ -128,6 +132,39 @@ class ServerCatalogTest {
         assertEquals(listOf("tmdb:278", "tmdb:550", ServerItemRef(connection.id, "2").encode()), catalog.map { it.id })
         assertEquals("Item 0", catalog.first().name)
         assertEquals("tt0111161", catalog.first().externalIds?.imdb)
+    }
+
+    @Test
+    fun posterHeroAndPageOfAServerTitleShareOneScoresNumber() = runTest {
+        val show = FakeServerProvider.SHOW_ID
+        val provider = FakeServerProvider().apply {
+            indexedIds["0"] = TrackingExternalIds(tmdb = 278)
+            indexedIds["1"] = TrackingExternalIds(imdb = "tt0111161", tmdb = 278)
+            indexedIds[show] = TrackingExternalIds(tmdb = 550)
+        }
+        val connection = installFakeServer(provider)
+        val target = CatalogTarget.Server(connection.id, FakeServerProvider.MOVIE_LIBRARY.id, "movie")
+        val posters = ServerCatalog.page(target, skip = 0).items.take(3)
+        val expected = listOf(MdbListTitleRef("tmdb", "movie", "278"), MdbListTitleRef("imdb", "movie", "tt0111161"), null)
+        assertEquals(expected, posters.map { it.mdbListRef() })
+        for ((poster, ref) in posters.zip(expected)) {
+            assertTrue(ServerItemRef.isServerId(poster.id))
+            val page = ServerCatalog.details(assertNotNull(ServerItemRef.parse(poster.id))).meta
+            assertEquals(ref, MdbListMetadataService.titleRef(page, poster.id), poster.name)
+            // Another provider can add an IMDb number to the page later, which the poster does not know.
+            if (ref != null) assertEquals(ref, MdbListMetadataService.titleRef(page.copy(imdbId = "tt99"), poster.id))
+        }
+        val series = ServerItemRef(connection.id, show)
+        val page = ServerCatalog.details(series).meta
+        assertEquals(MdbListTitleRef("tmdb", "show", "550"), MdbListMetadataService.titleRef(page, series.encode()))
+
+        // Opened with a catalog's number: that one is all a page knows, so the poster uses it too.
+        ServerRepository.setCatalogMetadata(connection.id, true)
+        for (poster in ServerCatalog.page(target, skip = 0).items.take(2)) {
+            assertEquals("tmdb:278", poster.id)
+            val opened = MetaDetails(id = poster.id, type = "movie", name = poster.name, imdbId = "tt0111161")
+            assertEquals(poster.mdbListRef(), MdbListMetadataService.titleRef(opened, poster.id))
+        }
     }
 
     @Test

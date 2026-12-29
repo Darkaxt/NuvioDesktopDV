@@ -45,7 +45,7 @@ internal data class PosterScoresInputs(
 
 internal data class PosterScoresDecision(
     val choice: PosterScoresChoice,
-    /** False while it still follows MDBList being connected; only a settled choice is stored. */
+    /** False while it still follows MDBList being connected, or its key; only a settled choice is stored. */
     val isSettled: Boolean,
 )
 
@@ -57,7 +57,7 @@ internal fun PosterScoresInputs.decide(): PosterScoresDecision = when {
         if (mdbListActive) PosterScoresChoice.OWN_LABELS else PosterScoresChoice.RATING_SERVICE,
         isSettled = !mdbListAwaitsKey,
     )
-    rpdbSwitch == false -> PosterScoresDecision(PosterScoresChoice.OFF, isSettled = false)
+    rpdbSwitch == false -> PosterScoresDecision(PosterScoresChoice.OFF, isSettled = true)
     else -> PosterScoresDecision(
         if (mdbListActive) PosterScoresChoice.OWN_LABELS else PosterScoresChoice.OFF,
         isSettled = false,

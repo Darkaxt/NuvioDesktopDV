@@ -1,0 +1,374 @@
+package com.nuvio.app.features.mdblist
+
+import com.nuvio.app.features.mdblist.MdbListTestScoresServer.Companion.ok
+import com.nuvio.app.features.mdblist.MdbListTestScoresServer.Companion.without
+import io.ktor.utils.io.errors.IOException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** "One owner per title" in docs/POSTER_SCORES_SPEC.md: answers, views and changes that cross each other. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class MdbListScoresOwnerTest {
+    /** One device with a server and MDBList on the clock of the test, which [skip] moves without waking anybody. */
+    private class World(private val test: TestScope) {
+        private var skipped = 1_800_000_000_000L
+        val now get() = skipped + test.currentTime
+        val server = MdbListTestScoresServer()
+        val mdbList = MdbListTestServer { now }
+        val pair = requireNotNull(MdbListServer.of("https://scores.example", "server-key"))
+        val device = MdbListTestDevice(test.backgroundScope, mdbList, { now }, ownServer = pair, ownServerHttp = server)
+
+        val asked get() = server.questions.size to mdbList.questions.size
+        val openedOnes get() = server.questions.map { it.opened }
+        fun asked(id: Int) = server.questions.count { "imdb:movie:tt$id" in it.titles }
+        fun score(id: Int = 1) = device.store.scores.value[title(id)]?.scores?.get("trakt")
+
+        fun skip(ms: Long) { skipped += ms }
+        fun pass(ms: Long) { test.advanceTimeBy(ms); test.runCurrent() }
+        fun show(vararg ids: Int) = test.showPosters(device.store, ids.map(::title)).also { pass(MdbListScoresStore.JOIN_MS) }
+        fun open(id: Int = 1) = test.backgroundScope.async { device.store.answer(title(id), opened = true) }.also { test.runCurrent() }
+        fun backgroundLaunch(block: suspend () -> Unit) =
+            test.backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { block() }
+        fun title(id: Int) = MdbListTitleRef("imdb", "movie", "tt$id")
+    }
+
+    private fun world(block: suspend World.() -> Unit) = runTest { World(this).block() }
+
+    // A title that the server accepted stays with it.
+
+    @Test
+    fun anAcceptedTitleDoesNotGoToMdbListWhenTheServerFailsLater() {
+        val failures = listOf<MdbListTestScoresServer.() -> Unit>(
+            { status = 503 }, { status = 404 }, { status = 401 }, { beforeAnswer = { throw IOException("down") } },
+            { beforeAnswer = { awaitCancellation() } }, { answer = { "?" } },
+        )
+        for ((index, fail) in failures.withIndex()) world {
+            server.entry = { without(it, "pending") }
+            val shown = show(1)
+            server.fail()
+            pass(120_000)
+            assertEquals(0, mdbList.questions.size, "failure $index")
+            assertTrue(server.questions.size > 1, "failure $index")
+            // A new view wants it anew.
+            shown.cancel()
+            pass(1)
+            show(1)
+            pass(20_000)
+            assertEquals(1, mdbList.questions.size, "failure $index")
+        }
+    }
+
+    @Test
+    fun aPageThatTakesOverAnAcceptedTitleAsksOnlyTheServer() = world {
+        server.entry = { without(it, "pending") }
+        show(1)
+        server.upstream = "unreachable"
+        server.entry = { without(it, "unavailable") }
+        val page = open()
+        assertEquals(listOf(false, true), openedOnes)
+        pass(60_000)
+        assertNull(page.await())
+        assertEquals(2 to 0, asked)
+    }
+
+    // What counts as opened recently.
+
+    @Test
+    fun onlyAFinalAnswerCountsAsOpenedRecently() = world {
+        server.entry = { ok(it, 40, age = 7_200) }
+        show(1).cancel()
+        server.entry = { without(it, "pending") }
+        val page = open()
+        pass(MdbListScoresStore.ANSWER_WAIT_MS)
+        assertEquals(40, page.await()?.scores?.get("trakt"))
+        val before = server.questions.size
+        pass(60_000)
+        server.entry = { ok(it, 91, age = 7_200) }
+        assertEquals(91, open().await()?.scores?.get("trakt"))
+        assertEquals(before + 1, server.questions.size)
+        // This one was final, though the scores are older.
+        pass(60_000)
+        open().await()
+        assertEquals(before + 1, server.questions.size)
+    }
+
+    @Test
+    fun theFinalAnswerOfARepeatCountsAsOpenedRecently() = world {
+        server.entry = { without(it, "pending") }
+        open()
+        // The page stays open.
+        backgroundShow(listOf(title(1)))
+        server.entry = { ok(it, 72, age = 7_200) }
+        pass(3_000)
+        assertEquals(72, score())
+        assertEquals(2 to 0, asked)
+        pass(60_000)
+        assertEquals(72, open().await()?.scores?.get("trakt"))
+        assertEquals(2 to 0, asked)
+    }
+
+    // A page joins the question that runs for its title.
+
+    @Test
+    fun aPageJoinsTheQuestionOfItsPoster() {
+        for (hasServer in listOf(true, false)) world {
+            val gate = CompletableDeferred<Unit>()
+            if (!hasServer) device.ownServer = null
+            server.beforeAnswer = { gate.await() }
+            mdbList.beforeAnswer = { gate.await() }
+            show(1, 2)
+            val page = open()
+            pass(1_000)
+            assertEquals(1, server.questions.size + mdbList.questions.size)
+            gate.complete(Unit)
+            pass(0)
+            assertEquals(if (hasServer) 60 else 80, page.await()?.scores?.get("trakt"))
+            pass(60_000)
+            assertEquals(1, server.questions.size + mdbList.questions.size)
+        }
+    }
+
+    @Test
+    fun aPageAsksAsOpenedAfterAnAnswerThatIsTooOldForItOrARefusal() {
+        val answers = listOf<(String) -> String>({ ok(it, 40, age = 7_200) }, { without(it, "unavailable") })
+        for (entry in answers) world {
+            val gate = CompletableDeferred<Unit>()
+            server.beforeAnswer = { gate.await() }
+            server.entry = entry
+            server.retryAfter = 7_200
+            show(1)
+            val page = open()
+            pass(1_000)
+            assertEquals(listOf(false), openedOnes)
+            server.beforeAnswer = { server.entry = { ok(it, 91) } }
+            gate.complete(Unit)
+            pass(0)
+            assertEquals(91, page.await()?.scores?.get("trakt"))
+            assertEquals(listOf(false, true), openedOnes)
+        }
+    }
+
+    @Test
+    fun aPageDoesNotWaitForUnrelatedPosters() = world {
+        server.beforeAnswer = { if (!it.opened) awaitCancellation() }
+        show(2, 3)
+        val page = open(1)
+        assertEquals(60, page.await()?.scores?.get("trakt"))
+        assertEquals(listOf(false, true), openedOnes)
+    }
+
+    @Test
+    fun aPageOpenedDuringTheLastRepeatIsStillAnswered() = world {
+        server.entry = { without(it, "pending") }
+        show(1)
+        pass(13_000)
+        val gate = CompletableDeferred<Unit>()
+        server.beforeAnswer = { gate.await() }
+        pass(30_000)
+        assertEquals(4, server.questions.size)
+        val page = open()
+        server.beforeAnswer = { server.entry = { ok(it, 91) } }
+        gate.complete(Unit)
+        pass(3_000)
+        assertEquals(91, page.await()?.scores?.get("trakt"))
+        assertEquals(listOf(false, false, false, false, true), openedOnes)
+        assertEquals(0, mdbList.questions.size)
+    }
+
+    // A limit that another question learned.
+
+    @Test
+    fun aFailureAfterALimitNeitherEndsItNorSendsTheTitlesToMdbList() = world {
+        val gate = CompletableDeferred<Unit>()
+        server.beforeAnswer = {
+            if (it.opened) {
+                server.status = 200
+            } else {
+                gate.await()
+                server.status = 503
+            }
+        }
+        server.upstream = "limit"
+        server.retryAfter = 1_800
+        server.entry = { without(it, "unavailable") }
+        show(1)
+        open(2)
+        gate.complete(Unit)
+        pass(0)
+        assertEquals(2 to 0, asked)
+        // Longer than a failure keeps the server alone, shorter than the limit does.
+        pass(MdbListServerSource.NO_CONNECTION_MS + 60_000)
+        show(3)
+        open(3).await()
+        assertEquals(2 to 0, asked)
+    }
+
+    @Test
+    fun aLimitLearnedMeanwhileEndsTheSecondAttempt() = world {
+        server.beforeAnswer = { if (!it.opened) awaitCancellation() }
+        show(1)
+        pass(2_000)
+        server.upstream = "limit"
+        server.retryAfter = 1_800
+        server.entry = { without(it, "unavailable") }
+        open(2)
+        pass(60_000)
+        assertEquals(listOf(false, true), openedOnes)
+        assertEquals(0, mdbList.questions.size)
+    }
+
+    @Test
+    fun aLimitLearnedMeanwhileEndsTheQuestionsToMdbList() = world {
+        val gates = List(3) { CompletableDeferred<Unit>() }
+        server.beforeAnswer = {
+            gates[if (it.opened) 0 else 1].await()
+            server.status = if (it.opened) 200 else 503
+        }
+        mdbList.beforeAnswer = { gates[2].await() }
+        server.upstream = "limit"
+        server.retryAfter = 1_800
+        server.entry = { without(it, "unavailable") }
+        backgroundShow(imdbTitles(1..2) + tmdbTitles(3..4))
+        open(9)
+        gates[1].complete(Unit)
+        pass(100)
+        assertEquals(listOf("imdb/movie"), mdbList.questions.map { it.kind })
+        gates[0].complete(Unit)
+        pass(100)
+        gates[2].complete(Unit)
+        pass(60_000)
+        assertEquals(listOf("imdb/movie"), mdbList.questions.map { it.kind })
+    }
+
+    // A check of the settings.
+
+    @Test
+    fun aCheckSaysNothingAboutAnotherPairOrALaterLimit() = world {
+        val source = device.serverSource
+        val other = requireNotNull(MdbListServer.of("https://other.example", "other-key"))
+        fun question(server: MdbListServer) =
+            MdbListScoresQuestion(listOf(title(1)), MdbListScoresAccess(server), opened = true)
+        var gate = CompletableDeferred<Unit>()
+        server.beforeAnswer = {
+            val isCheck = "imdb:movie:tt0111161" in it.titles
+            if (isCheck) gate.await()
+            server.status = if (isCheck || it.key == pair.key) 200 else 401
+            server.upstream = if (isCheck) "ok" else "limit"
+            server.retryAfter = 1_800
+        }
+        val first = CompletableDeferred<MdbListServerCheck>()
+        val check = launchCheck(first)
+        source.ask(question(other))
+        assertTrue(device.isRefused(other))
+        gate.complete(Unit)
+        pass(0)
+        assertEquals(MdbListServerCheck.CONNECTED, first.await())
+        assertTrue(check.isCompleted)
+        assertTrue(device.isRefused(other))
+        val before = server.questions.size
+        source.ask(question(other))
+        assertEquals(before, server.questions.size)
+
+        gate = CompletableDeferred()
+        launchCheck(CompletableDeferred())
+        source.ask(question(pair))
+        gate.complete(Unit)
+        pass(0)
+        val now = server.questions.size
+        assertEquals(MdbListNextSource.NEVER, source.ask(question(pair)).next)
+        assertEquals(now, server.questions.size)
+    }
+
+    // What is not shown any more is not sent.
+
+    @Test
+    fun aTitleHiddenWhileItsRepeatWaitedIsNotSent() = world {
+        val gate = CompletableDeferred<Unit>()
+        server.entry = { without(it, "pending") }
+        server.beforeAnswer = { if ("imdb:movie:tt2" in it.titles) gate.await() }
+        val shown = show(1)
+        pass(2_000)
+        show(2)
+        // The repeat of the first is due and waits for the question about the second.
+        pass(1_500)
+        shown.cancel()
+        pass(0)
+        gate.complete(Unit)
+        pass(120_000)
+        assertEquals(1, asked(1))
+        assertEquals(4, asked(2))
+    }
+
+    @Test
+    fun anUnseenTitleIsNotAskedASecondTime() = world {
+        server.beforeAnswer = { awaitCancellation() }
+        val shown = show(1)
+        pass(6_000)
+        shown.cancel()
+        pass(60_000)
+        assertEquals(1 to 0, asked)
+    }
+
+    @Test
+    fun aFilterBarCountsOnlyForItsOwnTitles() = world {
+        server.entry = { without(it, "pending") }
+        val (first, second) = List(2) { device.newBar() }
+        val firstShown = backgroundLaunch { device.showFilterBar(first) }
+        backgroundLaunch { device.showFilterBar(second) }
+        device.request(listOf(title(1), title(3)), first)
+        pass(MdbListScoresStore.JOIN_MS)
+        firstShown.cancel()
+        pass(0)
+        assertFalse(device.store.state.value.isLoading)
+        device.request(listOf(title(2), title(3)), second)
+        pass(120_000)
+        assertEquals(1, asked(1))
+        assertEquals(4, asked(2))
+        assertTrue(asked(3) >= 4)
+        assertTrue(device.store.state.value.failed)
+    }
+
+    // A wish belongs to the session it was made in.
+
+    @Test
+    fun aWishOfAnEndedSessionIsNotAskedInTheNextOne() {
+        val changes = listOf<(MdbListTestDevice) -> Unit>(
+            { it.ownServer = MdbListServer.of("https://new.example", "server-key") },
+            { it.ownServer = MdbListServer.of("https://scores.example", "other-key") },
+            { it.ownServer = null },
+            { it.key = "key-two" },
+        )
+        for ((index, change) in changes.withIndex()) world {
+            backgroundLaunch { device.store.show(listOf(title(1)), emptyList()) }
+            change(device)
+            device.store.sync()
+            pass(60_000)
+            assertEquals(0 to 0, asked, "change $index")
+            // Its poster asks anew, as every view does after a change.
+            show(1)
+            assertEquals(1, asked.first + asked.second, "change $index")
+        }
+    }
+
+    private fun World.backgroundShow(titles: List<MdbListTitleRef>) {
+        backgroundLaunch { device.store.show(titles, emptyList()) }
+        pass(MdbListScoresStore.JOIN_MS)
+    }
+
+    private fun World.launchCheck(result: CompletableDeferred<MdbListServerCheck>) =
+        backgroundLaunch { result.complete(device.serverSource.check(pair)) }
+}

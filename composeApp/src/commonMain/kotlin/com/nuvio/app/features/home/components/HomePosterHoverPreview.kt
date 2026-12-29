@@ -78,8 +78,10 @@ import com.nuvio.app.core.ui.rememberPosterCardStyleUiState
 import com.nuvio.app.core.ui.secondaryClick
 import com.nuvio.app.core.ui.platformTouchScroll
 import com.nuvio.app.features.home.MetaPreview
+import com.nuvio.app.features.mdblist.rememberStoredRatings
 import com.nuvio.app.features.details.components.DetailIconAction
 import com.nuvio.app.features.details.components.DetailSecondaryAction
+import com.nuvio.app.features.details.components.RatingsRow
 import com.nuvio.app.features.details.components.libraryActionIconSize
 import com.nuvio.app.features.details.components.libraryActionPainter
 import com.nuvio.app.features.details.components.watchedActionPainter
@@ -111,6 +113,7 @@ private const val HoverPreviewEnterDurationMillis = 260
 private const val HoverPreviewExitDurationMillis = 170
 private const val HoverTrailerExtractionDebounceMillis = 1_000L
 private val HoverPreviewWidth = 420.dp
+private const val HoverPreviewRatings = 5
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -430,6 +433,7 @@ internal fun HomePosterPreviewCard(
     val clickInteractionSource = remember { MutableInteractionSource() }
     var logoLoadError by remember(item.type, item.id, item.logo) { mutableStateOf(false) }
     val logoUrl = item.logo?.takeIf { it.isNotBlank() && !logoLoadError }
+    val ratings = rememberStoredRatings(item)
 
     Column(
         modifier = modifier
@@ -532,12 +536,13 @@ internal fun HomePosterPreviewCard(
             verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s10),
         ) {
             Text(
-                text = item.previewMetadataLine(),
+                text = item.previewMetadataLine(showsImdb = ratings.isEmpty()),
                 style = MaterialTheme.typography.labelLarge,
                 color = tokens.colors.textSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            RatingsRow(ratings, maxItems = HoverPreviewRatings, order = ratings.map { it.source })
 
             item.genres
                 .take(3)
@@ -636,7 +641,7 @@ internal fun HomePosterPreviewCard(
     }
 }
 
-private fun MetaPreview.previewMetadataLine(): String =
+private fun MetaPreview.previewMetadataLine(showsImdb: Boolean): String =
     buildList {
         add(type.replaceFirstChar(Char::uppercase))
         releaseInfo
@@ -646,7 +651,7 @@ private fun MetaPreview.previewMetadataLine(): String =
             ?.let(::add)
         imdbRating
             ?.trim()
-            ?.takeIf { it.isNotBlank() }
+            ?.takeIf { showsImdb && it.isNotBlank() }
             ?.let { add("IMDb $it") }
     }.joinToString(" • ")
 
