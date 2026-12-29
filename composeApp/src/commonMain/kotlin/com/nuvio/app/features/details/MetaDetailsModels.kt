@@ -40,6 +40,8 @@ data class MetaDetails(
     val links: List<MetaLink> = emptyList(),
     val seasonPosters: Map<Int, String> = emptyMap(),
     val videos: List<MetaVideo> = emptyList(),
+    /** "Anime" and "Animation" as far as they apply, for when [genres] holds TMDB's translated names. */
+    val animationGenres: Set<String> = emptySet(),
 )
 
 enum class MoreLikeThisSource {

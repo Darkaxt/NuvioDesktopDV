@@ -647,7 +647,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                 streamName = activeStreamTitle,
                 streamDescription = activeStreamSubtitle,
                 contentTitle = title,
-                genres = playerMeta?.genres.orEmpty(),
+                genres = playerMeta?.let { it.genres + it.animationGenres }.orEmpty(),
                 country = playerMeta?.country,
             )
         }

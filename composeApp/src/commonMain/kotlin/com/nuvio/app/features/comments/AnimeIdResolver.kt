@@ -148,7 +148,7 @@ object AnimeIdResolver {
             return true
         }
         if (meta.type.trim().equals("anime", ignoreCase = true)) return true
-        return meta.genres.any { genre ->
+        return (meta.genres + meta.animationGenres).any { genre ->
             val g = genre.trim()
             g.equals("anime", ignoreCase = true) || g.equals("animation", ignoreCase = true)
         }
