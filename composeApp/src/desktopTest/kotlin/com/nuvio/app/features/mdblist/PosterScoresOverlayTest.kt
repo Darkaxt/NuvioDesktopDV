@@ -210,10 +210,10 @@ class PosterScoresOverlayTest {
                 check(allShown = false)
                 Thread.sleep(25)
             }
-            compose.waitUntil(20_000) { store.scores.value.size == 1_000 || cards().values.all { it != null } }
+            compose.waitUntil(timeoutMillis = 20_000) { store.scores.value.size == 1_000 || cards().values.all { it != null } }
             check(allShown = true)
             compose.onNodeWithTag("grid").performScrollToIndex(0)
-            compose.waitUntil(20_000) { cards().values.all { it != null } }
+            compose.waitUntil(timeoutMillis = 20_000) { cards().values.all { it != null } }
             check(allShown = true)
 
             val asked = server.questions.flatMap { question -> question.ids.map { question.kind to it } }
@@ -278,7 +278,7 @@ class PosterScoresOverlayTest {
                     }
                 }
                 val sheet = onNodeWithTag("sheet")
-                waitUntil(20_000) {
+                waitUntil(timeoutMillis = 20_000) {
                     val pixels = sheet.captureToImage().toPixelMap()
                     pixels[(60 * density).toInt(), (60 * density).toInt()].red > (if (light) 0.8f else 0.09f)
                 }
