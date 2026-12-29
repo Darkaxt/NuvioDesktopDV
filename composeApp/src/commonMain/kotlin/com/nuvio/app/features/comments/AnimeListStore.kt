@@ -90,8 +90,8 @@ internal class AnimeListStore(
         return (list == null && isRetry) || !state.failedAtMs.isWithin(PAUSE_AFTER_FAILURE_MS)
     }
 
-    /** False for a time in the future too: then the clock was changed. */
-    private fun Long.isWithin(durationMs: Long): Boolean = nowMs() - this in 0 until durationMs
+    /** False for [State.NEVER], and for a time in the future: then the clock was changed. */
+    private fun Long.isWithin(durationMs: Long): Boolean = this != State.NEVER && nowMs() - this in 0 until durationMs
 
     /** The new list, or the kept one when that is still the latest. */
     private suspend fun fetch(): AnimeList {
