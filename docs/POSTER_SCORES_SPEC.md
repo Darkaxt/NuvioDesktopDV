@@ -2,6 +2,7 @@
 
 The owner, 29 December 2026, about RPDB posters with outdated scores: "With all the information we have on imdblist, the
 reliance on RPDB is not really that needed since we could create our own banners. Check what Komikku is implementing".
+Requests of the owner that hold for every feature: [OWNER_REQUESTS.md](OWNER_REQUESTS.md).
 Status lives in the issues of each app, not here.
 
 ## What was checked

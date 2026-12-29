@@ -1,6 +1,7 @@
 # Reviews for anime
 
 The owner, 29 December 2026: "Another thing I am missing is more "comments", most animes have no critics at all."
+Requests of the owner that hold for every feature: [OWNER_REQUESTS.md](OWNER_REQUESTS.md).
 Status lives in the issues of each app, not here.
 
 ## Why they are missing
@@ -54,6 +55,18 @@ Status lives in the issues of each app, not here.
 | Settings: switch, its search entry and texts | yes (R9) |
 | Settings synchronised between devices | already covers the switch |
 | Automatic translation | Desktop only, as the other apps have no translator |
+
+### Everything Trakt's comments have (parity)
+
+| Trakt's comments | AniList and MyAnimeList |
+|---|---|
+| Row on the title page, open comment, next and previous, further pages, Retry | the same row and dialog (R1, R7) |
+| Author, score, likes, date, review mark, spoiler cover | the same fields (R5, R6) |
+| Switch, its search entry, texts, synchronisation | the same switch (R9) |
+| Kept answers, pause after a refusal | the same store and rule (R8) |
+| Automatic translation | the same one, Desktop (R10) |
+| Comments of one episode | left out: both services have reviews of whole titles only. The Episode view says so where an anime has it |
+| Login | not needed (R2) |
 
 ## Design
 

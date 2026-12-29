@@ -1,0 +1,36 @@
+# What the owner asked of NuvioDV as a whole
+
+These hold for every feature of the Windows, phone, tablet and TV apps. Check each new design and each audit against all of them,
+not only against the request that started it. Collected on 29 December 2026 from the owner's messages since 12 November 2026.
+
+**Everywhere, and one way of doing it**
+- 12 November 2026: "The animation toggle should exist everywhere it makes sense"
+- 8 December 2026: "Our fork should be mantaining both repos" (the phone's and the TV's)
+- 8 December 2026, about the TV: "make sure that the android tv version points to our repo for automatic updates and that the repo
+  is properly synced upstream while keeping our extras"
+- 16 December 2026: "the remote already works with the current rows, the only thing we are changing is the content rendered inside
+  the rows already supported"
+- 22 December 2026: "lets start by the Desktop version and move on to the others, being the more sensitive one the Android TV which
+  needs proper navigation"
+- 29 December 2026: "each new source must be integrated in parity with what is already in place"
+
+**Few steps, nothing prepared by hand**
+- 13 December 2026: "How many loops do I have to follow? Is it not enough to have to enable AnimeJaNai in two places, download the
+  binaries, that now the binaries instead of being prepared in advance require me to load the video twice?"
+- 13 December 2026: "Simplify the procedure"
+- 19 December 2026: "It should do as all the other products, prepare it, save the progress and reload the video!"
+
+**The user decides, the app advises**
+- 17 December 2026: "So instead of providing a toggle for me to enable it, you just decided that I wouldn't be allowed to use it?"
+- 19 December 2026: "you made Nuvio itself decide if I am allowed to run it on my machine or not instead of adding the [...] in-video
+  toggle I have requested 5 times already. Or show me a warning with the latest evaluation suggesting me to disable it."
+
+**No controls that do nothing, no labels that may be wrong**
+- 13 December 2026: "Why would you ship a toggle for a setting that is disabled in the settings page? Why would you enable that toggle
+  in several areas of the UI?"
+- 22 December 2026, about filters for 4K, HDR and Dolby Vision: "this is meaningless because there is no guarantee that the results
+  will perfectly match it"
+
+**Versions**
+- 29 December 2026: "I don't need any extra word in the version. I want to reflect upstream version and append a single id for our
+  updates layered on top"
