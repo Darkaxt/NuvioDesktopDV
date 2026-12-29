@@ -8,19 +8,21 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.home.stableKey
+import com.nuvio.app.features.mdblist.MdbListScoresRepository
 import com.nuvio.app.features.mdblist.MdbListSettingsRepository
-import com.nuvio.app.features.mdblist.MdbListTitleFactsRepository
 import com.nuvio.app.features.mdblist.mdbListRef
 import com.nuvio.app.features.watching.application.WatchingState
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
+import kotlin.time.Clock
 
 internal data class CatalogFilterState(
     /** The choices in effect; ones the list or the settings no longer offer are left out. */
@@ -55,7 +57,7 @@ internal fun rememberCatalogFilterState(
         MdbListSettingsRepository.ensureLoaded()
         MdbListSettingsRepository.uiState
     }.collectAsStateWithLifecycle()
-    val factsState by MdbListTitleFactsRepository.state.collectAsStateWithLifecycle()
+    val scoresState by MdbListScoresRepository.state.collectAsStateWithLifecycle()
 
     val manifest = remember(addons, baseTarget) {
         (baseTarget as? CatalogTarget.Addon)?.let { target ->
@@ -77,19 +79,29 @@ internal fun rememberCatalogFilterState(
     )
     val localFilter = if (genreParameter != null) filter.copy(genre = null) else filter
     val canUseMdbList = mdbListSettings.isActive
-    val result = remember(uiState.items, localFilter, factsState.facts, canUseMdbList, watchedKeys, fullyWatchedSeriesKeys) {
+    // Saved, so the list is still sorted the same after a visit to a title page.
+    val sortedList = rememberSaveable(baseTarget, localFilter) { CatalogSortedFacts.newList() }
+    val facts = remember(uiState.items, sortedList, localFilter.isActive, scoresState) {
+        if (localFilter.isActive) {
+            CatalogSortedFacts.ofList(sortedList)
+                .of(uiState.items, scoresState, Clock.System.now().toEpochMilliseconds())
+        } else {
+            emptyMap()
+        }
+    }
+    val result = remember(uiState.items, localFilter, facts, canUseMdbList, watchedKeys, fullyWatchedSeriesKeys) {
         applyCatalogFilter(
             items = uiState.items,
             filter = localFilter,
-            facts = factsState.facts,
+            facts = facts,
             canLoadFacts = { canUseMdbList && it.mdbListRef() != null },
             isWatched = { WatchingState.isPosterWatched(watchedKeys, it, fullyWatchedSeriesKeys) },
         )
     }
-    LaunchedEffect(uiState.items, result.pending, factsState.isLoading, factsState.failed) {
+    LaunchedEffect(uiState.items, result.pending, scoresState.isLoading, scoresState.failed) {
         // The first frame can still hold the previous list; its titles are not worth a request.
         if (result.pending.isNotEmpty() && CatalogRepository.uiState.value.items === uiState.items) {
-            MdbListTitleFactsRepository.request(result.pending)
+            MdbListScoresRepository.request(result.pending.mapNotNull { it.mdbListRef() })
         }
     }
 
@@ -106,8 +118,8 @@ internal fun rememberCatalogFilterState(
         genreRequired = genreParameter?.isRequired == true,
         selectedGenre = filter.genre ?: (baseTarget as? CatalogTarget.Addon)?.genre,
         scoreSources = scoreSources,
-        isLoadingFacts = result.pending.isNotEmpty() && !factsState.failed,
-        factsFailed = result.pending.isNotEmpty() && factsState.failed,
+        isLoadingFacts = result.pending.isNotEmpty() && !scoresState.failed,
+        factsFailed = result.pending.isNotEmpty() && scoresState.failed,
         onChange = { CatalogFilterRepository.setFilter(listKey, it) },
     )
 }

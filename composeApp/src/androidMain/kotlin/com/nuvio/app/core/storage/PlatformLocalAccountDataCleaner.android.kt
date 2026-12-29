@@ -21,6 +21,8 @@ internal actual object PlatformLocalAccountDataCleaner {
         "nuvio_mdblist_settings",
         "nuvio_mdblist_auth",
         "nuvio_mdblist_sync",
+        "nuvio_mdblist_scores",
+        "nuvio_mdblist_quota",
         "nuvio_auth",
         "nuvio_trakt_auth",
         "nuvio_simkl_auth",

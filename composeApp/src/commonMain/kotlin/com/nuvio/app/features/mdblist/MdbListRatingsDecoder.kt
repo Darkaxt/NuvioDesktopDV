@@ -1,6 +1,5 @@
 package com.nuvio.app.features.mdblist
 
-import com.nuvio.app.features.catalog.CatalogTitleFacts
 import com.nuvio.app.features.details.MetaExternalRating
 import com.nuvio.app.features.mdblist.MdbListMetadataService.PROVIDER_AUDIENCE
 import com.nuvio.app.features.mdblist.MdbListMetadataService.PROVIDER_IMDB
@@ -30,17 +29,28 @@ internal fun parseMdbListRatingsBatch(payload: String): Map<String, List<MetaExt
         imdbId?.let { it to media.toRatings() }
     }.toMap()
 
-/** Scores in percent and the age rating of each title, by its [idProvider] id. */
-internal fun parseMdbListTitleFactsBatch(payload: String, idProvider: String): Map<String, CatalogTitleFacts> =
-    ratingJson.decodeFromString<List<MediaRatings>>(payload).mapNotNull { media ->
-        val id = media.ids?.get(idProvider)?.contentOrNull ?: media.imdbId?.takeIf { idProvider == "imdb" }
-        id?.let {
-            it to CatalogTitleFacts(
-                scores = media.toRatings().associate { rating -> rating.source to rating.percent() },
-                certification = media.certification?.takeIf(String::isNotBlank),
-            )
-        }
-    }.toMap()
+/** Scores in percent and the age rating of a title, with its IMDb and TMDB numbers by provider. */
+internal data class MdbListTitleAnswer(
+    val ids: Map<String, String>,
+    val scores: Map<String, Int>,
+    val ageRating: String?,
+)
+
+internal fun parseMdbListTitleAnswers(payload: String): List<MdbListTitleAnswer> =
+    ratingJson.decodeFromString<List<MediaRatings>>(payload).map { it.toAnswer() }
+
+internal fun parseMdbListTitleAnswer(payload: String): MdbListTitleAnswer =
+    ratingJson.decodeFromString<MediaRatings>(payload).toAnswer()
+
+private fun MediaRatings.toAnswer(): MdbListTitleAnswer {
+    val imdb = ids?.get("imdb")?.contentOrNull ?: imdbId ?: imdbid
+    val tmdb = ids?.get("tmdb")?.contentOrNull
+    return MdbListTitleAnswer(
+        ids = listOfNotNull(imdb?.let { "imdb" to it.lowercase() }, tmdb?.let { "tmdb" to it }).toMap(),
+        scores = toRatings().associate { it.source to it.percent() },
+        ageRating = certification?.takeIf(String::isNotBlank),
+    )
+}
 
 private fun MetaExternalRating.percent(): Int =
     when (source) {

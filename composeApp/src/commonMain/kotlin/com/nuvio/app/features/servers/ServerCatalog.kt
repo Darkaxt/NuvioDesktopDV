@@ -22,6 +22,7 @@ private const val SERVER_SEARCH_LIMIT = 30
 
 internal fun ServerTitle.catalogPreview(manifests: List<AddonManifest>): MetaPreview {
     if (preview.type == ServerMediaKind.COLLECTION.contentType) return preview
+    val preview = numberedPreview()
     val ids = externalIds.catalogIds()
     val id = manifests.firstNotNullOfOrNull { manifest ->
         ids.firstOrNull { manifest.supportsResource("meta", preview.type, it) }
@@ -29,11 +30,19 @@ internal fun ServerTitle.catalogPreview(manifests: List<AddonManifest>): MetaPre
     return preview.copy(id = id)
 }
 
+/** The title with its IMDb and TMDB numbers, which the id for opening it can lack. */
+internal fun ServerTitle.numberedPreview(): MetaPreview =
+    if (preview.type == ServerMediaKind.COLLECTION.contentType || !externalIds.hasAny) {
+        preview
+    } else {
+        preview.copy(externalIds = externalIds)
+    }
+
 private fun metaManifests(): List<AddonManifest> =
     AddonRepository.uiState.value.addons.enabledAddons().mapNotNull { it.manifest }
 
 private fun ServerConnection.presenter(): (ServerTitle) -> MetaPreview {
-    if (!useCatalogMetadata) return ServerTitle::preview
+    if (!useCatalogMetadata) return ServerTitle::numberedPreview
     val manifests = metaManifests()
     return { title -> title.catalogPreview(manifests) }
 }

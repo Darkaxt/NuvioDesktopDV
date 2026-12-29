@@ -1,0 +1,67 @@
+package com.nuvio.app.features.mdblist
+
+import com.nuvio.app.features.home.MetaPreview
+
+/** A title as MDBList is asked about it: its IMDb number, or its TMDB number with film or series. */
+internal data class MdbListTitleRef(
+    val idProvider: String,
+    val mediaType: String,
+    val id: String,
+)
+
+/** What MDBList answered about a title: scores in percent by provider id, and its age rating. */
+internal data class MdbListTitleScores(
+    val scores: Map<String, Int> = emptyMap(),
+    val ageRating: String? = null,
+    val askedAtEpochMs: Long,
+) {
+    /** A time ahead of the clock means that the clock was set back; such an answer is asked for again. */
+    fun isFresh(nowEpochMs: Long): Boolean =
+        nowEpochMs - askedAtEpochMs in -CLOCK_TOLERANCE_MS until FRESH_MS
+
+    companion object {
+        const val FRESH_MS = 24 * 60 * 60_000L
+        const val CLOCK_TOLERANCE_MS = 5 * 60_000L
+    }
+}
+
+/** Adds [answers]; an answer to an older question never replaces a newer one. */
+internal fun Map<MdbListTitleRef, MdbListTitleScores>.withAnswers(
+    answers: Map<MdbListTitleRef, MdbListTitleScores>,
+    nowEpochMs: Long,
+): Map<MdbListTitleRef, MdbListTitleScores> {
+    if (answers.isEmpty()) return this
+    val merged = toMutableMap()
+    answers.forEach { (ref, answer) ->
+        val known = merged[ref]
+        val isNewer = known == null || answer.askedAtEpochMs >= known.askedAtEpochMs ||
+            known.askedAtEpochMs > nowEpochMs + MdbListTitleScores.CLOCK_TOLERANCE_MS
+        // A known age rating stays: the filter for children's profiles depends on it.
+        if (isNewer) merged[ref] = answer.copy(ageRating = answer.ageRating ?: known?.ageRating)
+    }
+    return merged
+}
+
+private val imdbIdPattern = Regex("(?:imdb:)?(tt[0-9]+)(?::.*)?", RegexOption.IGNORE_CASE)
+private val tmdbIdPattern = Regex("tmdb:([0-9]+)", RegexOption.IGNORE_CASE)
+
+/** Null without a sure number. Titles of media servers bring theirs in [MetaPreview.externalIds]. */
+internal fun MetaPreview.mdbListRef(): MdbListTitleRef? {
+    val mediaType = when (type.trim().lowercase()) {
+        "movie", "film" -> "movie"
+        "series", "show", "tv" -> "show"
+        "collection" -> return null
+        else -> null
+    }
+    val imdbId = imdbId(id) ?: externalIds?.imdb?.let(::imdbId)
+    if (imdbId != null) return MdbListTitleRef("imdb", mediaType ?: "show", imdbId)
+    // A TMDB number means one title as a film and another one as a series.
+    if (mediaType == null) return null
+    val tmdbId = tmdbIdPattern.matchEntire(id.trim())?.groupValues?.get(1)
+        ?: externalIds?.tmdb?.takeIf { it > 0 }?.toString()
+        ?: return null
+    return MdbListTitleRef("tmdb", mediaType, tmdbId)
+}
+
+private fun imdbId(value: String): String? =
+    imdbIdPattern.matchEntire(value.trim())?.groupValues?.get(1)?.lowercase()

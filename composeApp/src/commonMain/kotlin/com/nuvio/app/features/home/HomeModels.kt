@@ -3,6 +3,7 @@ package com.nuvio.app.features.home
 import com.nuvio.app.features.addons.ManagedAddon
 import com.nuvio.app.features.catalog.CatalogTarget
 import com.nuvio.app.features.details.MetaExternalRating
+import com.nuvio.app.features.tracking.TrackingExternalIds
 
 data class MetaPreview(
     val id: String,
@@ -27,6 +28,8 @@ data class MetaPreview(
     val ageRating: String? = null,
     val language: String? = null,
     val externalRatings: List<MetaExternalRating> = emptyList(),
+    /** Numbers known besides [id]. Only scores are asked with them; the title always opens with [id]. */
+    val externalIds: TrackingExternalIds? = null,
 )
 
 fun MetaPreview.stableKey(): String = "$type:$id"

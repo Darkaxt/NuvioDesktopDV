@@ -23,7 +23,9 @@ object MdbListMetadataService {
         PROVIDER_MAL,
     )
 
-    private val ratingsRepository = lazy { MdbListRatingsRepository(MdbListTracker.ratings) }
+    private val ratingsRepository = lazy {
+        MdbListRatingsRepository(MdbListTracker.ratings, onAnswer = MdbListScoresRepository::accept)
+    }
     private val repository by ratingsRepository
     private val imdbRegex = Regex("tt\\d+")
 
@@ -66,7 +68,7 @@ object MdbListMetadataService {
 
     fun clearCache() {
         if (ratingsRepository.isInitialized()) repository.clearCache()
-        MdbListTitleFactsRepository.clear()
+        MdbListScoresRepository.clear()
     }
 
     private fun extractImdbId(value: String?): String? {

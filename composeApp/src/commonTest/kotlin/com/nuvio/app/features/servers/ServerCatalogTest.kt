@@ -118,13 +118,16 @@ class ServerCatalogTest {
         val connection = installFakeServer(provider)
         val target = CatalogTarget.Server(connection.id, FakeServerProvider.MOVIE_LIBRARY.id, "movie")
 
-        val native = ServerCatalog.page(target, skip = 0).items.take(3).map { it.id }
-        assertTrue(native.all(ServerItemRef::isServerId))
+        val native = ServerCatalog.page(target, skip = 0).items.take(3)
+        assertTrue(native.map { it.id }.all(ServerItemRef::isServerId))
+        assertEquals(listOf("tt0111161", null, null), native.map { it.externalIds?.imdb })
+        assertEquals(listOf(278L, 550L, null), native.map { it.externalIds?.tmdb })
 
         ServerRepository.setCatalogMetadata(connection.id, true)
         val catalog = ServerCatalog.page(target, skip = 0).items.take(3)
         assertEquals(listOf("tmdb:278", "tmdb:550", ServerItemRef(connection.id, "2").encode()), catalog.map { it.id })
         assertEquals("Item 0", catalog.first().name)
+        assertEquals("tt0111161", catalog.first().externalIds?.imdb)
     }
 
     @Test
