@@ -101,9 +101,9 @@ internal object AppUpdaterRepository {
     // an unversioned first release keeps the original first-in-order behaviour.
     private fun newestAllReleasesCandidate(releases: List<GitHubReleaseDto>): GitHubReleaseDto? {
         val first = releases.firstOrNull() ?: return null
-        if (VersionUtils.parse(first.tagName ?: first.name) == null) return first
+        if (ReleaseSelector.releaseVersion(first) == null) return first
         return releases
-            .mapNotNull { release -> VersionUtils.parse(release.tagName ?: release.name)?.let { release to it } }
+            .mapNotNull { release -> ReleaseSelector.releaseVersion(release)?.let { release to it } }
             .maxByOrNull { it.second }
             ?.first
             ?: first
@@ -144,7 +144,9 @@ internal object AppUpdaterRepository {
                 selector = selector,
             ) ?: return@firstNotNullOfOrNull null
             val tag = if (channel == UpdateChannel.ALL_RELEASES) {
-                release.tagName?.takeIf(String::isNotBlank)
+                release.tagName?.takeIf { VersionUtils.parse(it) != null }
+                    ?: release.name?.takeIf { VersionUtils.parse(it) != null }
+                    ?: release.tagName?.takeIf(String::isNotBlank)
                     ?: release.name?.takeIf(String::isNotBlank)
                     ?: return@firstNotNullOfOrNull null
             } else {
@@ -153,7 +155,8 @@ internal object AppUpdaterRepository {
             }
             AppUpdate(
                 tag = tag,
-                title = release.name?.takeIf { it.isNotBlank() } ?: tag,
+                title = release.name?.takeIf { it.isNotBlank() && !VersionUtils.isSameVersion(it, tag) }
+                    ?: VersionUtils.normalize(tag),
                 notes = release.body.orEmpty(),
                 releaseUrl = release.htmlUrl,
                 assetName = asset.name,

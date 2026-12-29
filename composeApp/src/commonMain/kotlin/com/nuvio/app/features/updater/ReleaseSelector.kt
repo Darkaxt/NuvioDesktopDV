@@ -31,20 +31,15 @@ internal object ReleaseSelector {
             .toList()
     }
 
-    private fun releaseVersion(release: GitHubReleaseDto): SemanticVersion? =
+    fun releaseVersion(release: GitHubReleaseDto): SemanticVersion? =
         VersionUtils.parse(release.tagName) ?: VersionUtils.parse(release.name)
 
     private fun isPrerelease(
         release: GitHubReleaseDto,
         version: SemanticVersion
     ): Boolean = release.prerelease ||
-        (version.prerelease.isNotEmpty() && !isForkBuildLabel(version)) ||
+        version.prerelease.isNotEmpty() ||
         prereleaseNamePattern.containsMatchIn(release.name.orEmpty())
-
-    // NuvioDV publishes full releases as `<upstream>-nuviodv.N`; that suffix is a
-    // fork build counter, not a prerelease marker, so stable must still see it.
-    private fun isForkBuildLabel(version: SemanticVersion): Boolean =
-        version.prerelease.firstOrNull().equals("nuviodv", ignoreCase = true)
 
     private data class ReleaseCandidate(
         val release: GitHubReleaseDto,

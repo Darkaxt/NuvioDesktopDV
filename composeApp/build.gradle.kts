@@ -395,7 +395,7 @@ fun newestDirectory(root: File): File? =
         ?.listFiles(File::isDirectory)
         ?.maxByOrNull { semanticVersionSortKey(it.name) }
 
-// Windows Installer compares three numbers, at most 255, 255 and 65535, so our release count does not fit
+// Windows Installer compares three numbers, at most 255, 255 and 65535, so our fourth number does not fit
 // beside upstream's version. VERSION_CODE rises with every release (check_nuviodv_release_version.py).
 // 1.2 is above 1.1.x, the installers up to 0.1.45-nuviodv.61.
 fun installerVersion(versionCode: Int): String {

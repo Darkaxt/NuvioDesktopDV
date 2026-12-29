@@ -116,7 +116,7 @@ class AppUpdaterController internal constructor(
                 } else {
                     VersionUtils.isRemoteNewer(update.tag, AppUpdaterPlatform.currentVersionName)
                 }
-                val ignored = ignoredTag != null && ignoredTag == update.tag
+                val ignored = VersionUtils.isSameVersion(ignoredTag, update.tag)
                 val shouldShowDialog = remoteNewer && (force || !ignored)
 
                 _uiState.update { state ->
