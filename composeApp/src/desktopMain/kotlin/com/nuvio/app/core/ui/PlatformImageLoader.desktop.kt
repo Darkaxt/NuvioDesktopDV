@@ -166,6 +166,7 @@ internal actual fun ImageLoader.Builder.configurePlatformImageLoader(): ImageLoa
 }
 
 internal actual fun ComponentRegistry.Builder.addPlatformDecoders() {
+    addRatingPosterRefresh(networkClient = { DesktopOkHttpNetworkClient })
     // Prefer HTTP/2 multiplexed OkHttp with direct disk-cache hits over HTTP/1.1 Ktor CIO on desktop.
     add(
         NetworkFetcher.Factory(
