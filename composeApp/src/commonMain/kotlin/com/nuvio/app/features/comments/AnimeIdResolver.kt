@@ -68,11 +68,12 @@ internal data class ResolvedAnimeIds(
 
     fun fallbackSeasonLabelsByMalId(): Map<Int, String> {
         if (!isMultiSeason) return emptyMap()
+        val resolvedEntries = entries
         return buildMap {
-            entries.forEachIndexed { index, entry ->
+            resolvedEntries.forEachIndexed { index, entry ->
                 val malId = entry.myanimelist ?: return@forEachIndexed
                 val seasonNum = entry.tmdbSeason?.takeIf { it > 0 } ?: (index + 1)
-                putIfAbsent(malId, "Season $seasonNum")
+                if (malId !in this) put(malId, "Season $seasonNum")
             }
         }
     }

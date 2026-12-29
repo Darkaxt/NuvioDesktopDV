@@ -2,7 +2,7 @@ package com.nuvio.app.features.comments
 
 import co.touchlab.kermit.Logger
 import com.nuvio.app.features.details.MetaDetails
-import com.nuvio.app.features.profile.ProfileRepository
+import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.trakt.CommentSource
 import com.nuvio.app.features.trakt.TraktAuthRepository
 import com.nuvio.app.features.trakt.TraktCommentReview
