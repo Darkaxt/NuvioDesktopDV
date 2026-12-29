@@ -313,8 +313,11 @@ class PosterScoresOverlayTest {
         )) {
             // The widest cards would not all fit on one line.
             if (widthDp == 186 && (id == 1 || id == 5 || fontScale == 1.5f)) continue
-            CompositionLocalProvider(LocalDensity provides Density(density, fontScale)) {
-                Cards(source, widthDp) { HomePosterCard(film(id, poster), listScore = listScore) }
+            Cards(source, widthDp) {
+                // Inside the theme, which sets a text size of its own.
+                CompositionLocalProvider(LocalDensity provides Density(density, fontScale)) {
+                    HomePosterCard(film(id, poster), listScore = listScore)
+                }
             }
         }
     }
