@@ -80,7 +80,7 @@ object TraktCommentsRepository {
                 val cached = cache[cacheKey]
                 if (
                     cached != null &&
-                    currentTimeMillis() - cached.updatedAtMs <= COMMENTS_CACHE_TTL_MS &&
+                    currentTimeMillis() - cached.updatedAtMs in 0..COMMENTS_CACHE_TTL_MS &&
                     cached.pages.containsKey(page)
                 ) {
                     return TraktCommentsPage(
@@ -158,7 +158,7 @@ object TraktCommentsRepository {
         val type = resolveCommentsType(meta) ?: return null
         val pathId = resolveDirectPathId(meta) ?: return null
         val cached = cacheMutex.withLock { cache["${type.apiValue}|$pathId"] } ?: return null
-        if (currentTimeMillis() - cached.updatedAtMs > COMMENTS_CACHE_TTL_MS) return null
+        if (currentTimeMillis() - cached.updatedAtMs !in 0..COMMENTS_CACHE_TTL_MS) return null
         return cached.pages[page]?.let { TraktCommentsPage(it, page, cached.pageCount, cached.itemCount) }
     }
 

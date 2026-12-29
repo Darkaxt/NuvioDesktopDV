@@ -97,6 +97,53 @@ class AnimeReviewsAuditTest {
     }
 
     @Test
+    fun incompletePageIsNotKeptWhenTheClockIsSetBack() = runTest {
+        var now = 100 * 60_000L
+        var isListThere = false
+        val repo = CommentsRepositoryImpl(
+            isTraktConnected = { false },
+            activeProfileId = { 1 },
+            resolveAnimeIds = { _, _ ->
+                ResolvedAnimeIds(
+                    listOf(AnimeEntry(anilist = if (isListThere) 5 else 4)),
+                    lookupError = if (isListThere) null else IllegalStateException("not there yet"),
+                )
+            },
+            fetchAniList = { ids, _ -> SourceReviewsPage(List(5) { review(ids.anilistIds.single() * 10L + it, CommentSource.ANILIST) }) },
+            fetchMyAnimeList = { _, _, _ -> MalFetchResult(emptyList()) },
+            nowMs = { now },
+        )
+        assertEquals(40L, repo.getCommentsPage(meta("anilist:4")).items.first().id)
+        isListThere = true
+        now -= 60 * 60_000L
+        assertEquals(50L, repo.getCommentsPage(meta("anilist:4")).items.first().id)
+    }
+
+    @Test
+    fun refusalDoesNotOutlastItsPauseWhenTheClockIsSetBack() = runTest {
+        var now = 100 * 60_000L
+        var asked = 0
+        val repo = CommentsRepositoryImpl(
+            isTraktConnected = { false },
+            activeProfileId = { 1 },
+            resolveAnimeIds = { _, _ -> ResolvedAnimeIds(listOf(AnimeEntry(anilist = 10))) },
+            fetchAniList = { _, _ ->
+                asked++
+                if (asked == 1) throw RateLimitedException("429", retryAfterSeconds = 30)
+                SourceReviewsPage(List(5) { review(it.toLong(), CommentSource.ANILIST) })
+            },
+            fetchMyAnimeList = { _, _, _ -> MalFetchResult(emptyList()) },
+            nowMs = { now },
+        )
+        runCatching { repo.getCommentsPage(meta("anilist:10")) }
+        now += 10_000L
+        runCatching { repo.getCommentsPage(meta("anilist:10"), forceRefresh = true) }
+        assertEquals(1, asked)
+        now -= 60 * 60_000L
+        assertEquals(5, repo.getCommentsPage(meta("anilist:10"), forceRefresh = true).items.size)
+    }
+
+    @Test
     fun laterPageIsNotReusedAfterAnEarlierOneWasFetchedAgain() = runTest {
         var now = 0L
         var aniListFails = false
