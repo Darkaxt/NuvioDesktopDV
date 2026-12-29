@@ -4,7 +4,7 @@
     <string name="settings_trakt_approval_redirect">அனுமதித்த பிறகு தானாகவே மீண்டும் இங்கே திருப்பப்படுவீர்கள்.</string>
     <string name="settings_trakt_authentication">அங்கீகாரம்</string>
     <string name="settings_trakt_comments">கருத்துகள்</string>
-    <string name="settings_trakt_comments_description">மெட்டாடேட்டா பக்கங்களில் Trakt விமர்சனங்களைக் காட்டவும்</string>
+    <string name="settings_trakt_comments_description">மெட்டாடேட்டா பக்கங்களில் Trakt, AniList மற்றும் MyAnimeList விமர்சனங்களைக் காட்டவும்</string>
     <string name="settings_trakt_connect">Trakt-ஐ இணைக்கவும்</string>
     <string name="settings_trakt_connected_as">%1$s ஆக இணைக்கப்பட்டுள்ளது</string>
     <string name="settings_trakt_default_user">Trakt பயனர்</string>

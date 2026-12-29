@@ -21,7 +21,7 @@
     <string name="detail_comments_badge_rating">%1$d/10</string>
     <string name="detail_comments_badge_review">விமர்சனம்</string>
     <string name="detail_comments_badge_spoiler">கதை வெளிப்பாடு</string>
-    <string name="detail_comments_empty">இதுவரை Trakt விமர்சனங்கள் இல்லை.</string>
+    <string name="detail_comments_empty">இதுவரை Trakt, AniList அல்லது MyAnimeList விமர்சனங்கள் இல்லை.</string>
     <string name="detail_comments_likes">%1$d விருப்பங்கள்</string>
     <string name="detail_comments_spoiler_card">இந்தக் கருத்தில் கதையின் முக்கிய விவரங்கள் உள்ளன.</string>
     <string name="detail_comments_spoiler_hidden_sheet">கதையின் முக்கிய விவரங்கள் உள்ளதால் இந்தக் கருத்து மறைக்கப்பட்டுள்ளது.</string>

@@ -1,5 +1,11 @@
 package com.nuvio.app.features.comments
 
+/** Long reviews make large answers: well above the 1 MiB httpRequestRaw reads by default. */
+internal const val REVIEWS_MAX_RESPONSE_BYTES = 4 * 1024 * 1024
+
+/** What httpRequestRaw puts at the end of a body it cut at its limit. */
+internal const val CUT_BODY_MARK = "\n...[truncated]"
+
 internal val REAL_HTML_TAG_REGEX = Regex("</?[a-zA-Z][^>]*>")
 private val NUMERIC_ENTITY_REGEX = Regex("&#(\\d+);")
 private val HEX_ENTITY_REGEX = Regex("(?i)&#x([0-9a-f]+);")

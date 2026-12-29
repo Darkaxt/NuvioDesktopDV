@@ -152,6 +152,18 @@ internal fun resetTraktSyncRepository(
     return store
 }
 
+/**
+ * Ends the library refresh a test left running. The library then stays without a sign-in for the rest of the
+ * run: with the real one back, a refresh that starts late would use the sign-in of whichever test runs next,
+ * ask Trakt for real, and report its failure into a test that has nothing to do with it.
+ */
+internal fun stopTraktLibrary() {
+    TraktLibraryRepository.headers = { null }
+    val running = TraktLibraryRepository.refreshJob
+    TraktLibraryRepository.onProfileChanged()
+    runBlocking { running?.join() }
+}
+
 internal fun syncedSnapshot(
     movies: List<TraktSyncMovie> = emptyList(),
     shows: List<TraktSyncShow> = emptyList(),
