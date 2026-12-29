@@ -60,7 +60,7 @@ labels do.
   | An own address of a rating service | Rating service | Rating service |
   | RPDB on | Our own labels | Rating service |
   | RPDB switched off (the switch is stored as off), with or without a key | Off | Off |
-  | Switch never used, no key | Our own labels | Off; our own labels as soon as MDBList is connected, until a choice is made |
+  | Switch never used, with or without a key | Our own labels | Off; our own labels as soon as MDBList is connected, until a choice is made |
 
   A stored "off" and a switch that was never used are different things; both are read from the storage itself, as the loaded
   settings show "off" for both.
