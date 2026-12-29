@@ -1,44 +1,88 @@
 package com.nuvio.app.core.sync
 
-import kotlinx.atomicfu.locks.SynchronizedObject
-import kotlinx.atomicfu.locks.synchronized
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.runBlocking
 
 /**
  * Lets an answer of the account server be saved only for the account it was asked for. After a sign-out the
  * profile number alone says nothing, as the next account starts with profile 1 too.
  *
- * A pull takes a [ticket] before it asks and saves within [write]. The clean-up of a sign-out runs in [cleanUp],
- * which waits for a save that has begun and ends all tickets, so a later one changes nothing. A pull can find that
- * its session has ended and run the clean-up itself: it must not do so within [write], and the clean-up must not
- * wait for a pull. Nothing in [write] may wait for the main thread, which can be the one that signs out.
+ * What works for an account takes a [ticket] before it asks and saves within [write]. The clean-up of a sign-out runs
+ * in [cleanUp]: it ends all tickets, so that a later save is refused at once, and waits for the saves that have begun.
+ * Saves don't wait for each other: a store that needs that has its own lock. A pull can find that its session has
+ * ended and run the clean-up itself, and the clean-up must not wait for a pull. Nothing in [write] may wait for the
+ * main thread, which can be the one that signs out.
  */
 internal object AccountWrites {
-    private val lock = SynchronizedObject()
-    private var account = 0L
-    private var cleanUps = 0
+    /** The saves of one thread, which may be nested. [account] is [NO_ACCOUNT] once one of them ran the clean-up. */
+    private data class Writer(val account: Long, val depth: Int)
+
+    private data class State(
+        val account: Long = 0L,
+        val cleanUps: Int = 0,
+        val writers: Map<Long, Writer> = emptyMap(),
+    ) {
+        /** A save that has begun goes on for its account, also with what it calls. */
+        fun ticket(thread: Long): Long = writers[thread]?.account ?: if (cleanUps > 0) NO_ACCOUNT else account
+
+        fun begin(thread: Long): State {
+            val writer = Writer(ticket(thread), (writers[thread]?.depth ?: 0) + 1)
+            return copy(writers = writers + (thread to writer))
+        }
+
+        fun end(thread: Long): State {
+            val writer = writers.getValue(thread)
+            return copy(
+                writers = if (writer.depth == 1) writers - thread else writers + (thread to writer.copy(depth = writer.depth - 1)),
+            )
+        }
+
+        val saving: Boolean get() = writers.values.any { it.account != NO_ACCOUNT }
+    }
+
+    private val state = MutableStateFlow(State())
 
     /** While a clean-up runs the account counts as gone, so a ticket taken then is worth nothing. */
-    fun ticket(): Long = synchronized(lock) { if (cleanUps > 0) NO_ACCOUNT else account }
+    fun ticket(): Long = state.value.ticket(currentThreadId())
+
+    fun isCurrent(ticket: Long): Boolean = ticket != NO_ACCOUNT && ticket == ticket()
 
     /** Runs [block] and gives its result, or gives null without running it if the account has gone since [ticket]. */
-    fun <T : Any> write(ticket: Long, block: () -> T?): T? = synchronized(lock) {
-        if (ticket == account) block() else null
+    fun <T : Any> write(ticket: Long, block: () -> T?): T? {
+        val thread = currentThreadId()
+        while (true) {
+            val now = state.value
+            if (ticket == NO_ACCOUNT || ticket != now.ticket(thread)) return null
+            if (state.compareAndSet(now, now.begin(thread))) break
+        }
+        try {
+            return block()
+        } finally {
+            state.update { it.end(thread) }
+        }
     }
 
     /** For a [block] that finds out itself, by what the clean-up clears, whether its account is still there. */
-    fun <T : Any> write(block: () -> T?): T? = synchronized(lock) { write(ticket(), block) }
+    fun <T : Any> write(block: () -> T?): T? = write(ticket(), block)
 
     fun cleanUp(wipe: () -> Unit) {
-        synchronized(lock) {
-            account += 1L
-            cleanUps += 1
+        val thread = currentThreadId()
+        state.update { now ->
+            // A save that runs the clean-up itself is over: neither this one nor another clean-up waits for it.
+            val own = now.writers[thread]?.let { mapOf(thread to it.copy(account = NO_ACCOUNT)) }.orEmpty()
+            now.copy(account = now.account + 1L, cleanUps = now.cleanUps + 1, writers = now.writers + own)
         }
         try {
+            if (state.value.saving) runBlocking { state.first { !it.saving } }
             wipe()
         } finally {
-            synchronized(lock) { cleanUps -= 1 }
+            state.update { it.copy(cleanUps = it.cleanUps - 1) }
         }
     }
 
     private const val NO_ACCOUNT = -1L
 }
+
+internal expect fun currentThreadId(): Long
