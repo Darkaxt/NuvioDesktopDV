@@ -17,6 +17,7 @@ import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.home.stableKey
 import com.nuvio.app.features.mdblist.ListScore
 import com.nuvio.app.features.mdblist.MdbListScoresRepository
+import com.nuvio.app.features.mdblist.MdbListScoresStore
 import com.nuvio.app.features.mdblist.MdbListSettingsRepository
 import com.nuvio.app.features.mdblist.mdbListRef
 import com.nuvio.app.features.watching.application.WatchingState
@@ -104,11 +105,12 @@ internal fun rememberCatalogFilterState(
     val listScores = remember(result, localFilter, facts, baseTarget) {
         catalogListScores(result.items, localFilter, facts, baseTarget.listScoreOrigin())
     }
-    LaunchedEffect(Unit) { MdbListScoresRepository.showFilterBar() }
+    val scoresBar = remember { MdbListScoresStore.FilterBar() }
+    LaunchedEffect(scoresBar) { MdbListScoresRepository.showFilterBar(scoresBar) }
     LaunchedEffect(uiState.items, result.pending, scoresState.isLoading, scoresState.failed) {
         // The first frame can still hold the previous list; its titles are not worth a request.
         if (result.pending.isNotEmpty() && CatalogRepository.uiState.value.items === uiState.items) {
-            MdbListScoresRepository.request(result.pending.mapNotNull { it.mdbListRef() })
+            MdbListScoresRepository.request(result.pending.mapNotNull { it.mdbListRef() }, scoresBar)
         }
     }
 

@@ -9,16 +9,13 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -35,8 +32,12 @@ internal data class MdbListScoresState(
 
 /**
  * The scores and age ratings of titles, for posters, the filter bar, the hero and the title page
- * (docs/POSTER_SCORES_SPEC.md). A session is one profile with one server and credential: its end cancels its
- * questions and drops their answers.
+ * (docs/POSTER_SCORES_SPEC.md, "One owner per title"). A session is one profile with one server and credential:
+ * its end cancels its questions and drops its wishes and answers.
+ *
+ * In a session a title is in at most one of [Session.wanted], waiting to be sent, and [Session.waiting], accepted by
+ * the server and asked about again later; and in at most one question that is [Session.running]. Whoever wants a
+ * title that is running joins that question. What may be sent is decided when it is sent, by [nextQuestion].
  */
 internal class MdbListScoresStore(
     /** Asked in this order; each says with its answer whether the next one may be asked. */
@@ -48,130 +49,151 @@ internal class MdbListScoresStore(
     private val accountName: (MdbListScoresAccess) -> String?,
     private val nowEpochMs: () -> Long = { kotlin.time.Clock.System.now().toEpochMilliseconds() },
 ) {
-    private class Want(val visible: List<MdbListTitleRef>, val loadedAround: List<MdbListTitleRef>)
+    /** Who wants a title, the most modest first: what was refused to a poster may still be given to the others. */
+    private enum class Need { POSTER, PLAIN, OPENED }
+
+    private class Wish(
+        var need: Need,
+        /** False during the short wait that joins several rows. */
+        var isReady: Boolean = false,
+        /** The server took the title on, so MDBList is not asked about it too. */
+        val isAccepted: Boolean = false,
+        /** How often it was asked about again since. */
+        val repeats: Int = 0,
+    )
+
+    /** Posters that came on the screen, until they were asked about; [around] is asked along with them. */
+    private class Row(var around: List<MdbListTitleRef>, var isReady: Boolean = false)
 
     /** How long posters leave a source alone that failed. */
     private class Pause(val untilEpochMs: Long, val lengthMs: Long)
+
+    /** A question that was sent; [wishes] are those of its titles. */
+    private class Sent(val question: MdbListScoresQuestion, val need: Need, val wishes: Map<MdbListTitleRef, Wish>)
 
     private class Session(
         val access: MdbListScoresAccess,
         val account: String,
         val scope: CoroutineScope,
     ) {
-        /** One question at a time: the next one knows the titles and the daily limit of the last answer. */
+        /** One question of posters and lists at a time: the next one knows the daily limit of the last answer. */
         val questions = Mutex()
         lateinit var loaded: Job
-        val visible = LinkedHashSet<MdbListTitleRef>()
-        val loadedAround = LinkedHashSet<MdbListTitleRef>()
+        val wanted = LinkedHashMap<MdbListTitleRef, Wish>()
+        val running = mutableMapOf<MdbListTitleRef, Sent>()
+        val waiting = mutableMapOf<MdbListTitleRef, Wish>()
+        val rows = LinkedHashSet<Row>()
+
+        /** How often each title is on the screen now, or in the list of an open filter bar. */
+        val shown = mutableMapOf<MdbListTitleRef, Int>()
         var isScheduled = false
         val pauses = mutableMapOf<MdbListScoresSource, Pause>()
 
-        /** Titles that [answer] was called for, and the question they will share. */
-        val single = LinkedHashSet<MdbListTitleRef>()
-        var singleJob: Job? = null
-
-        /** When a title page was opened with an answer, and its question while it is open. */
+        /** When a title page got its final answer. */
         val openedAt = mutableMapOf<MdbListTitleRef, Long>()
-        val opening = mutableMapOf<MdbListTitleRef, Job>()
 
-        /** Pending titles that will be asked again by themselves, and by nobody else until then. */
-        val waiting = MutableStateFlow<Set<MdbListTitleRef>>(emptySet())
-        var filterTitles: Set<MdbListTitleRef> = emptySet()
+        /** Counts the changes of the above, for those who wait for one. */
+        val changes = MutableStateFlow(0)
+
+        fun show(titles: Collection<MdbListTitleRef>) = titles.forEach { shown[it] = (shown[it] ?: 0) + 1 }
+
+        fun hide(titles: Collection<MdbListTitleRef>) = titles.forEach { title ->
+            val left = (shown[title] ?: 1) - 1
+            if (left > 0) shown[title] = left else shown.remove(title)
+        }
     }
 
-    private class Result(
-        /** Something broke and titles are left without an answer. */
-        val hasFailed: Boolean,
-        val pending: List<MdbListTitleRef>,
-        val hasAnswers: Boolean,
-    )
+    /** One list with a filter bar. Its titles count as shown from its [request] until [showFilterBar] ends. */
+    class FilterBar {
+        internal var isClosed = false
+        internal var leave: () -> Unit = {}
+    }
 
     private val log = Logger.withTag("MdbListScores")
     private val lock = SynchronizedObject()
     private var session: Session? = null
-    private val wants = Channel<Want>(Channel.UNLIMITED)
     private val _state = MutableStateFlow(MdbListScoresState())
     private val _scores = MutableStateFlow<Map<MdbListTitleRef, MdbListTitleScores>>(emptyMap())
-
-    /** How often each title is on the screen now, and how many lists show a filter bar. */
-    private val onScreen = mutableMapOf<MdbListTitleRef, Int>()
-    private val filterBars = MutableStateFlow(0)
 
     val state: StateFlow<MdbListScoresState> = _state.asStateFlow()
     val scores: StateFlow<Map<MdbListTitleRef, MdbListTitleScores>> = _scores.asStateFlow()
 
-    init {
-        scope.launch { for (want in wants) take(want) }
-    }
-
     /**
      * Posters of [visible] titles came on the screen and stay there until this is cancelled; [loadedAround] are
-     * the loaded titles of their row or list, in its order. Only hands the lists over, so they must not change.
+     * the loaded titles of their row or list, in its order. The lists must not change. Call it off the interface
+     * thread, and again when the session changes: it belongs to the one it was called in.
      */
     suspend fun show(visible: List<MdbListTitleRef>, loadedAround: List<MdbListTitleRef>): Nothing {
-        synchronized(lock) { visible.forEach { onScreen[it] = (onScreen[it] ?: 0) + 1 } }
+        var row: Row? = null
+        val session = inSession { session ->
+            session.show(visible)
+            val missing = visible.filter { want(session, it, Need.POSTER) }
+            if (missing.isNotEmpty()) {
+                // The titles that follow on the screen first, then those before them.
+                val start = loadedAround.indexOf(missing.first()).coerceAtLeast(0)
+                row = Row(loadedAround.drop(start) + loadedAround.take(start)).also { session.rows += it }
+                schedule(session)
+            }
+        }
         try {
-            want(visible, loadedAround)
             awaitCancellation()
         } finally {
             synchronized(lock) {
-                visible.forEach { title ->
-                    val left = (onScreen[title] ?: 1) - 1
-                    if (left > 0) onScreen[title] = left else onScreen.remove(title)
-                }
+                session?.hide(visible)
+                row?.let { session?.rows?.remove(it) }
             }
         }
     }
 
-    /** As [show], for a view that is over at once. */
-    fun want(visible: List<MdbListTitleRef>, loadedAround: List<MdbListTitleRef>) {
-        if (visible.isNotEmpty()) wants.trySend(Want(visible, loadedAround))
-    }
-
-    /** A list with a filter bar is on the screen until this is cancelled; pending titles are asked again meanwhile. */
-    suspend fun showFilterBar(): Nothing {
-        filterBars.update { it + 1 }
+    /** The list of [bar] is on the screen until this is cancelled. */
+    suspend fun showFilterBar(bar: FilterBar): Nothing {
         try {
             awaitCancellation()
         } finally {
-            filterBars.update { it - 1 }
+            synchronized(lock) {
+                bar.isClosed = true
+                bar.leave()
+            }
         }
     }
 
-    /** The filter bar needs [titles]. After a failure nothing is asked again until [retry]. */
-    fun request(titles: List<MdbListTitleRef>) {
-        val session = session() ?: return
-        synchronized(lock) {
+    /** The list of [bar] needs [titles]. After a failure nothing is asked again until [retry]. */
+    fun request(titles: List<MdbListTitleRef>, bar: FilterBar) {
+        inSession { session ->
+            if (titles.isEmpty() || bar.isClosed) return@inSession
+            setTitles(session, bar, titles.toSet())
             val current = _state.value
-            if (titles.isEmpty() || session !== this.session || current.isLoading || current.failed) return
+            if (current.isLoading || current.failed) return@inSession
             publish(current.copy(isLoading = true))
-            session.filterTitles = titles.toSet()
-        }
-        session.scope.launch {
-            session.loaded.join()
-            val failed = askForFilter(session, titles)
-            synchronized(lock) {
-                if (session === this@MdbListScoresStore.session) {
-                    session.filterTitles = emptySet()
-                    publish(_state.value.copy(isLoading = false, failed = failed))
-                }
-            }
+            session.scope.launch { answerFilterBar(session, bar, titles) }
         }
     }
 
-    /** True when titles are left without a fresh answer; the filter bar would ask for them again at once. */
-    private suspend fun askForFilter(session: Session, titles: List<MdbListTitleRef>): Boolean {
-        val hasFailed = session.questions.withLock {
-            batches(session, titles.distinct().filter { isNeeded(session, it) }).any { batch ->
-                askOnce(session, MdbListScoresQuestion(batch, session.access)).hasFailed
-            }
+    private fun setTitles(session: Session, bar: FilterBar, titles: Set<MdbListTitleRef>) {
+        session.show(titles)
+        bar.leave()
+        bar.leave = {
+            session.hide(titles)
+            bar.leave = {}
+            session.changes.value++
         }
-        if (hasFailed) return true
-        val wasLeft = combine(session.waiting, filterBars) { waiting, bars ->
-            if (titles.none(waiting::contains)) false else true.takeIf { bars == 0 }
-        }.first { it != null }
-        // A list that was left asks again when it is opened the next time.
-        return wasLeft == false && titles.any(::isStale)
+    }
+
+    private suspend fun answerFilterBar(session: Session, bar: FilterBar, titles: List<MdbListTitleRef>) {
+        session.loaded.join()
+        synchronized(lock) {
+            if (session !== this.session) return
+            titles.forEach { want(session, it, Need.PLAIN) }
+            schedule(session)
+        }
+        session.changes.first {
+            synchronized(lock) { bar.isClosed || titles.none { isAsked(session, it) || it in session.waiting } }
+        }
+        synchronized(lock) {
+            if (session !== this.session) return
+            // A list that was left asks again when it is opened the next time; an open one would do so at once.
+            publish(_state.value.copy(isLoading = false, failed = !bar.isClosed && titles.any(::isStale)))
+        }
     }
 
     fun retry() = synchronized(lock) { publish(_state.value.copy(failed = false)) }
@@ -179,46 +201,27 @@ internal class MdbListScoresStore(
     /**
      * The scores of one title, for its own page ([opened]) or a place that shows it alone; older ones when no
      * new ones came in time. An opened title is asked anew when its answer is older than an hour, though not again
-     * on the way back to its page.
+     * on the way back to its page. The title counts as shown while this runs; a page that stays open calls [show] too.
      */
     suspend fun answer(title: MdbListTitleRef, opened: Boolean): MdbListTitleScores? {
         val session = session() ?: return null
         session.loaded.join()
-        val question = if (opened) open(session, title) else askAlone(session, title)
-        withTimeoutOrNull(ANSWER_WAIT_MS) { question?.join() }
+        val shown = listOf(title)
+        synchronized(lock) {
+            if (session !== this.session) return null
+            session.show(shown)
+            want(session, title, if (opened) Need.OPENED else Need.PLAIN)
+            sendOpened(session)
+            if (title in session.wanted) schedule(session)
+        }
+        try {
+            withTimeoutOrNull(ANSWER_WAIT_MS) {
+                session.changes.first { synchronized(lock) { session !== this@MdbListScoresStore.session || !isAsked(session, title) } }
+            }
+        } finally {
+            synchronized(lock) { session.hide(shown) }
+        }
         return synchronized(lock) { _state.value.scores[title].takeIf { session === this.session } }
-    }
-
-    private fun open(session: Session, title: MdbListTitleRef): Job? = synchronized(lock) {
-        session.opening[title]?.let { return@synchronized it }
-        val now = nowEpochMs()
-        val last = maxOf(_state.value.scores[title]?.givenAtEpochMs ?: 0, session.openedAt[title] ?: 0)
-        if (now - last in 0 until OPENED_AGAIN_MS) return@synchronized null
-        session.scope.launch {
-            // Beside the questions of the posters, which can take long; they leave this title out meanwhile.
-            session.waiting.update { it + title }
-            val result = askOnce(session, MdbListScoresQuestion(listOf(title), session.access, opened = true))
-            synchronized(lock) {
-                if (title !in result.pending) session.waiting.update { it - title }
-                if (result.hasAnswers) session.openedAt[title] = nowEpochMs()
-                session.opening.remove(title)
-            }
-        }.also { session.opening[title] = it }
-    }
-
-    private fun askAlone(session: Session, title: MdbListTitleRef): Job? = synchronized(lock) {
-        if (!isNeeded(session, title)) return@synchronized null
-        session.single += title
-        session.singleJob ?: session.scope.launch {
-            delay(JOIN_MS)
-            session.questions.withLock {
-                val titles = synchronized(lock) {
-                    session.singleJob = null
-                    session.single.filter { isNeeded(session, it) }.also { session.single.clear() }
-                }
-                batches(session, titles).forEach { askOnce(session, MdbListScoresQuestion(it, session.access)) }
-            }
-        }.also { session.singleJob = it }
     }
 
     /** Follows a change of profile, server, key or account that nobody asked a question after yet. */
@@ -251,10 +254,14 @@ internal class MdbListScoresStore(
         }
     }
 
+    /** Runs [block] in the session of this moment, or not at all without one. */
+    private fun inSession(block: (Session) -> Unit): Session? = synchronized(lock) { session()?.also(block) }
+
     private fun end() {
         val ended = session ?: return
         session = null
         ended.scope.cancel()
+        ended.changes.value++
         publish(MdbListScoresState(session = _state.value.session + 1))
     }
 
@@ -276,136 +283,226 @@ internal class MdbListScoresStore(
     private fun isStale(title: MdbListTitleRef): Boolean =
         _state.value.scores[title]?.isFresh(nowEpochMs()) != true
 
-    private fun isNeeded(session: Session, title: MdbListTitleRef): Boolean =
-        isStale(title) && title !in session.waiting.value
+    private fun isMissing(session: Session, title: MdbListTitleRef, need: Need): Boolean {
+        if (need != Need.OPENED) return isStale(title)
+        val last = maxOf(_state.value.scores[title]?.givenAtEpochMs ?: 0, session.openedAt[title] ?: 0)
+        return nowEpochMs() - last !in 0 until OPENED_AGAIN_MS
+    }
 
-    private fun take(want: Want) {
-        val session = session() ?: return
-        val missing = want.visible.filter { isNeeded(session, it) }
-        if (missing.isEmpty()) return
-        // The titles that follow on the screen first, then those before them.
-        val start = want.loadedAround.indexOf(missing.first()).coerceAtLeast(0)
-        val around = want.loadedAround.drop(start) + want.loadedAround.take(start)
-        synchronized(lock) {
-            if (session !== this.session) return
-            session.visible += missing
-            around.filterTo(session.loadedAround) { isNeeded(session, it) }
-            if (session.isScheduled) return
-            session.isScheduled = true
+    private fun isAsked(session: Session, title: MdbListTitleRef) = title in session.wanted || title in session.running
+
+    // The functions from here to finish() change the state of a title, with the lock held.
+
+    /** False when there is nothing to ask: the title has its answer, or is asked about for as good a reason. */
+    private fun want(session: Session, title: MdbListTitleRef, need: Need): Boolean {
+        if (!isMissing(session, title, need)) return false
+        session.running[title]?.let { if (it.need >= need) return false }
+        session.waiting[title]?.let { waiting ->
+            if (need != Need.OPENED || waiting.need == Need.OPENED) {
+                waiting.need = maxOf(waiting.need, need)
+                return false
+            }
+            // A page does not wait for the next repeat; the title stays with the server.
+            session.waiting.remove(title)
+            session.wanted[title] = Wish(need, isAccepted = true)
+            return true
         }
+        val known = session.wanted.getOrPut(title) { Wish(need) }
+        known.need = maxOf(known.need, need)
+        return true
+    }
+
+    /** Sends what is wanted after a short wait that joins several rows. */
+    private fun schedule(session: Session) {
+        if (session.isScheduled) return
+        session.isScheduled = true
         session.scope.launch {
             delay(JOIN_MS)
             session.loaded.join()
-            session.questions.withLock { askForPosters(session) }
+            synchronized(lock) {
+                session.isScheduled = false
+                session.wanted.values.forEach { it.isReady = true }
+                session.rows.forEach { it.isReady = true }
+            }
+            sendAll(session)
         }
     }
 
-    private suspend fun askForPosters(session: Session) {
-        val (visible, around) = synchronized(lock) {
-            session.isScheduled = false
-            val taken = session.visible.filter { isNeeded(session, it) } to
-                session.loadedAround.filter { isNeeded(session, it) }
-            session.visible.clear()
-            session.loadedAround.clear()
-            taken
-        }
-        batches(session, visible, around).forEach { batch ->
-            askOnce(session, MdbListScoresQuestion(batch, session.access, isForPosters = true))
+    private suspend fun sendAll(session: Session) = session.questions.withLock {
+        while (true) send(session, synchronized(lock) { nextQuestion(session) } ?: break)
+    }
+
+    /** Opened titles go beside the questions of the posters, which can take long. */
+    private fun sendOpened(session: Session) {
+        val titles = session.wanted.filter { (title, wish) -> wish.need == Need.OPENED && title !in session.running }.keys
+        titles.forEach { title ->
+            val sent = claim(session, listOf(title), Need.OPENED) ?: return@forEach
+            session.scope.launch { send(session, sent) }
         }
     }
 
-    /** Questions about [titles], filled up with titles of [around]; one per kind unless a source takes them mixed. */
-    private fun batches(
-        session: Session,
-        titles: List<MdbListTitleRef>,
-        around: List<MdbListTitleRef> = emptyList(),
-    ): List<List<MdbListTitleRef>> {
+    /** The next question of posters and lists, about titles that are wanted, shown and not asked about at this moment. */
+    private fun nextQuestion(session: Session): Sent? {
+        // The profile, server or account may have changed without a question since.
+        if (session() !== session) return null
         val isMixed = sources.any { it.takesMixedKinds(session.access) }
         fun group(title: MdbListTitleRef): Any = if (isMixed) Unit else title.kind
-        val aroundByGroup = around.groupBy(::group)
-        return titles.groupBy(::group).flatMap { (group, members) ->
-            val questions = (members.size + MAX_BATCH_SIZE - 1) / MAX_BATCH_SIZE
-            (members + aroundByGroup[group].orEmpty()).distinct().take(questions * MAX_BATCH_SIZE)
-                .chunked(MAX_BATCH_SIZE)
+        while (true) {
+            dropWishes(session)
+            val ready = session.wanted.filter { (title, wish) ->
+                wish.isReady && wish.need != Need.OPENED && title !in session.running
+            }
+            val need = ready.values.maxOfOrNull { it.need }
+            if (need == null) {
+                session.rows.removeAll { it.isReady }
+                return null
+            }
+            val group = group(ready.entries.first { it.value.need == need }.key)
+            val titles = ready.filter { (title, wish) -> wish.need == need && group(title) == group }.keys.toMutableSet()
+            if (need == Need.POSTER) {
+                session.rows.filter { it.isReady }.flatMap { it.around }.filterTo(titles) { title ->
+                    group(title) == group && isStale(title) && title !in session.running && title !in session.waiting &&
+                        (session.wanted[title]?.need ?: need) == need
+                }
+            }
+            claim(session, titles.take(MAX_BATCH_SIZE), need)?.let { return it }
         }
     }
 
-    /** Asks now, and again by itself about pending titles as long as they are on the screen. */
-    private suspend fun askOnce(session: Session, question: MdbListScoresQuestion): Result =
-        ask(session, question).also { repeatLater(session, question, it.pending, step = 0) }
-
-    private fun repeatLater(session: Session, question: MdbListScoresQuestion, pending: List<MdbListTitleRef>, step: Int) {
-        val titles = if (step < REPEAT_MS.size) pending.filter { isOnScreen(session, it) } else emptyList()
-        session.waiting.update { it - pending.toSet() + titles }
-        if (titles.isEmpty()) return
-        session.scope.launch {
-            delay(REPEAT_MS[step])
-            val shown = titles.filter { isOnScreen(session, it) && (question.opened || isStale(it)) }
-            session.waiting.update { it - (titles - shown.toSet()).toSet() }
-            if (shown.isEmpty()) return@launch
-            val again = question.copy(titles = shown)
-            val result = if (question.opened) ask(session, again) else session.questions.withLock { ask(session, again) }
-            session.waiting.update { it - (shown - result.pending.toSet()).toSet() }
-            repeatLater(session, question, result.pending, step + 1)
-        }
+    /** Titles that are not shown any more or got their answer meanwhile are not wanted. */
+    private fun dropWishes(session: Session) {
+        val dropped = session.wanted.filter { (title, wish) ->
+            title !in session.shown || title !in session.running && !isMissing(session, title, wish.need)
+        }.keys
+        if (dropped.isEmpty()) return
+        session.wanted -= dropped
+        session.changes.value++
     }
 
-    private fun isOnScreen(session: Session, title: MdbListTitleRef): Boolean = synchronized(lock) {
-        title in onScreen || filterBars.value > 0 && title in session.filterTitles
+    /** From here on [titles] are running; null when none of them is wanted any more. */
+    private fun claim(session: Session, titles: List<MdbListTitleRef>, need: Need): Sent? {
+        if (need == Need.OPENED) dropWishes(session)
+        val wishes = titles.filter { need != Need.OPENED || it in session.wanted }
+            .associateWith { session.wanted.remove(it) ?: Wish(need) }
+        if (wishes.isEmpty() || session() !== session) return null
+        val question = MdbListScoresQuestion(
+            wishes.keys.toList(), session.access, isForPosters = need == Need.POSTER, opened = need == Need.OPENED,
+        )
+        return Sent(question, need, wishes).also { sent -> wishes.keys.forEach { session.running[it] = sent } }
+    }
+
+    private suspend fun send(session: Session, sent: Sent) {
+        val states = ask(session, sent)
+        synchronized(lock) { finish(session, sent, states) }
+    }
+
+    /** Every title of [sent] is answered, asked about again later, or free for a view that wants it more. */
+    private fun finish(session: Session, sent: Sent, states: Map<MdbListTitleRef, MdbListTitleState>) {
+        val again = mutableMapOf<MdbListTitleRef, Wish>()
+        sent.wishes.forEach { (title, wish) ->
+            session.running.remove(title)
+            val joined = session.wanted.remove(title)
+            val state = states[title]
+            if (state?.isFinal == true && sent.need == Need.OPENED) session.openedAt[title] = nowEpochMs()
+            val isPending = state == MdbListTitleState.PENDING
+            // From here on only a new view may ask anew, not a row that came before.
+            if (isPending) session.rows.forEach { it.around -= title }
+            if (isPending && wish.repeats < REPEAT_MS.size) {
+                val need = maxOf(sent.need, joined?.need ?: sent.need)
+                if (title in session.shown) again[title] = Wish(need, isAccepted = true, repeats = wish.repeats + 1)
+            } else if (joined != null && joined.need > sent.need && isMissing(session, title, joined.need)) {
+                session.wanted[title] = Wish(joined.need, joined.isReady, isAccepted = wish.isAccepted || isPending)
+            }
+        }
+        repeatLater(session, again)
+        sendOpened(session)
+        session.changes.value++
+    }
+
+    private fun repeatLater(session: Session, wishes: Map<MdbListTitleRef, Wish>) {
+        session.waiting += wishes
+        wishes.entries.groupBy({ it.value.repeats }, { it.key }).forEach { (repeats, titles) ->
+            session.scope.launch {
+                delay(REPEAT_MS[repeats - 1])
+                synchronized(lock) {
+                    // Those that a page took over meanwhile are not here any more.
+                    titles.filter { session.waiting[it] === wishes[it] }.forEach { title ->
+                        session.waiting.remove(title)?.let { wish ->
+                            wish.isReady = true
+                            session.wanted[title] = wish
+                        }
+                    }
+                    dropWishes(session)
+                    sendOpened(session)
+                    session.changes.value++
+                }
+                sendAll(session)
+            }
+        }
     }
 
     /** Asks the sources in their order, as far as each one lets its open titles go to the next. */
-    private suspend fun ask(session: Session, question: MdbListScoresQuestion): Result {
+    private suspend fun ask(session: Session, sent: Sent): Map<MdbListTitleRef, MdbListTitleState> {
+        val question = sent.question
         var open = question.titles
-        var hasFailed = false
-        var hasAnswers = false
-        val pending = mutableListOf<MdbListTitleRef>()
-        for (source in sources) {
+        val states = mutableMapOf<MdbListTitleRef, MdbListTitleState>()
+        for ((index, source) in sources.withIndex()) {
             val parts = if (source.takesMixedKinds(session.access)) listOf(open) else open.groupBy { it.kind }.values
             val left = mutableListOf<MdbListTitleRef>()
             for (part in parts) {
-                val pause = synchronized(lock) { session.pauses[source] }
-                if (question.isForPosters && pause != null && nowEpochMs() < pause.untilEpochMs) {
-                    hasFailed = true
-                    left += part
-                    continue
-                }
-                val reply = try {
-                    source.ask(question.copy(titles = part))
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: Exception) {
-                    log.w { "A scores request failed for ${part.size} titles" }
-                    hasFailed = true
-                    left += part
-                    if (question.isForPosters) {
-                        val length = pause?.let { (it.lengthMs * 2).coerceAtMost(MAX_PAUSE_MS) } ?: FIRST_PAUSE_MS
-                        synchronized(lock) { session.pauses[source] = Pause(nowEpochMs() + length, length) }
-                    }
-                    continue
-                }
-                currentCoroutineContext().ensureActive()
-                // The profile, server or account may have changed without a question since.
-                if (session() !== session) throw CancellationException("The source of the scores changed")
-                if (reply.titles.values.any { it.state.isFinal }) {
-                    hasAnswers = true
-                    synchronized(lock) { session.pauses.remove(source) }
-                }
+                val asked = question.copy(titles = part) { synchronized(lock) { part.any { it in session.shown } } }
+                if (index > 0 && !mayGoOn(asked, index)) continue
+                val reply = askSource(session, source, asked)
                 record(session, reply.titles)
                 part.forEach { title ->
-                    val state = reply.titles[title]?.state
-                    when {
-                        state?.isFinal == true -> Unit
-                        state == MdbListTitleState.PENDING -> pending += title
-                        reply.next == MdbListNextSource.ALWAYS ||
-                            reply.next == MdbListNextSource.OPENED_ONLY && question.opened -> left += title
-                    }
+                    reply.titles[title]?.let { states[title] = it.state }
+                    val isOpen = states[title].let { it == null || it == MdbListTitleState.UNAVAILABLE }
+                    if (isOpen && reply.next.allows(question) && sent.wishes[title]?.isAccepted != true) left += title
                 }
             }
             open = left
             if (open.isEmpty()) break
         }
-        return Result(hasFailed && open.isNotEmpty(), pending, hasAnswers || pending.isNotEmpty())
+        return states
+    }
+
+    /** Asked anew before each question to a later source, as the first answer can have taken long. */
+    private fun mayGoOn(question: MdbListScoresQuestion, index: Int): Boolean =
+        question.isStillWanted() && sources.take(index).all { it.nextNow(question)?.allows(question) != false }
+
+    private fun MdbListNextSource.allows(question: MdbListScoresQuestion): Boolean =
+        this == MdbListNextSource.ALWAYS || this == MdbListNextSource.OPENED_ONLY && question.opened
+
+    private suspend fun askSource(
+        session: Session,
+        source: MdbListScoresSource,
+        question: MdbListScoresQuestion,
+    ): MdbListScoresReply {
+        val failed = MdbListScoresReply(emptyMap(), MdbListNextSource.ALWAYS)
+        val pause = synchronized(lock) { session.pauses[source] }
+        if (question.isForPosters && pause != null && nowEpochMs() < pause.untilEpochMs) return failed
+        ensureCurrent(session)
+        val reply = try {
+            source.ask(question)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            log.w { "A scores request failed for ${question.titles.size} titles" }
+            if (question.isForPosters) {
+                val length = pause?.let { (it.lengthMs * 2).coerceAtMost(MAX_PAUSE_MS) } ?: FIRST_PAUSE_MS
+                synchronized(lock) { session.pauses[source] = Pause(nowEpochMs() + length, length) }
+            }
+            return failed
+        }
+        currentCoroutineContext().ensureActive()
+        ensureCurrent(session)
+        if (reply.titles.values.any { it.state.isFinal }) synchronized(lock) { session.pauses.remove(source) }
+        return reply
+    }
+
+    /** The profile, server or account may have changed without a question since. */
+    private fun ensureCurrent(session: Session) {
+        if (session() !== session) throw CancellationException("The source of the scores changed")
     }
 
     private fun record(session: Session, replies: Map<MdbListTitleRef, MdbListTitleReply>) {

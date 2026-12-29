@@ -24,8 +24,9 @@ class MdbListQuotaTest {
             val list = imdbTitles(first..last).zip(tmdbTitles(first..last, "show")).flatMap { (a, b) -> listOf(a, b) } +
                 imdbTitles(first..last, "show").zip(tmdbTitles(first..last)).flatMap { (a, b) -> listOf(a, b) }
             list.chunked(20).forEach { visible ->
-                device.store.want(visible, list)
+                val shown = showPosters(device.store, visible, list)
                 settle()
+                shown.cancel()
             }
         }
         devices.forEach { scroll(it, 1) }
@@ -42,7 +43,7 @@ class MdbListQuotaTest {
         assertTrue(server.remaining in 398..400, "left: ${server.remaining}")
 
         // The filter bar may still ask.
-        devices[0].store.request(imdbTitles(900_000..900_001))
+        devices[0].request(imdbTitles(900_000..900_001))
         settle()
         assertEquals(2, devices[0].store.scores.value.keys.count { it.id.startsWith("tt90000") })
     }
@@ -119,7 +120,7 @@ class MdbListQuotaTest {
         ask(device, 1)
         now += 599_000
         ask(device, 2)
-        device.store.request(imdbTitles(3..3))
+        device.request(imdbTitles(3..3))
         settle()
         assertTrue(device.store.state.value.failed)
         assertEquals(1, server.questions.size)
@@ -130,7 +131,7 @@ class MdbListQuotaTest {
         now += 1_000
         server.status = 200
         device.store.retry()
-        device.store.request(imdbTitles(3..3))
+        device.request(imdbTitles(3..3))
         settle()
         assertFalse(device.store.state.value.failed)
     }
@@ -189,7 +190,7 @@ class MdbListQuotaTest {
     )
 
     private fun TestScope.ask(device: MdbListTestDevice, id: Int) {
-        device.store.want(imdbTitles(id..id), emptyList())
+        showPosters(device.store, imdbTitles(id..id))
         settle()
     }
 

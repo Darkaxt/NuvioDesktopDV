@@ -8,6 +8,8 @@ internal data class MdbListScoresQuestion(
     val isForPosters: Boolean = false,
     /** The user opened the page of this one title, so its scores should be new. */
     val opened: Boolean = false,
+    /** Whether any of the titles is still shown, for a source that asks a second time. */
+    val isStillWanted: () -> Boolean = { true },
 )
 
 internal enum class MdbListTitleState {
@@ -37,7 +39,7 @@ internal data class MdbListTitleReply(
 /** One provider of numbers, all films or all series: what MDBList can be asked in one question. */
 internal val MdbListTitleRef.kind: Pair<String, String> get() = idProvider to mediaType
 
-/** Which titles without a final answer may go to the next source; pending ones never do. */
+/** Which titles without a final answer may go to the next source, the strictest first; pending ones never do. */
 internal enum class MdbListNextSource { NEVER, OPENED_ONLY, ALWAYS }
 
 internal data class MdbListScoresReply(
@@ -53,6 +55,12 @@ internal data class MdbListScoresReply(
  */
 internal fun interface MdbListScoresSource {
     suspend fun ask(question: MdbListScoresQuestion): MdbListScoresReply
+
+    /**
+     * What the source would say at this moment about titles it has no answer for, without being asked; null when it
+     * can be asked. Another question may have learned of a limit since this one got its answer.
+     */
+    fun nextNow(question: MdbListScoresQuestion): MdbListNextSource? = null
 
     /** Whether one question may hold titles of several kinds now. */
     fun takesMixedKinds(access: MdbListScoresAccess): Boolean = false

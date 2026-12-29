@@ -11,6 +11,7 @@ import io.ktor.utils.io.errors.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -189,7 +190,7 @@ class MdbListServerScoresTest {
         server.entry = { if (it.endsWith("tt2")) ok(it, 64) else without(it, "unavailable") }
         view(device, listOf(title))
         device.store.answer(title, opened = true)
-        device.store.request(listOf(title))
+        device.request(listOf(title))
         settle()
         assertTrue(device.store.state.value.failed)
         now += 599_000
@@ -314,7 +315,7 @@ class MdbListServerScoresTest {
             server.status = status
             view(device, listOf(title))
             assertEquals(1 to 1, asked)
-            assertEquals(pair, device.serverSource.refused.value)
+            assertTrue(device.isRefused(pair))
             now += 3 * MdbListTitleScores.FRESH_MS
             view(device, listOf(title))
             assertEquals(1 to 2, asked)
@@ -347,7 +348,7 @@ class MdbListServerScoresTest {
     fun everyPlaceAsksWhomTheTableNames() = runTest {
         val places = mapOf<String, suspend (MdbListTestDevice) -> Unit>(
             "poster" to { view(it, listOf(title)) },
-            "filter bar" to { it.store.request(listOf(title)) },
+            "filter bar" to { it.request(listOf(title)) },
             "hero" to { it.store.answer(title, opened = false) },
             "title page" to { it.store.answer(title, opened = true) },
         )
@@ -373,14 +374,14 @@ class MdbListServerScoresTest {
         server.status = 503
         mdbList.status = 500
         val device = device()
-        device.store.request(listOf(title))
+        device.request(listOf(title))
         settle()
         assertTrue(device.store.state.value.failed)
         assertEquals(1 to 1, asked)
         now += MdbListServerSource.NO_CONNECTION_MS
         server.status = 200
         device.store.retry()
-        device.store.request(listOf(title))
+        device.request(listOf(title))
         settle()
         assertEquals(2 to 1, asked)
         assertFalse(device.store.state.value.failed)
@@ -408,31 +409,16 @@ class MdbListServerScoresTest {
     }
 
     @Test
-    fun anOlderAnswerOfTheServerNeverReplacesANewerDirectOne() = runTest {
-        val device = device()
-        val gate = CompletableDeferred<Unit>()
-        server.beforeAnswer = { if (it.opened) throw IOException("down") else gate.await() }
-        server.entry = { ok(it, 30, age = 3_600) }
-        view(device, listOf(title))
-        mdbList.score = { 90 }
-        assertEquals(90, device.store.answer(title, opened = true)?.scores?.get("trakt"))
-        gate.complete(Unit)
-        settle()
-        assertEquals(90, device.score())
-        assertEquals(2 to 1, asked)
-    }
-
-    @Test
     fun aPendingAgeRatingHidesTheTitleFromAChildInsteadOfPassingIt() = runTest {
         val device = device()
-        backgroundScope.launch { device.store.showFilterBar() }
+        backgroundScope.launch { device.showFilterBar() }
         server.entry = { if (it.endsWith("tt1")) ok(it, 60, certification = "G") else without(it, "pending") }
         val films = (1..2).map { MetaPreview(id = "tt$it", type = "movie", name = "Film $it") }
         val filter = CatalogFilter(age = CatalogAgeFilter.entries.first { 0 in it.ages && 18 !in it.ages })
         fun filtered() = applyCatalogFilter(
             films, filter, CatalogSortedFacts().of(films, device.store.state.value, now), canLoadFacts = { true },
         )
-        device.store.request(imdbTitles(1..2))
+        device.request(imdbTitles(1..2))
         settle()
         assertEquals(listOf("tt1"), filtered().items.map { it.id })
         assertEquals(listOf("tt2"), filtered().pending.map { it.id })
@@ -451,9 +437,9 @@ class MdbListServerScoresTest {
     @Test
     fun theFilterBarGivesUpAfterTheRepeatsAndAsksNothingOnceItsListWasLeft() = runTest {
         val device = device()
-        val bar = backgroundScope.launch { device.store.showFilterBar() }
+        val bar = backgroundScope.launch { device.showFilterBar() }
         server.entry = { without(it, "pending") }
-        device.store.request(listOf(title))
+        device.request(listOf(title))
         settle()
         advanceTimeBy(43_100)
         runCurrent()
@@ -461,7 +447,7 @@ class MdbListServerScoresTest {
         assertTrue(device.store.state.value.failed)
 
         device.store.retry()
-        device.store.request(listOf(title))
+        device.request(listOf(title))
         settle()
         assertEquals(5 to 0, asked)
         bar.cancel()
@@ -537,7 +523,7 @@ class MdbListServerScoresTest {
         assertEquals(MdbListServerCheck.CONNECTED, check {})
         assertEquals(MdbListServerCheck.CONNECTED, check { server.upstream = "limit" })
         assertEquals(MdbListServerCheck.WRONG_KEY, check { server.status = 401 })
-        assertEquals(pair, source.refused.value)
+        assertEquals(setOf(pair), source.refused.first())
         assertEquals(MdbListServerCheck.NO_MDBLIST_KEY, check { server.status = 404 })
         assertEquals(MdbListServerCheck.NO_MDBLIST_KEY, check { server.upstream = "key_refused" })
         assertEquals(MdbListServerCheck.NOT_REACHABLE, check { server.status = 502 })
@@ -555,7 +541,7 @@ class MdbListServerScoresTest {
         assertEquals(MdbListServerCheck.CONNECTED, check {})
         source.ask(question)
         assertEquals(before + 2, server.questions.size)
-        assertNull(source.refused.value)
+        assertTrue(source.refused.first().isEmpty())
     }
 
     @Test
@@ -591,8 +577,10 @@ class MdbListServerScoresTest {
         titles: List<MdbListTitleRef>,
         around: List<MdbListTitleRef> = emptyList(),
     ) {
-        device.store.want(titles, around)
+        val shown = showPosters(device.store, titles, around)
         settle()
+        shown.cancel()
+        runCurrent()
     }
 
     private fun TestScope.settle() {
