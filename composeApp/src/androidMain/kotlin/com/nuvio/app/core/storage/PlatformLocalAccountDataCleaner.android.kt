@@ -1,8 +1,10 @@
 package com.nuvio.app.core.storage
 
 import android.content.Context
+import com.nuvio.app.features.addons.AddonHttpClientProvider
 
 internal actual object PlatformLocalAccountDataCleaner {
+    /** AccountStoresTest fails for a name that is neither here nor in [staysOnTheDevice]. */
     private val preferenceNames = listOf(
         "episode_shuffle",
         "nuvio_addons",
@@ -44,6 +46,43 @@ internal actual object PlatformLocalAccountDataCleaner {
         "nuvio_collections",
         "nuvio_plugins",
         "nuvio_member_access",
+        "nuvio_tmdb_settings",
+        "nuvio_rpdb_settings",
+        "nuvio_custom_poster_url",
+        "nuvio_search_history",
+        "nuvio_card_depth_style",
+        "nuvio_meta_screen_settings",
+        "nuvio_season_view_mode",
+        "nuvio_autosync_settings",
+        "nuvio_trakt_comments",
+        "nuvio_trakt_sync",
+        "nuvio_trakt_episode_mappings",
+        // What was watched, and how.
+        "nuvio_audio_sync",
+        "nuvio_binge_group_cache",
+        "nuvio_player_track_preferences",
+        "nuvio_resume_prompt",
+        // Their owners clear these too, with what they have in memory.
+        "nuvio_server_title_numbers",
+        "nuvio_servers",
+        "usenet_indexer_state",
+        "usenet_source_stats",
+        "usenet_sources",
+        "usenet_startup_diagnostics",
+        "usenet_unplayable_releases",
+    )
+
+    /** What belongs to the device, with the reason. */
+    internal val staysOnTheDevice = mapOf(
+        "app_icon_settings" to "the launcher shows the icon, whoever is signed in",
+        "nuvio_audio_sync_settings" to "how much this device may read and compute, for all profiles",
+        "nuvio_download_live_notifications" to "the notifications of the downloads below",
+        "nuvio_downloads" to "the files are on the device, and without the list nobody finds or deletes them",
+        "nuvio_sentry_settings" to "the consent to crash reports is the device's",
+        "nuvio_sync_client_identity" to "a random name of this installation, not of an account",
+        "nuvio_updater" to "the updates of the app",
+        "server_configuration" to "the server to sign in to, chosen before there is an account",
+        "usenet_performance" to "the engine's limits on this device, for all profiles",
     )
 
     private var appContext: Context? = null
@@ -61,5 +100,7 @@ internal actual object PlatformLocalAccountDataCleaner {
                 .apply()
         }
         context.filesDir.resolve("nuvio_plugin_scrapers").deleteRecursively()
+        // The addresses of addons can hold their keys.
+        runCatching { AddonHttpClientProvider.get().cache?.evictAll() }
     }
 }

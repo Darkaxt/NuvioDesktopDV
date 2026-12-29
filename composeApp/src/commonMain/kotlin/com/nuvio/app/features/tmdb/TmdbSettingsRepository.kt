@@ -37,6 +37,13 @@ object TmdbSettingsRepository {
         loadFromDisk()
     }
 
+    /** The next use loads every setting anew. */
+    fun clearLocalState() {
+        hasLoaded = false
+        apiKey = ""
+        _uiState.value = TmdbSettings()
+    }
+
     fun snapshot(): TmdbSettings {
         ensureLoaded()
         return _uiState.value
