@@ -113,6 +113,13 @@ An `ok` or `none` entry is at most a day old, apart from the older scores named 
 "certified" for Rotten Tomatoes), `certification` (the age rating, or null when MDBList has none) and nothing else of MDBList's answer.
 At the top: `upstream`: `ok`, `limit`, `unreachable` or `key_refused`, and `retry_after` in seconds.
 
+**Form.** `{"titles": [{"title": "imdb:movie:tt0111161", "state": "ok", "age": 120, "ratings": [{"source": "tomatoes", "value": 89, "score": 89,
+"certified": true}], "certification": "R"}, {"title": "tmdb:show:1429", "state": "pending"}], "upstream": "ok", "retry_after": 0}`: one entry per
+title asked, in the same order, with MDBList's own source names; value or score can be null. `age`, `ratings` and `certification` are missing
+where there is nothing older to show. When only the reserve for opened titles is left, `upstream` stays `ok`, other missing titles are `unavailable` and
+`retry_after` runs until the reset: the app holds back posters for that time, never an opened title. An opened title that cannot be asked anew
+is `ok` with its true age. A question outside this agreement gets 422; the app treats that as 5xx.
+
 **Age.** Each device turns `age` into its own time. An answer, from wherever, replaces a stored one only if it is newer, and never makes it
 younger than it is. `pending` and `unavailable` are never stored as "no scores" or as "no age rating".
 
