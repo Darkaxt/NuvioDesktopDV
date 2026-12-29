@@ -25,10 +25,6 @@ class PlayerBadgeOrderTest {
         )
         val shown = orderPlayerBadges(matched)
         assertEquals(listOf("4K", "DV", "REMUX", "HEVC", "IMAX", "Atmos", "7.1", "EN"), shown.map { it.name })
-        assertEquals(
-            listOf("video", "video", "video", "video", "video", "audio", "audio", "audio"),
-            shown.map { playerBadgeSection(it) },
-        )
     }
 
     @Test
@@ -41,6 +37,5 @@ class PlayerBadgeOrderTest {
             ),
         )
         assertEquals(listOf("HEVC", "IMAX", "AAC"), shown.map { it.name })
-        assertEquals(listOf("video", "video", "audio"), shown.map { playerBadgeSection(it) })
     }
 }

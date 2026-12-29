@@ -285,11 +285,41 @@ test("labels whose art loads late still all show", async t => {
   assert.ok(await clipped() <= 1, `${await clipped()}`);
 });
 
+test("only labels with the same gap between all of them, also when a picture fails to load", async t => {
+  const page = await player(t, { viewport: { width: 1920, height: 1080 } });
+  await page.route("https://badges.test/**", route => route.request().url().endsWith("/good.svg")
+    ? route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="22"/>' })
+    : route.abort());
+  // As the app sends them: video, then audio. A failed picture without a name leaves nothing behind.
+  await page.evaluate(() => window.playerControls({ badgeImageHeight: 22, badges: [
+    { name: "1080p", tagStyle: "filled", tagColor: "#334155" },
+    { name: "HEVC", imageUrl: "https://badges.test/good.svg" },
+    { name: "", imageUrl: "https://badges.test/missing.svg" },
+    { name: "Atmos", imageUrl: "https://badges.test/missing.svg" },
+    { name: "", imageUrl: "https://badges.test/missing.svg" },
+    { name: "ENGLISH", tagStyle: "filled", tagColor: "#334155" },
+  ] }));
+  await page.waitForFunction(() => document.getElementById("playerBadges").children.length === 4 &&
+    [...document.querySelectorAll(".player-badge img")].every(image => image.naturalWidth > 0));
+  const { labels, gap } = await page.locator("#playerBadges").evaluate(el => ({
+    gap: parseFloat(getComputedStyle(el).columnGap),
+    labels: [...el.children].map(child => {
+      const { left, right } = child.getBoundingClientRect();
+      return { name: child.textContent || child.querySelector("img").alt, isLabel: child.classList.contains("player-badge"), left, right };
+    }),
+  }));
+  assert.deepEqual(labels.map(label => label.name), ["1080p", "HEVC", "Atmos", "ENGLISH"]);
+  assert.ok(labels.every(label => label.isLabel));
+  for (let i = 1; i < labels.length; i++) {
+    assert.ok(Math.abs(labels[i].left - labels[i - 1].right - gap) < 0.1, JSON.stringify([gap, labels]));
+  }
+});
+
 test("the media labels sit at the top left, grow with the window and keep clear of the buttons", async t => {
   const page = await player(t, { viewport: { width: 3440, height: 1440 } });
   const names = ["1080p", "12-BIT", "WEB", "AVC", "AAC", "2.0", "ENGLISH"];
-  await page.evaluate(names => window.playerControls({ title: "Title", badgeImageHeight: 22, badges: names.map((name, i) => ({
-    name, tagStyle: "filled", tagColor: "#334155", section: i < 4 ? "video" : "audio",
+  await page.evaluate(names => window.playerControls({ title: "Title", badgeImageHeight: 22, badges: names.map(name => ({
+    name, tagStyle: "filled", tagColor: "#334155",
   })) }), names);
   const box = selector => page.locator(selector).first().evaluate(el => {
     const { left, top, right, bottom, height } = el.getBoundingClientRect();

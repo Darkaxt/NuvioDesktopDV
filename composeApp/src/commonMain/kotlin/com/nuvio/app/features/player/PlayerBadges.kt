@@ -84,13 +84,6 @@ private val playerVideoSlots = listOf(
 )
 private val playerAudioSlots = listOf(StreamBadgeSlot.AUDIO, StreamBadgeSlot.CHANNELS, StreamBadgeSlot.LANG)
 
-/** "video" or "audio" for a badge the player shows, null for one it leaves out. */
-internal fun playerBadgeSection(badge: StreamBadge): String? = when (playerSlotOf(badge.group)) {
-    in playerVideoSlots -> "video"
-    in playerAudioSlots -> "audio"
-    else -> null
-}
-
 /**
  * The card slot, except that a codec group naming audio ("Audio codec") is the audio slot: the cards
  * match codec before audio, which would put an audio codec among the video facts here.
