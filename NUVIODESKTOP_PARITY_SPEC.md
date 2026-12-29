@@ -1,6 +1,14 @@
 # NuvioDesktop Personal Fork Parity Specification
 
 
+## 2026-12-29 Anime reviews, own score labels, scores server, version numbers without a word -> 0.1.45.64
+- #151 (docs/ANIME_REVIEWS_SPEC.md): reviews from AniList and MyAnimeList beside Trakt's comments. The numbers come from a public list kept on the device (#184), as the lookup service answered every question with one title.
+- #153 (docs/POSTER_SCORES_SPEC.md, stages 1 to 3): score labels drawn by the app, one store for all scores, the shared scores server. #152: outdated rating posters are fetched again.
+- #166: versions are <upstream>.<n>; the release title keeps the old form `0.1.45-nuviodv.64` for installed apps up to .63. #167: no line between the player's labels. #185, #187: a sign-out forgets everything, each time.
+- Tests: GitHub run 52624803775 at 4ce39c29c 3386/0 (20 skipped); live anime run 52611107318 (Frieren 31 reviews by IMDb and by TMDB number). Keys in the diff: 0. No app run.
+- Audited by Astra at 4ce39c29c: AUTHORIZE after six rounds (26 findings fixed, 0 declined, deferred #187 #188 to the next version).
+- Bump b476e3051 (0.1.45.64, VERSION_CODE 114). Publish run 52626609296 (Windows only) success, upgrade test passed; normal Latest release and first in the list, targeting b476e3051; ProductVersion 1.2.114; MSI sha256 fc59e8415e44973b96c4c26042410dadd3e07e723c2c3e7bb5684d42da9e89f5 matches SHA256SUMS. Packaged AppVersionConfig 0.1.45.64, five config classes present, updater references NuvioDesktopDV.
+
 ## 2026-12-28 Media labels larger, at the top left of the player -> 0.1.45-nuviodv.63
 - The labels are in the header, level with the buttons, at 30 px art at 1080p and 40 px at 1440p (22 px before) times the badge size setting. Those that do not fit beside the buttons get lines of their own; lines that would reach the Skip button or the title are left out. Hidden with the controls, the info panel, errors, picture in picture and the parental guide.
 - Below 1400 px the party pill starts at the left, clear of the buttons (older bug). The player page tests now run in the Desktop test workflow.
