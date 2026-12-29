@@ -7,17 +7,17 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withTimeoutOrNull
 
 internal data class MdbListScoresState(
     /** Counts the accounts and profiles in use one after the other; scores belong to one of them. */
@@ -33,7 +33,7 @@ internal data class MdbListScoresState(
  * A session is one profile with one credential: its end cancels its questions and drops their answers.
  */
 internal class MdbListScoresStore(
-    /** Asked in this order: the next one when the one before fails or takes longer than [SOURCE_WAIT_MS]. */
+    /** Asked in this order; each says with its answer whether the next one may be asked. */
     private val sources: List<MdbListScoresSource>,
     private val disk: MdbListScoresDisk,
     private val scope: CoroutineScope,
@@ -57,7 +57,13 @@ internal class MdbListScoresStore(
         var isScheduled = false
         var pausedUntil = 0L
         var pauseMs = FIRST_PAUSE_MS
+
+        /** The last word of the sources that must not be asked for a while. */
+        val held = mutableMapOf<MdbListScoresSource, MdbListScoresReply>()
     }
+
+    /** [UNANSWERED]: some titles have no answer now, though nothing broke. */
+    private enum class Outcome { ANSWERED, UNANSWERED, FAILED }
 
     private val log = Logger.withTag("MdbListScores")
     private val lock = SynchronizedObject()
@@ -90,26 +96,24 @@ internal class MdbListScoresStore(
             publish(current.copy(isLoading = true))
         }
         session.scope.launch {
-            val failed = try {
-                session.loaded.join()
-                session.questions.withLock {
-                    titles.distinct().filter(::isNeeded).groupBy { it.copy(id = "") }.values
-                        .flatMap { it.chunked(MAX_BATCH_SIZE) }
-                        .forEach { ask(session, it, isForPosters = false) }
-                }
-                false
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                log.w { "Scores request failed for ${titles.size} titles of a filtered list" }
-                true
-            }
+            session.loaded.join()
+            val failed = session.questions.withLock { askForFilter(session, titles) }
             synchronized(lock) {
                 if (session === this@MdbListScoresStore.session) {
                     publish(_state.value.copy(isLoading = false, failed = failed))
                 }
             }
         }
+    }
+
+    /** True when titles are left without a fresh answer; the filter bar would ask for them again at once. */
+    private suspend fun askForFilter(session: Session, titles: List<MdbListTitleRef>): Boolean {
+        titles.distinct().filter(::isNeeded).groupBy { it.copy(id = "") }.values
+            .flatMap { it.chunked(MAX_BATCH_SIZE) }
+            .forEach { batch ->
+                if (ask(session, MdbListScoresQuestion(batch, session.credential)) == Outcome.FAILED) return true
+            }
+        return titles.any(::isNeeded)
     }
 
     fun retry() = synchronized(lock) { publish(_state.value.copy(failed = false)) }
@@ -122,7 +126,7 @@ internal class MdbListScoresStore(
         askedAtEpochMs: Long,
     ) {
         val session = session()?.takeIf { it.credential == credential } ?: return
-        record(session, asked, answers, askedAtEpochMs)
+        record(session, answers.repliesTo(asked, askedAtEpochMs))
     }
 
     /** Follows a change of profile, key or account that nobody asked a question after yet. */
@@ -214,82 +218,64 @@ internal class MdbListScoresStore(
             val questions = (titles.size + MAX_BATCH_SIZE - 1) / MAX_BATCH_SIZE
             (titles + aroundByKind[kind].orEmpty()).distinct().take(questions * MAX_BATCH_SIZE)
                 .chunked(MAX_BATCH_SIZE)
-                .forEach { if (!askForPosters(session, it)) return }
+                .forEach { batch ->
+                    if (nowEpochMs() < session.pausedUntil) return
+                    when (ask(session, MdbListScoresQuestion(batch, session.credential, isForPosters = true))) {
+                        Outcome.ANSWERED -> session.pauseMs = FIRST_PAUSE_MS
+                        Outcome.UNANSWERED -> Unit
+                        Outcome.FAILED -> {
+                            session.pausedUntil = nowEpochMs() + session.pauseMs
+                            session.pauseMs = (session.pauseMs * 2).coerceAtMost(MAX_PAUSE_MS)
+                        }
+                    }
+                }
         }
     }
 
-    /** False when posters have to wait: no source has a request to spare, or the last question failed. */
-    private suspend fun askForPosters(session: Session, titles: List<MdbListTitleRef>): Boolean {
-        if (nowEpochMs() < session.pausedUntil) return false
-        try {
-            ask(session, titles, isForPosters = true)
-            session.pausedUntil = 0
-            session.pauseMs = FIRST_PAUSE_MS
-            return true
-        } catch (error: CancellationException) {
-            throw error
-        } catch (_: MdbListSourceClosedException) {
-            return false
-        } catch (error: Exception) {
-            log.w { "Scores request failed for ${titles.size} posters" }
-            session.pausedUntil = nowEpochMs() + session.pauseMs
-            session.pauseMs = (session.pauseMs * 2).coerceAtMost(MAX_PAUSE_MS)
-            return false
-        }
-    }
-
-    /** [titles] are of one kind. Asks the sources in their order until one answers. */
-    private suspend fun ask(session: Session, titles: List<MdbListTitleRef>, isForPosters: Boolean) {
-        val question = MdbListScoresQuestion(
-            idProvider = titles.first().idProvider,
-            mediaType = titles.first().mediaType,
-            ids = titles.map { it.id },
-            credential = session.credential,
-            isForPosters = isForPosters,
-        )
-        var failure: Exception? = null
-        sources.forEachIndexed { index, source ->
-            val askedAt = nowEpochMs()
-            val answers = try {
-                val asked = session.scope.async { runCatching { parseMdbListTitleAnswers(source.ask(question).body) } }
-                // An open connection may not react to its end, so only the wait for it is limited.
-                val answer = if (index == sources.lastIndex) asked.await() else withTimeoutOrNull(SOURCE_WAIT_MS) { asked.await() }
-                if (answer == null) asked.cancel()
-                answer?.getOrThrow() ?: throw MdbListApiException(code = "source_timeout")
+    /** Asks the sources in their order, as far as each one lets its open titles go to the next. */
+    private suspend fun ask(session: Session, question: MdbListScoresQuestion): Outcome {
+        var open = question.titles
+        var hasFailed = false
+        for (source in sources) {
+            val held = session.held[source]?.takeIf { nowEpochMs() < (it.notBeforeEpochMs ?: 0) }
+            val reply = held ?: try {
+                source.ask(question.copy(titles = open))
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                if (failure == null || failure is MdbListSourceClosedException) failure = error
-                return@forEachIndexed
+                log.w { "A scores request failed for ${open.size} titles" }
+                hasFailed = true
+                continue
             }
-            // The profile or account may have changed without a question since.
-            if (session() !== session) throw CancellationException("MDBList account changed")
-            record(session, titles, answers, askedAt)
-            return
+            if (held == null) {
+                currentCoroutineContext().ensureActive()
+                // The profile or account may have changed without a question since.
+                if (session() !== session) throw CancellationException("MDBList account changed")
+                if (reply.notBeforeEpochMs != null) session.held[source] = reply.copy(titles = emptyMap())
+                record(session, reply.titles)
+                open = open.filterNot { reply.titles[it]?.state?.isFinal == true }
+                if (open.isEmpty()) return Outcome.ANSWERED
+            }
+            val mayGoOn = when (reply.next) {
+                MdbListNextSource.NEVER -> false
+                MdbListNextSource.OPENED_ONLY -> question.opened
+                MdbListNextSource.ALWAYS -> true
+            }
+            if (!mayGoOn) break
         }
-        throw failure ?: MdbListSourceClosedException()
+        return if (hasFailed) Outcome.FAILED else Outcome.UNANSWERED
     }
 
-    private fun record(
-        session: Session,
-        asked: List<MdbListTitleRef>,
-        answers: List<MdbListTitleAnswer>,
-        askedAt: Long,
-    ) {
-        val kind = asked.firstOrNull() ?: return
-        val byId = answers.associateBy { it.ids[kind.idProvider] }
-        // A title MDBList does not know is remembered without scores, so it is not asked again.
-        val found = asked.associateWithTo(LinkedHashMap()) { ref ->
-            byId[ref.id]?.scores(askedAt) ?: MdbListTitleScores(askedAtEpochMs = askedAt)
-        }
+    private fun record(session: Session, replies: Map<MdbListTitleRef, MdbListTitleReply>) {
         var all = emptyMap<MdbListTitleRef, MdbListTitleScores>()
         val isCurrent = change(session) { known ->
-            // The same title can be known by its other number, from another list.
-            answers.forEach { answer ->
-                answer.ids.forEach { (provider, id) ->
-                    val ref = kind.copy(idProvider = provider, id = id)
-                    if (ref !in found && ref in known) found[ref] = answer.scores(askedAt)
-                }
+            val found = LinkedHashMap<MdbListTitleRef, MdbListTitleScores>()
+            replies.forEach { (ref, reply) ->
+                // Pending or unavailable without older scores says nothing about the title.
+                val scores = reply.scores ?: return@forEach
+                // The same title can be known by its other number, from another list.
+                reply.otherRefs.forEach { if (it in known && it !in replies) found[it] = scores }
+                found[ref] = scores
             }
             known.withAnswers(found, nowEpochMs()).also { all = it }
         }
@@ -298,12 +284,9 @@ internal class MdbListScoresStore(
         }
     }
 
-    private fun MdbListTitleAnswer.scores(askedAt: Long) = MdbListTitleScores(scores, ageRating, askedAt)
-
     companion object {
         const val MAX_BATCH_SIZE = 200
         const val JOIN_MS = 300L
-        const val SOURCE_WAIT_MS = 3_000L
         const val FIRST_PAUSE_MS = 60_000L
         const val MAX_PAUSE_MS = 60 * 60_000L
     }

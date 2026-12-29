@@ -156,13 +156,14 @@ class MdbListQuotaTest {
         val source = MdbListDirectSource(MdbListRatingsClient(api, harness.store), quota, harness.store::quotaAccounts)
         harness.connected()
         val credential = MdbListRatingsCredential.Account(harness.store.scope())
-        val question = MdbListScoresQuestion("imdb", "movie", listOf("tt1"), credential, isForPosters = true)
+        val question = MdbListScoresQuestion(imdbTitles(1..1), credential, isForPosters = true)
 
         // A call of the library names what is left; the user is not known yet.
         harness.reply(headers = limits(300))
         api.get("/lists/user")
         assertFalse(quota.allowsPosters(harness.store.quotaAccounts(credential)))
-        expectMdbListFailure<MdbListSourceClosedException> { source.ask(question) }
+        assertEquals(MdbListTitleState.UNAVAILABLE, source.ask(question).titles.values.single().state)
+        assertEquals(1, harness.engine.requests.size)
 
         harness.reply(body = """{"user_id":42}""", headers = limits(299))
         api.refreshUser()
@@ -170,7 +171,7 @@ class MdbListQuotaTest {
         assertEquals(MdbListQuota.userAccount(42), accounts.first())
         assertFalse(quota.allowsPosters(accounts))
         harness.reply(body = "[]", headers = limits(298))
-        assertEquals("[]", source.ask(question.copy(isForPosters = false)).body)
+        assertEquals(MdbListTitleState.NONE, source.ask(question.copy(isForPosters = false)).titles.values.single().state)
         harness.reply(headers = limits(900))
         api.get("/lists/user")
         assertTrue(quota.allowsPosters(accounts))

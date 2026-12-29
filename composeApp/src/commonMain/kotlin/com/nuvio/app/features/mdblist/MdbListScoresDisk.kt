@@ -56,11 +56,11 @@ internal class MdbListScoresDisk(
 
     private fun write(accounts: Map<String, Map<MdbListTitleRef, MdbListTitleScores>>) {
         val kept = accounts.flatMap { (account, titles) -> titles.map { account to it } }
-            .sortedByDescending { (_, title) -> title.value.askedAtEpochMs }
+            .sortedByDescending { (_, title) -> title.value.givenAtEpochMs }
             .take(maxTitles)
             .groupBy({ it.first }) { (_, title) ->
                 val (ref, scores) = title
-                StoredTitle(ref.encode(), scores.askedAtEpochMs, scores.scores, scores.ageRating)
+                StoredTitle(ref.encode(), scores.givenAtEpochMs, scores.scores, scores.ageRating)
             }
         runCatching { storage.write(MdbListScoresStorage.TITLES, json.encodeToString(kept)) }
             .onFailure { log.w { "Scores could not be saved" } }

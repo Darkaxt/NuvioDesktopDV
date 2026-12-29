@@ -3,7 +3,6 @@ package com.nuvio.app.features.mdblist
 import io.ktor.utils.io.errors.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -93,7 +92,7 @@ class MdbListScoresStoreTest {
         assertEquals(mapOf("imdb" to 87), second.store.scores.value[row[0]]?.scores)
         gate.complete(Unit)
         settle()
-        assertEquals(now, second.store.scores.value[row[0]]?.askedAtEpochMs)
+        assertEquals(now, second.store.scores.value[row[0]]?.givenAtEpochMs)
     }
 
     @Test
@@ -122,7 +121,7 @@ class MdbListScoresStoreTest {
         server.beforeAnswer = {}
         now += MdbListScoresStore.FIRST_PAUSE_MS
         offline.store.want(row, row); settle()
-        assertEquals(now, offline.store.scores.value[row[0]]?.askedAtEpochMs)
+        assertEquals(now, offline.store.scores.value[row[0]]?.givenAtEpochMs)
     }
 
     @Test
@@ -242,53 +241,132 @@ class MdbListScoresStoreTest {
     }
 
     @Test
-    fun theNextSourceIsAskedWhenTheFirstFailsOrIsSlow() = runTest {
-        val asked = mutableListOf<String>()
-        var first: suspend () -> MdbListHttpResponse = { answer(60) }
-        var second: suspend () -> MdbListHttpResponse = { answer(70) }
-        val store = device().store(
-            listOf(
-                MdbListScoresSource { asked += "first"; first() },
-                MdbListScoresSource { asked += "second"; second() },
-            ),
-        )
-        suspend fun ask(id: Int): Int? {
-            val title = imdbTitles(id..id)
-            store.want(title, title)
-            settle()
-            return store.scores.value[title[0]]?.scores?.get("trakt")
+    fun theFirstSourceDecidesWhetherTheNextOneIsAsked() = runTest {
+        val sources = TwoSources(this)
+        assertEquals(60, sources.show(1))
+        assertEquals(listOf("first"), sources.asked)
+
+        sources.first = { throw IOException("down") }
+        assertEquals(70, sources.show(2))
+        for ((next, expected) in listOf(
+            MdbListNextSource.ALWAYS to 70, MdbListNextSource.NEVER to null, MdbListNextSource.OPENED_ONLY to null,
+        )) {
+            sources.first = { reply(it, MdbListTitleState.UNAVAILABLE, null, next) }
+            assertEquals(expected, sources.show(10 + next.ordinal), "$next")
         }
-        assertEquals(60, ask(1))
-        assertEquals(listOf("first"), asked)
-
-        first = { throw IOException("down") }
-        assertEquals(70, ask(2))
-        first = { MdbListHttpResponse(200, "no json") }
-        assertEquals(70, ask(3))
-        first = { throw MdbListSourceClosedException() }
-        assertEquals(70, ask(4))
-        assertEquals(listOf("first", "second", "first", "second", "first", "second"), asked.drop(1))
-
-        first = { awaitCancellation() }
-        assertNull(ask(5))
-        advanceTimeBy(MdbListScoresStore.SOURCE_WAIT_MS)
-        runCurrent()
-        assertEquals(70, store.scores.value[imdbTitles(5..5)[0]]?.scores?.get("trakt"))
-
-        // Only a real failure makes posters pause.
-        first = { throw MdbListSourceClosedException() }
-        second = { throw MdbListSourceClosedException() }
-        assertNull(ask(6))
-        second = { answer(75) }
-        assertEquals(75, ask(6))
+        assertEquals(listOf("first", "second", "first", "second", "first", "first"), sources.asked.drop(1))
     }
 
-    private fun answer(score: Int) = MdbListHttpResponse(
-        200,
-        (1..9).joinToString(",", "[", "]") {
-            """{"ids":{"imdb":"tt$it"},"ratings":[{"source":"trakt","value":$score}]}"""
-        },
-    )
+    @Test
+    fun onlyTheTitlesLeftOpenGoToTheNextSource() = runTest {
+        val sources = TwoSources(this)
+        sources.first = { question ->
+            val (known, open) = question.titles.partition { it.id == "tt1" }
+            MdbListScoresReply(
+                known.associateWith { MdbListTitleReply(MdbListTitleState.OK, scores(60)) } +
+                    open.drop(1).associateWith { MdbListTitleReply(MdbListTitleState.PENDING) },
+                MdbListNextSource.ALWAYS,
+            )
+        }
+        val row = imdbTitles(1..3)
+        sources.store.want(row, row)
+        settle()
+        assertEquals(listOf(row, row.drop(1)), sources.questions)
+        assertEquals(listOf(60, 70, 70), row.map { sources.store.scores.value[it]?.scores?.get("trakt") })
+    }
+
+    @Test
+    fun aSourceIsLeftAloneUntilTheTimeItNamed() = runTest {
+        val sources = TwoSources(this)
+        val end = now + 5_000
+        sources.first = { reply(it, MdbListTitleState.UNAVAILABLE, null, MdbListNextSource.NEVER, end) }
+        assertNull(sources.show(1))
+        assertNull(sources.show(1))
+        assertEquals(listOf("first"), sources.asked)
+        now = end
+        sources.first = { reply(it, MdbListTitleState.UNAVAILABLE, null, MdbListNextSource.ALWAYS, end + 5_000) }
+        assertEquals(70, sources.show(1))
+        assertEquals(70, sources.show(2))
+        assertEquals(listOf("first", "first", "second", "second"), sources.asked)
+    }
+
+    @Test
+    fun pendingAndUnavailableAreNeverKeptAsNoScores() = runTest {
+        val sources = TwoSources(this)
+        val row = imdbTitles(1..1)
+        val old = scores(50, now - 2 * MdbListTitleScores.FRESH_MS)
+        for (state in listOf(MdbListTitleState.PENDING, MdbListTitleState.UNAVAILABLE)) {
+            sources.first = { reply(it, state, null, MdbListNextSource.NEVER) }
+            assertNull(sources.show(1))
+            assertTrue(sources.store.scores.value.isEmpty())
+        }
+        // The filter bar offers its retry instead of asking in a loop.
+        sources.store.request(row)
+        settle()
+        assertTrue(sources.store.state.value.failed)
+        sources.store.retry()
+
+        sources.first = { reply(it, MdbListTitleState.PENDING, old, MdbListNextSource.NEVER) }
+        assertEquals(50, sources.show(1))
+        assertEquals(old, sources.store.scores.value[row[0]])
+        val asked = sources.asked.size
+        sources.first = { reply(it, MdbListTitleState.PENDING, null, MdbListNextSource.NEVER) }
+        assertEquals(50, sources.show(1))
+        assertEquals(asked + 1, sources.asked.size)
+
+        sources.first = { reply(it, MdbListTitleState.NONE, MdbListTitleScores(givenAtEpochMs = now), MdbListNextSource.NEVER) }
+        assertNull(sources.show(1))
+        assertEquals("PG-13", sources.store.scores.value[row[0]]?.ageRating)
+    }
+
+    @Test
+    fun theTimeMdbListGaveTheScoresDecidesNotTheTimeTheyArrived() = runTest {
+        val sources = TwoSources(this)
+        val hour = 60 * 60_000L
+        sources.first = { reply(it, MdbListTitleState.OK, scores(60, now - 23 * hour), MdbListNextSource.NEVER) }
+        assertEquals(60, sources.show(1))
+        now += hour
+        // A day old by now, so it is asked again; an even older answer changes nothing.
+        sources.first = { reply(it, MdbListTitleState.OK, scores(40, now - 25 * hour), MdbListNextSource.NEVER) }
+        assertEquals(60, sources.show(1))
+        sources.first = { reply(it, MdbListTitleState.OK, scores(80, now - hour), MdbListNextSource.NEVER) }
+        assertEquals(80, sources.show(1))
+        assertEquals(3, sources.asked.size)
+    }
+
+    private inner class TwoSources(private val test: TestScope) {
+        val asked = mutableListOf<String>()
+        val questions = mutableListOf<List<MdbListTitleRef>>()
+        var first: suspend (MdbListScoresQuestion) -> MdbListScoresReply =
+            { reply(it, MdbListTitleState.OK, scores(60), MdbListNextSource.NEVER) }
+        val store = test.device().store(
+            listOf(
+                MdbListScoresSource { asked += "first"; questions += it.titles; first(it) },
+                MdbListScoresSource {
+                    asked += "second"
+                    questions += it.titles
+                    reply(it, MdbListTitleState.OK, scores(70), MdbListNextSource.ALWAYS)
+                },
+            ),
+        )
+
+        fun show(id: Int): Int? {
+            val title = imdbTitles(id..id)
+            store.want(title, title)
+            test.settle()
+            return store.scores.value[title[0]]?.scores?.get("trakt")
+        }
+    }
+
+    private fun scores(score: Int, givenAt: Long = now) = MdbListTitleScores(mapOf("trakt" to score), "PG-13", givenAt)
+
+    private fun reply(
+        question: MdbListScoresQuestion,
+        state: MdbListTitleState,
+        scores: MdbListTitleScores?,
+        next: MdbListNextSource,
+        notBefore: Long? = null,
+    ) = MdbListScoresReply(question.titles.associateWith { MdbListTitleReply(state, scores) }, next, notBefore)
 
     private fun TestScope.device() = MdbListTestDevice(backgroundScope, server, { now })
 

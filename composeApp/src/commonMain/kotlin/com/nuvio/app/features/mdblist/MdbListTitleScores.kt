@@ -13,11 +13,12 @@ internal data class MdbListTitleRef(
 internal data class MdbListTitleScores(
     val scores: Map<String, Int> = emptyMap(),
     val ageRating: String? = null,
-    val askedAtEpochMs: Long,
+    /** When MDBList gave this answer; never later than that. */
+    val givenAtEpochMs: Long,
 ) {
     /** A time ahead of the clock means that the clock was set back; such an answer is asked for again. */
     fun isFresh(nowEpochMs: Long): Boolean =
-        nowEpochMs - askedAtEpochMs in -CLOCK_TOLERANCE_MS until FRESH_MS
+        nowEpochMs - givenAtEpochMs in -CLOCK_TOLERANCE_MS until FRESH_MS
 
     companion object {
         const val FRESH_MS = 24 * 60 * 60_000L
@@ -25,7 +26,7 @@ internal data class MdbListTitleScores(
     }
 }
 
-/** Adds [answers]; an answer to an older question never replaces a newer one. */
+/** Adds [answers]; an older answer never replaces a newer one. */
 internal fun Map<MdbListTitleRef, MdbListTitleScores>.withAnswers(
     answers: Map<MdbListTitleRef, MdbListTitleScores>,
     nowEpochMs: Long,
@@ -34,8 +35,8 @@ internal fun Map<MdbListTitleRef, MdbListTitleScores>.withAnswers(
     val merged = toMutableMap()
     answers.forEach { (ref, answer) ->
         val known = merged[ref]
-        val isNewer = known == null || answer.askedAtEpochMs >= known.askedAtEpochMs ||
-            known.askedAtEpochMs > nowEpochMs + MdbListTitleScores.CLOCK_TOLERANCE_MS
+        val isNewer = known == null || answer.givenAtEpochMs >= known.givenAtEpochMs ||
+            known.givenAtEpochMs > nowEpochMs + MdbListTitleScores.CLOCK_TOLERANCE_MS
         // A known age rating stays: the filter for children's profiles depends on it.
         if (isNewer) merged[ref] = answer.copy(ageRating = answer.ageRating ?: known?.ageRating)
     }

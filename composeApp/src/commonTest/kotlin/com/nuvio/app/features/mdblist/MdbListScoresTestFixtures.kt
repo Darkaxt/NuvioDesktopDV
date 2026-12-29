@@ -71,7 +71,7 @@ internal class MdbListTestDevice(
     val quota = MdbListQuota(storage, clock)
     private val http = MdbListKeyHttp(quota) { _, url, body -> server.answer(url, body) }
     private val client = MdbListRatingsClient(harness.api, harness.store, getText = http::get, post = http::post)
-    val direct = MdbListDirectSource(client, quota, harness.store::quotaAccounts)
+    val direct = MdbListDirectSource(client, quota, harness.store::quotaAccounts, clock)
     val store = store(listOf(direct), maxTitles)
 
     fun store(sources: List<MdbListScoresSource>, maxTitles: Int = 5_000) = MdbListScoresStore(
