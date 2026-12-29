@@ -1,6 +1,6 @@
 package com.nuvio.app.features.addons
 
-import com.nuvio.app.features.comments.ArmEntry
+import com.nuvio.app.features.comments.AnimeEntry
 import com.nuvio.app.features.comments.CommentsRepositoryImpl
 import com.nuvio.app.features.comments.ResolvedAnimeIds
 import com.nuvio.app.features.comments.SourceReviewsPage
@@ -96,7 +96,7 @@ class HttpRequestCancelTest {
                     request(server.url)
                     TraktCommentsPage(emptyList(), 1, 0, 0)
                 },
-                resolveAnimeIds = { ResolvedAnimeIds(listOf(ArmEntry(anilist = 10))) },
+                resolveAnimeIds = { _, _ -> ResolvedAnimeIds(listOf(AnimeEntry(anilist = 10))) },
                 fetchAniList = { _, _ -> SourceReviewsPage(listOf(ready)) },
                 sourceTimeoutMs = 1_000,
             )

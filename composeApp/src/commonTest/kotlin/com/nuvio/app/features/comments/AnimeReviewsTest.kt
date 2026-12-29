@@ -70,77 +70,19 @@ class AnimeReviewsTest {
     }
 
     @Test
-    fun tmdbSeasonLinksNeverMatchFilmsAndRealFilmMatches() {
-        // Real ARM shape for themoviedb?id=1429 (Attack on Titan TV show; TMDB movie 1429 is "25th Hour").
-        val aotEntries = listOf(
-            ArmEntry(anilist = 16498, myanimelist = 16498, imdb = "tt2560140", themoviedb = 1429, media = "TV", tmdbSeason = 1),
-            ArmEntry(anilist = 20958, myanimelist = 25777, imdb = "tt2560140", themoviedb = 1429, media = "TV", tmdbSeason = 2),
-            ArmEntry(anilist = 100465, myanimelist = 36702, imdb = "tt7941892", themoviedb = 1429, media = "MOVIE", tmdbSeason = 0),
-            ArmEntry(anilist = 99999, myanimelist = 99999, imdb = "tt2560140", themoviedb = 1429, media = "SPECIAL", tmdbSeason = 4),
-        )
-
-        // TMDB movie 1429 ("25th Hour") must get NOTHING from Attack on Titan's season-0 movie entry.
-        val tmdbMovie1429 = AnimeIdResolver.selectArmEntries(aotEntries, isMovie = true, externalId = MediaExternalId.Tmdb(1429))
-        assertTrue(tmdbMovie1429.isEmpty())
-
-        // TMDB series 1429 gets S1 & S2 TV entries, excluding MOVIE and SPECIAL.
-        val tmdbSeries1429 = AnimeIdResolver.selectArmEntries(aotEntries, isMovie = false, externalId = MediaExternalId.Tmdb(1429))
-        assertEquals(listOf(16498, 20958), tmdbSeries1429.map { it.anilist })
-
-        // Real TMDB film 378064 (Demon Slayer: Mugen Train) has media=MOVIE and tmdbSeason=null.
-        val mugenTrain = listOf(
-            ArmEntry(anilist = 112151, myanimelist = 40456, imdb = "tt11032374", themoviedb = 378064, media = "MOVIE", tmdbSeason = null),
-        )
+    fun directNumberIsNotFilteredByKindAndGivesTraktTheImdbNumberOfItsOwnKind() {
+        // An OVA offered as "movie" is kept as it is.
+        val ova = listOf(AnimeEntry(anilist = 44, myanimelist = 44, kitsu = 26, kind = AnimeKind.OVA))
         assertEquals(
-            listOf(112151),
-            AnimeIdResolver.selectArmEntries(mugenTrain, isMovie = true, externalId = MediaExternalId.Tmdb(378064)).map { it.anilist },
+            listOf<Int?>(44),
+            AnimeIdResolver.selectEntries(ova, isMovie = true, externalId = MediaExternalId.Kitsu(26)).map { it.anilist },
         )
-        // Same TMDB number as a series must not match a seasonless film.
-        assertTrue(
-            AnimeIdResolver.selectArmEntries(mugenTrain, isMovie = false, externalId = MediaExternalId.Tmdb(378064)).isEmpty(),
-        )
-    }
-
-    @Test
-    fun imdbDropsMismatchedEntriesAndDirectAnimeIdsAreNotFilteredByKind() {
-        val imdbEntries = listOf(
-            ArmEntry(anilist = 1, myanimelist = 1, imdb = "tt0213338", media = "TV"),
-            ArmEntry(anilist = 5, myanimelist = 5, imdb = "tt0275277", media = "MOVIE"),
-        )
-        val forImdb = AnimeIdResolver.selectArmEntries(imdbEntries, isMovie = false, externalId = MediaExternalId.Imdb("tt0213338"))
-        assertEquals(listOf(1), forImdb.map { it.anilist })
-
-        // Direct Kitsu/MAL/AniList id for an OVA offered as "movie" is kept as-is.
-        val ovaEntry = listOf(ArmEntry(anilist = 44, myanimelist = 44, kitsu = 26, media = "OVA"))
-        assertEquals(
-            listOf(44),
-            AnimeIdResolver.selectArmEntries(ovaEntry, isMovie = true, externalId = MediaExternalId.Kitsu(26)).map { it.anilist },
-        )
-    }
-
-    @Test
-    fun failedArmLookupIsNotCachedSoRetrySucceeds() = runTest {
-        AnimeIdResolver.clearCache()
-        var attempts = 0
-        val testMeta = meta("kitsu:7442", type = "anime")
-
-        assertFailsWith<IllegalStateException> {
-            AnimeIdResolver.resolve(testMeta) {
-                attempts++
-                throw IllegalStateException("ARM temporary 503")
-            }
-        }
-        assertEquals(1, attempts)
-
-        val resolved = AnimeIdResolver.resolve(testMeta) {
-            attempts++
-            """{"anilist":16498,"myanimelist":16498,"kitsu":7442,"imdb":"tt2560140","media":"TV"}"""
-        }
-        assertEquals(2, attempts)
-        assertEquals(listOf(16498), resolved.anilistIds)
-        assertEquals("tt2560140", resolved.traktImdbId(isMovie = false))
-        assertNull(resolved.traktImdbId(isMovie = true))
-        AnimeIdResolver.clearCache()
+        val series = ResolvedAnimeIds(listOf(AnimeEntry(anilist = 16498, kind = AnimeKind.TV, imdb = listOf("tt2560140"))))
+        assertEquals("tt2560140", series.traktImdbId(isMovie = false))
+        assertNull(series.traktImdbId(isMovie = true))
+        // Of two numbers it is not known which one is this title.
+        val two = AnimeEntry(anilist = 146609, kind = AnimeKind.MOVIE, imdb = listOf("tt28813303", "tt28813376"))
+        assertNull(ResolvedAnimeIds(listOf(two)).traktImdbId(isMovie = true))
     }
 
     @Test
@@ -332,7 +274,7 @@ class AnimeReviewsTest {
                     itemCount = 1,
                 )
             },
-            resolveAnimeIds = { ResolvedAnimeIds(listOf(ArmEntry(anilist = 10, myanimelist = 20))) },
+            resolveAnimeIds = { _, _ -> ResolvedAnimeIds(listOf(AnimeEntry(anilist = 10, myanimelist = 20))) },
             fetchAniList = { _, page ->
                 aniListCalls++
                 if (page == 2) throw RateLimitedException("429", retryAfterSeconds = 60)
@@ -382,7 +324,7 @@ class AnimeReviewsTest {
                 traktCalls++
                 throw IllegalStateException("Trakt down")
             },
-            resolveAnimeIds = { ResolvedAnimeIds(listOf(ArmEntry(anilist = 10))) },
+            resolveAnimeIds = { _, _ -> ResolvedAnimeIds(listOf(AnimeEntry(anilist = 10))) },
             fetchAniList = { _, _ ->
                 aniListCalls++
                 SourceReviewsPage(
@@ -421,7 +363,7 @@ class AnimeReviewsTest {
 
     @Test
     fun nonAnimeBypassesAnimeLayerAndAnimeOnlyIdUsesArmImdbForTrakt() = runTest {
-        var armCalls = 0
+        var lookups = 0
         var traktImdbSeen: String? = null
         val repo = CommentsRepositoryImpl(
             isTraktConnected = { true },
@@ -435,23 +377,23 @@ class AnimeReviewsTest {
                     itemCount = 1,
                 )
             },
-            resolveAnimeIds = {
-                armCalls++
-                ResolvedAnimeIds(listOf(ArmEntry(anilist = 16498, myanimelist = 16498, imdb = "tt2560140", media = "TV")))
+            resolveAnimeIds = { _, _ ->
+                lookups++
+                ResolvedAnimeIds(listOf(AnimeEntry(anilist = 16498, myanimelist = 16498, imdb = listOf("tt2560140"), kind = AnimeKind.TV)))
             },
             fetchAniList = { _, _ -> SourceReviewsPage(emptyList(), hasNextPage = false, pageCount = 0, itemCount = 0) },
             fetchMyAnimeList = { _, _, _ -> MalFetchResult(emptyList()) },
         )
 
-        // Non-anime movie goes directly to Trakt without ARM.
+        // Non-anime movie goes directly to Trakt without a lookup.
         val moviePage = repo.getCommentsPage(meta("tt0133093", type = "movie", genres = listOf("Sci-Fi")), page = 1)
         assertEquals(1, moviePage.items.size)
-        assertEquals(0, armCalls)
+        assertEquals(0, lookups)
 
-        // Kitsu-only anime resolves ARM IMDb id and passes it to Trakt.
+        // Kitsu-only anime finds its IMDb id and passes it to Trakt.
         val animePage = repo.getCommentsPage(meta("kitsu:7442", type = "anime"), page = 1)
         assertEquals(1, animePage.items.size)
-        assertEquals(1, armCalls)
+        assertEquals(1, lookups)
         assertEquals("tt2560140", traktImdbSeen)
     }
 
@@ -465,7 +407,7 @@ class AnimeReviewsTest {
                 delay(5_000)
                 TraktCommentsPage(emptyList(), 1, 0, 0)
             },
-            resolveAnimeIds = { ResolvedAnimeIds(listOf(ArmEntry(anilist = 10))) },
+            resolveAnimeIds = { _, _ -> ResolvedAnimeIds(listOf(AnimeEntry(anilist = 10))) },
             fetchAniList = { _, _ -> SourceReviewsPage(listOf(aniItem), hasNextPage = false, pageCount = 1, itemCount = 1) },
             sourceTimeoutMs = 100L,
         )
@@ -474,7 +416,7 @@ class AnimeReviewsTest {
         val cancelRepo = CommentsRepositoryImpl(
             isTraktConnected = { false },
             activeProfileId = { 1 },
-            resolveAnimeIds = { ResolvedAnimeIds(listOf(ArmEntry(anilist = 10))) },
+            resolveAnimeIds = { _, _ -> ResolvedAnimeIds(listOf(AnimeEntry(anilist = 10))) },
             fetchAniList = { _, _ -> throw CancellationException("left screen") },
         )
         assertFailsWith<CancellationException> {
@@ -483,7 +425,7 @@ class AnimeReviewsTest {
     }
 
     @Test
-    fun armFastAniListHangsKeepsResolvedIdsForMalAndMappedTrakt() = runTest {
+    fun lookupFastAniListHangsKeepsResolvedIdsForMalAndMappedTrakt() = runTest {
         var traktImdb: String? = null
         val traktItem = TraktCommentReview(id = 10L, authorDisplayName = "TraktUser", comment = "from trakt")
         val malItem = TraktCommentReview(id = 20L, authorDisplayName = "MalUser", comment = "from mal", source = CommentSource.MYANIMELIST)
@@ -495,8 +437,8 @@ class AnimeReviewsTest {
                 traktImdb = m.imdbId
                 TraktCommentsPage(listOf(traktItem), page, 1, 1)
             },
-            resolveAnimeIds = {
-                ResolvedAnimeIds(listOf(ArmEntry(anilist = 16498, myanimelist = 16498, imdb = "tt2560140", media = "TV")))
+            resolveAnimeIds = { _, _ ->
+                ResolvedAnimeIds(listOf(AnimeEntry(anilist = 16498, myanimelist = 16498, imdb = listOf("tt2560140"), kind = AnimeKind.TV)))
             },
             fetchAniList = { _, _ ->
                 delay(5_000)
@@ -534,7 +476,7 @@ class AnimeReviewsTest {
                     itemCount = 25,
                 )
             },
-            resolveAnimeIds = { ResolvedAnimeIds(listOf(ArmEntry(anilist = 10))) },
+            resolveAnimeIds = { _, _ -> ResolvedAnimeIds(listOf(AnimeEntry(anilist = 10))) },
             fetchAniList = { _, page ->
                 aniListRequested += page
                 if (aniListFirstAttempt) {
@@ -580,7 +522,7 @@ class AnimeReviewsTest {
         val repo = CommentsRepositoryImpl(
             isTraktConnected = { false },
             activeProfileId = { 1 },
-            resolveAnimeIds = { ResolvedAnimeIds(listOf(ArmEntry(myanimelist = 1), ArmEntry(myanimelist = 2))) },
+            resolveAnimeIds = { _, _ -> ResolvedAnimeIds(listOf(AnimeEntry(myanimelist = 1), AnimeEntry(myanimelist = 2))) },
             fetchAniList = { _, _ -> SourceReviewsPage(emptyList(), hasNextPage = false) },
             fetchMyAnimeList = { pending, labels, timeout ->
                 malCalls++

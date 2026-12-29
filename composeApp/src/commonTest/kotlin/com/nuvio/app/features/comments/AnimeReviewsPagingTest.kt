@@ -58,7 +58,7 @@ class AnimeReviewsPagingTest {
     ) = CommentsRepositoryImpl(
         isTraktConnected = { false },
         activeProfileId = { 1 },
-        resolveAnimeIds = { ResolvedAnimeIds((1..seasons).map { ArmEntry(myanimelist = it, tmdbSeason = it) }) },
+        resolveAnimeIds = { _, _ -> ResolvedAnimeIds((1..seasons).map { AnimeEntry(myanimelist = it, tmdbSeason = it) }) },
         fetchAniList = { _, _ -> SourceReviewsPage(emptyList()) },
         fetchMyAnimeList = { pending, labels, timeout ->
             val batch = mutableListOf<MalPage>().also { batches += it }
@@ -132,7 +132,7 @@ class AnimeReviewsPagingTest {
         val repo = CommentsRepositoryImpl(
             isTraktConnected = { false },
             activeProfileId = { 1 },
-            resolveAnimeIds = { ResolvedAnimeIds(listOf(ArmEntry(anilist = 10, myanimelist = 20))) },
+            resolveAnimeIds = { _, _ -> ResolvedAnimeIds(listOf(AnimeEntry(anilist = 10, myanimelist = 20))) },
             fetchAniList = { _, page ->
                 SourceReviewsPage(List(if (page == 1) 5 else 1) { review(page * 10L + it) }, hasNextPage = page == 1)
             },
@@ -162,7 +162,7 @@ class AnimeReviewsPagingTest {
         val repo = CommentsRepositoryImpl(
             isTraktConnected = { false },
             activeProfileId = { 1 },
-            resolveAnimeIds = { ResolvedAnimeIds((1..30).map { ArmEntry(anilist = it) }) },
+            resolveAnimeIds = { _, _ -> ResolvedAnimeIds((1..30).map { AnimeEntry(anilist = it) }) },
             fetchAniList = { ids, page ->
                 assertTrue(ids.isMultiSeason)
                 asked += ids.anilistIds to page
@@ -206,7 +206,7 @@ class AnimeReviewsPagingTest {
         val repo = CommentsRepositoryImpl(
             isTraktConnected = { true },
             activeProfileId = { 1 },
-            resolveAnimeIds = { ResolvedAnimeIds(emptyList()) },
+            resolveAnimeIds = { _, _ -> ResolvedAnimeIds(emptyList()) },
             nowMs = { now },
         )
         val refusal = assertFailsWith<RateLimitedException> { repo.getCommentsPage(meta("tt0133093", "movie")) }
@@ -245,7 +245,7 @@ class AnimeReviewsPagingTest {
         val repo = CommentsRepositoryImpl(
             isTraktConnected = { true },
             activeProfileId = { 1 },
-            resolveAnimeIds = { ResolvedAnimeIds(listOf(ArmEntry(anilist = 10))) },
+            resolveAnimeIds = { _, _ -> ResolvedAnimeIds(listOf(AnimeEntry(anilist = 10))) },
             fetchAniList = { _, _ -> SourceReviewsPage(listOf(review(1))) },
         )
         assertEquals(listOf(1L), repo.getCommentsPage(meta("tt2560140")).items.map { it.id })

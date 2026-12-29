@@ -1,15 +1,21 @@
 package com.nuvio.app.features.comments
 
 import com.nuvio.app.features.details.MetaDetails
+import com.nuvio.app.features.tracking.TrackingExternalIds
 import com.nuvio.app.features.trakt.CommentSource
 import com.nuvio.app.features.trakt.TraktCommentReview
 import com.nuvio.app.features.trakt.TraktCommentsPage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
+import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
+
+// An entry whose IMDb number is another title's.
+private const val OTHER =
+    """{"type":"TV","anilist_id":7,"mal_id":7,"imdb_id":["tt9999999"],"themoviedb_id":{"tv":1429},"season":{"tvdb":1,"tmdb":1}}"""
 
 /** The sequences the pre-release audit found: each one lost, mixed up or withheld reviews. */
 class AnimeReviewsAuditTest {
@@ -19,6 +25,17 @@ class AnimeReviewsAuditTest {
 
     private fun review(id: Long, source: CommentSource) =
         TraktCommentReview(id = id, authorDisplayName = "U$id", comment = "text $id", source = source)
+
+    private val realList = AnimeIdResolver.list
+
+    @AfterTest
+    fun restore() {
+        AnimeIdResolver.list = realList
+    }
+
+    private fun useList(vararg entries: String) {
+        AnimeIdResolver.list = FakeAnimeListPlatform(entries.joinToString(",", "[", "]")).store()
+    }
 
     @Test
     fun aniListIsAskedForAnimeOnly() {
@@ -31,7 +48,7 @@ class AnimeReviewsAuditTest {
         val repo = CommentsRepositoryImpl(
             isTraktConnected = { false },
             activeProfileId = { 1 },
-            resolveAnimeIds = {
+            resolveAnimeIds = { _, _ ->
                 delay(60_000)
                 ResolvedAnimeIds(emptyList())
             },
@@ -49,7 +66,7 @@ class AnimeReviewsAuditTest {
         val repo = CommentsRepositoryImpl(
             isTraktConnected = { false },
             activeProfileId = { 1 },
-            resolveAnimeIds = {
+            resolveAnimeIds = { _, _ ->
                 delay(60_000)
                 ResolvedAnimeIds(emptyList())
             },
@@ -61,13 +78,12 @@ class AnimeReviewsAuditTest {
 
     @Test
     fun resultWithAFailedLookupIsKeptForOneMinuteOnly() = runTest {
-        AnimeIdResolver.clearCache()
         var now = 1_000L
         var asked = 0
         val repo = CommentsRepositoryImpl(
             isTraktConnected = { false },
             activeProfileId = { 1 },
-            resolveAnimeIds = { AnimeIdResolver.resolve(it) { throw IllegalStateException("503") } },
+            resolveAnimeIds = { _, _ -> throw IllegalStateException("503") },
             fetchAniList = { _, _ ->
                 asked++
                 SourceReviewsPage(List(5) { review(it.toLong(), CommentSource.ANILIST) })
@@ -90,7 +106,7 @@ class AnimeReviewsAuditTest {
             fetchTrakt = { _, page, _ ->
                 TraktCommentsPage(List(5) { review(100L * page + it, CommentSource.TRAKT) }, page, 2, 10)
             },
-            resolveAnimeIds = { ResolvedAnimeIds(listOf(ArmEntry(anilist = 10))) },
+            resolveAnimeIds = { _, _ -> ResolvedAnimeIds(listOf(AnimeEntry(anilist = 10))) },
             fetchAniList = { _, page ->
                 if (aniListFails) throw IllegalStateException("AniList 500")
                 SourceReviewsPage(listOf(review(page.toLong(), CommentSource.ANILIST)), hasNextPage = page < 2)
@@ -111,36 +127,29 @@ class AnimeReviewsAuditTest {
     }
 
     @Test
-    fun entryWithAnotherImdbNumberIsDroppedOnTheTmdbPathAndFromTheSessionCache() = runTest {
-        AnimeIdResolver.clearCache()
-        val other = """[{"anilist":7,"myanimelist":7,"imdb":"tt9999999","themoviedb":1429,"media":"TV","themoviedb-season":1}]"""
-        val answers: suspend (String) -> String? = { url -> if ("themoviedb" in url) other else "[]" }
-
+    fun entryWithAnotherImdbNumberIsDroppedOnTheTmdbPath() = runTest {
+        useList(OTHER)
         // Without an IMDb number of its own the title has nothing the entry could contradict.
-        assertEquals(listOf(7), AnimeIdResolver.resolve(meta("tmdb:1429", "series"), answers).anilistIds)
-        // The same TMDB answer, now from the session cache, contradicts this title.
-        assertTrue(AnimeIdResolver.resolve(meta("tmdb:1429", "series", imdbId = "tt2560140"), answers).isEmpty)
-
-        AnimeIdResolver.clearCache()
-        assertTrue(AnimeIdResolver.resolve(meta("tmdb:1429", "series", imdbId = "tt2560140"), answers).isEmpty)
-        AnimeIdResolver.clearCache()
+        assertEquals(listOf(7), AnimeIdResolver.resolve(meta("tmdb:1429", "series")).anilistIds)
+        assertTrue(AnimeIdResolver.resolve(meta("tmdb:1429", "series", imdbId = "tt2560140")).isEmpty)
     }
 
     @Test
-    fun answerForAnotherNumberNeverReplacesADirectOne() = runTest {
-        AnimeIdResolver.clearCache()
-        val resolved = AnimeIdResolver.resolve(meta("mal:1")) { """{"anilist":30001,"myanimelist":2,"media":"TV"}""" }
+    fun entryThatContradictsOneDirectNumberNeverReplacesIt() = runTest {
+        useList("""{"type":"TV","anilist_id":30001,"mal_id":2,"kitsu_id":27}""")
+        val numbers = TrackingExternalIds(anilist = 30001, mal = 1)
+        val resolved = AnimeIdResolver.resolve(meta("srv1:home:1").copy(externalIds = numbers))
         assertEquals(listOf(1), resolved.malIds)
-        assertEquals(emptyList(), resolved.anilistIds)
-
-        // For a Kitsu number nothing is left when the answer is about another one.
-        assertTrue(AnimeIdResolver.resolve(meta("kitsu:26")) { """{"anilist":44,"kitsu":27,"media":"TV"}""" }.isEmpty)
-        AnimeIdResolver.clearCache()
+        assertEquals(listOf(30001), resolved.anilistIds)
+        // For a Kitsu number nothing is left when the list does not have it.
+        assertTrue(AnimeIdResolver.resolve(meta("kitsu:26")).isEmpty)
     }
 
     @Test
     fun kitsuTitleKeepsItsReviewsWhenItsImdbAndTmdbNumbersDiffer() = runTest {
-        AnimeIdResolver.clearCache()
+        useList(
+            """{"type":"OVA","anilist_id":44,"mal_id":45,"kitsu_id":26,"imdb_id":["tt9999999"],"themoviedb_id":{"tv":7},"season":{"tmdb":0}}""",
+        )
         val traktAsked = mutableListOf<String?>()
         val aniListAsked = mutableListOf<Int>()
         val repo = CommentsRepositoryImpl(
@@ -149,11 +158,6 @@ class AnimeReviewsAuditTest {
             fetchTrakt = { title, page, _ ->
                 traktAsked += title.imdbId
                 TraktCommentsPage(listOf(review(1, CommentSource.TRAKT)), page, 1, 1)
-            },
-            resolveAnimeIds = { title ->
-                AnimeIdResolver.resolve(title) {
-                    """{"anilist":44,"myanimelist":45,"kitsu":26,"imdb":"tt9999999","themoviedb":7,"media":"OVA","themoviedb-season":0}"""
-                }
             },
             fetchAniList = { ids, _ ->
                 aniListAsked += ids.anilistIds
@@ -164,17 +168,14 @@ class AnimeReviewsAuditTest {
         assertEquals(listOf(44), aniListAsked)
         assertEquals(6, page.items.size)
         assertEquals(listOf<String?>("tt2560140"), traktAsked)
-        AnimeIdResolver.clearCache()
     }
 
     @Test
     fun reopenedTitleWithANewContradictingImdbNumberDoesNotShowTheOldReviews() = runTest {
-        AnimeIdResolver.clearCache()
-        val other = """[{"anilist":7,"myanimelist":7,"imdb":"tt9999999","themoviedb":1429,"media":"TV","themoviedb-season":1}]"""
+        useList(OTHER)
         val repo = CommentsRepositoryImpl(
             isTraktConnected = { false },
             activeProfileId = { 1 },
-            resolveAnimeIds = { title -> AnimeIdResolver.resolve(title) { url -> if ("themoviedb" in url) other else "[]" } },
             fetchAniList = { ids, page ->
                 assertEquals(listOf(7), ids.anilistIds)
                 SourceReviewsPage(List(5) { review(page * 10L + it, CommentSource.ANILIST) }, hasNextPage = page == 1)
@@ -185,7 +186,6 @@ class AnimeReviewsAuditTest {
         assertTrue(repo.getCommentsPage(title.copy(imdbId = "tt2560140")).items.isEmpty())
         // Nor does it page on from where the other one was.
         assertTrue(repo.getCommentsPage(title.copy(imdbId = "tt2560140"), page = 2).items.isEmpty())
-        AnimeIdResolver.clearCache()
     }
 
     @Test
@@ -194,13 +194,13 @@ class AnimeReviewsAuditTest {
         val repo = CommentsRepositoryImpl(
             isTraktConnected = { false },
             activeProfileId = { 1 },
-            resolveAnimeIds = {
+            resolveAnimeIds = { _, _ ->
                 ResolvedAnimeIds(
                     listOf(
-                        ArmEntry(myanimelist = 22, tmdbSeason = 1),
-                        ArmEntry(anilist = 10, myanimelist = 11, tmdbSeason = 2),
-                        ArmEntry(myanimelist = 11, tmdbSeason = 2), // The season before once more.
-                        ArmEntry(myanimelist = 21, tmdbSeason = 3),
+                        AnimeEntry(myanimelist = 22, tmdbSeason = 1),
+                        AnimeEntry(anilist = 10, myanimelist = 11, tmdbSeason = 2),
+                        AnimeEntry(myanimelist = 11, tmdbSeason = 2), // The season before once more.
+                        AnimeEntry(myanimelist = 21, tmdbSeason = 3),
                     ),
                 )
             },
@@ -226,7 +226,7 @@ class AnimeReviewsAuditTest {
     ) = CommentsRepositoryImpl(
         isTraktConnected = { false },
         activeProfileId = { 1 },
-        resolveAnimeIds = { ResolvedAnimeIds((1..seasons).map { ArmEntry(myanimelist = it, tmdbSeason = it) }) },
+        resolveAnimeIds = { _, _ -> ResolvedAnimeIds((1..seasons).map { AnimeEntry(myanimelist = it, tmdbSeason = it) }) },
         fetchAniList = { _, _ -> SourceReviewsPage(emptyList()) },
         fetchMyAnimeList = { pending, labels, timeout ->
             val round = mutableListOf<Int>().also { rounds += it }
@@ -306,7 +306,7 @@ class AnimeReviewsAuditTest {
             isTraktConnected = { false },
             activeProfileId = { 1 },
             // Three batches at AniList, of which only the last has a review.
-            resolveAnimeIds = { ResolvedAnimeIds((1..60).map { ArmEntry(anilist = it, myanimelist = it) }) },
+            resolveAnimeIds = { _, _ -> ResolvedAnimeIds((1..60).map { AnimeEntry(anilist = it, myanimelist = it) }) },
             fetchAniList = { ids, _ ->
                 SourceReviewsPage(if (60 in ids.anilistIds) listOf(review(60, CommentSource.ANILIST)) else emptyList())
             },
