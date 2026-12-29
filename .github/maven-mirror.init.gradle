@@ -1,16 +1,32 @@
-// Maven Central sometimes refuses GitHub's runners (HTTP 429), and Gradle then ends the build. The workflows pass this
-// script to Gradle, so that Google's mirror of Maven Central is asked first. Whatever the mirror does not have still
-// comes from the repositories in settings.gradle.kts. Local builds do not use it.
+// Maven Central sometimes refuses GitHub's runners (HTTP 429), and Gradle then ends the build, even when a repository
+// further down the list has the file. The workflows pass this script to Gradle, so that Google's mirror of Maven Central
+// is asked first and Maven Central itself last, only for what no other repository has. Local builds do not use it.
+def addWithoutGoogles = { repositories, repositoryName, address ->
+    repositories.maven {
+        name = repositoryName
+        url = address
+        content {
+            // These come from Google's own repository.
+            excludeGroupAndSubgroups('androidx')
+            excludeGroupAndSubgroups('com.android')
+        }
+    }
+}
+def mirror = 'https://maven-central.storage-download.googleapis.com/maven2'
+
 beforeSettings { settings ->
+    // The plugins of the settings file itself are resolved before settingsEvaluated.
+    addWithoutGoogles(settings.pluginManagement.repositories, 'MavenCentralMirror', mirror)
+    addWithoutGoogles(settings.pluginManagement.repositories, 'GradlePluginPortalFirst', 'https://plugins.gradle.org/m2')
+    addWithoutGoogles(settings.dependencyResolutionManagement.repositories, 'MavenCentralMirror', mirror)
+}
+
+settingsEvaluated { settings ->
     [settings.pluginManagement.repositories, settings.dependencyResolutionManagement.repositories].each { repositories ->
-        repositories.maven {
-            name = 'MavenCentralMirror'
-            url = 'https://maven-central.storage-download.googleapis.com/maven2'
-            content {
-                // These come from Google's own repository.
-                excludeGroupAndSubgroups('androidx')
-                excludeGroupAndSubgroups('com.android')
-            }
+        def central = repositories.findByName('MavenRepo')
+        if (central != null) {
+            repositories.remove(central)
+            repositories.addLast(central)
         }
     }
 }
