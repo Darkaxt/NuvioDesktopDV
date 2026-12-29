@@ -12,12 +12,17 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlin.math.roundToInt
 
-internal class RateLimitedException(message: String) : IllegalStateException(message)
+internal class RateLimitedException(
+    message: String,
+    val retryAfterSeconds: Long? = null,
+) : IllegalStateException(message)
 
 internal data class SourceReviewsPage(
     val items: List<TraktCommentReview>,
-    val pageCount: Int,
-    val itemCount: Int,
+    val hasNextPage: Boolean = false,
+    val pageCount: Int = 0,
+    val itemCount: Int = 0,
+    val seasonTitlesByMalId: Map<Int, String> = emptyMap(),
 )
 
 internal data class CleanedReviewText(
@@ -37,7 +42,6 @@ private val MD_IMAGE_REGEX = Regex("!\\[[^\\]]*]\\([^)]*\\)")
 private val MD_LINK_REGEX = Regex("\\[([^\\]]+)]\\([^)]*\\)")
 private val HTML_LINE_BREAK_REGEX = Regex("(?i)<br\\s*/?>")
 private val HTML_BLOCK_END_REGEX = Regex("(?i)</(?:p|div|h[1-6]|li|blockquote|tr)>")
-private val HTML_TAG_REGEX = Regex("<[^>]+>")
 private val MD_HEADING_REGEX = Regex("(?m)^#{1,6}\\s+")
 private val MD_BLOCKQUOTE_REGEX = Regex("(?m)^>\\s?")
 private val MD_HR_REGEX = Regex("(?m)^\\s*(?:[-*_]\\s*){3,}$")
@@ -48,12 +52,16 @@ private val MD_ITALIC_STAR_REGEX = Regex("(?<!\\w)\\*([^\\s*][^*\\n]*?[^\\s*]|[^
 private val MD_ITALIC_UNDER_REGEX = Regex("(?<!\\w)_([^\\s_][^_\\n]*?[^\\s_]|[^\\s_])_(?!\\w)")
 private val SPACES_IN_LINE_REGEX = Regex("[^\\S\\n]+")
 private val EXTRA_BLANK_LINES_REGEX = Regex("\\n{3,}")
-private val NUMERIC_ENTITY_REGEX = Regex("&#(\\d+);")
-private val HEX_ENTITY_REGEX = Regex("(?i)&#x([0-9a-f]+);")
 
 @Serializable
 private data class AniListGraphQlResponse(
     val data: AniListDataDto? = null,
+    val errors: List<AniListErrorDto>? = null,
+)
+
+@Serializable
+private data class AniListErrorDto(
+    val message: String? = null,
 )
 
 @Serializable
@@ -69,6 +77,7 @@ private data class AniListPageDto(
 @Serializable
 private data class AniListMediaDto(
     val id: Int = 0,
+    val idMal: Int? = null,
     val title: AniListTitleDto? = null,
     val reviews: AniListReviewsConnectionDto? = null,
 )
@@ -120,7 +129,7 @@ internal object AniListReviewsSource {
     ): SourceReviewsPage {
         val useAniListIds = anilistIds.isNotEmpty()
         val ids = if (useAniListIds) anilistIds else malIds
-        if (ids.isEmpty()) return SourceReviewsPage(emptyList(), 0, 0)
+        if (ids.isEmpty()) return SourceReviewsPage(emptyList())
 
         val query = buildQuery(useAniListIds)
         val payload = buildJsonObject {
@@ -146,7 +155,8 @@ internal object AniListReviewsSource {
             body = aniListJson.encodeToString(payload),
         )
         if (response.status == 429) {
-            throw RateLimitedException("AniList rate limit exceeded (HTTP 429)")
+            val retryAfter = parseRetryAfterSeconds(response.headers)
+            throw RateLimitedException("AniList rate limit exceeded (HTTP 429)", retryAfterSeconds = retryAfter)
         }
         if (response.status !in 200..299) {
             throw IllegalStateException("AniList request failed with HTTP ${response.status}")
@@ -160,25 +170,35 @@ internal object AniListReviewsSource {
         multiSeason: Boolean,
     ): SourceReviewsPage {
         val parsed = aniListJson.decodeFromString<AniListGraphQlResponse>(body)
-        val mediaList = parsed.data?.Page?.media.orEmpty()
-        if (mediaList.isEmpty()) return SourceReviewsPage(emptyList(), 0, 0)
+        if (!parsed.errors.isNullOrEmpty()) {
+            val message = parsed.errors.firstNotNullOfOrNull { it.message?.takeIf(String::isNotBlank) }
+                ?: "AniList GraphQL error"
+            throw IllegalStateException(message)
+        }
+        val pageDto = parsed.data?.Page
+            ?: throw IllegalStateException("AniList response missing data.Page")
+        val mediaList = pageDto.media
+        if (mediaList.isEmpty()) return SourceReviewsPage(emptyList())
 
         val showSeasonLabel = multiSeason || mediaList.size > 1
         val items = mutableListOf<TraktCommentReview>()
+        val seasonTitlesByMalId = mutableMapOf<Int, String>()
+        var anyHasNextPage = false
         var maxPageCount = 0
         var totalItems = 0
 
         for (media in mediaList) {
-            val seasonTitle = if (showSeasonLabel) {
-                media.title?.english?.takeIf { it.isNotBlank() }
-                    ?: media.title?.romaji?.takeIf { it.isNotBlank() }
-                    ?: media.title?.native?.takeIf { it.isNotBlank() }
-            } else {
-                null
+            val mediaTitle = media.title?.english?.takeIf { it.isNotBlank() }
+                ?: media.title?.romaji?.takeIf { it.isNotBlank() }
+                ?: media.title?.native?.takeIf { it.isNotBlank() }
+            if (showSeasonLabel && media.idMal != null && !mediaTitle.isNullOrBlank()) {
+                seasonTitlesByMalId[media.idMal] = mediaTitle
             }
+            val seasonLabel = if (showSeasonLabel) mediaTitle else null
             val connection = media.reviews ?: continue
             val pageInfo = connection.pageInfo
             if (pageInfo != null) {
+                if (pageInfo.hasNextPage) anyHasNextPage = true
                 val lastPage = if (pageInfo.hasNextPage) maxOf(pageInfo.lastPage, page + 1) else pageInfo.lastPage
                 if (lastPage > maxPageCount) maxPageCount = lastPage
                 totalItems += pageInfo.total
@@ -205,9 +225,9 @@ internal object AniListReviewsSource {
                     likes = (node.rating ?: 0).coerceAtLeast(0),
                     rating = ratingOutOf10,
                     createdAt = node.createdAt?.let(::epochSecondsToIsoDate),
-                    language = "en",
+                    language = guessReviewLanguage(cleaned.text),
                     source = CommentSource.ANILIST,
-                    seasonLabel = seasonTitle,
+                    seasonLabel = seasonLabel,
                 )
             }
         }
@@ -215,8 +235,10 @@ internal object AniListReviewsSource {
         val sorted = items.sortedByDescending { it.likes }
         return SourceReviewsPage(
             items = sorted,
-            pageCount = maxPageCount,
+            hasNextPage = anyHasNextPage,
+            pageCount = if (anyHasNextPage) maxOf(maxPageCount, page + 1) else maxOf(maxPageCount, if (sorted.isNotEmpty()) page else 0),
             itemCount = totalItems.coerceAtLeast(sorted.size),
+            seasonTitlesByMalId = seasonTitlesByMalId,
         )
     }
 
@@ -230,7 +252,7 @@ internal object AniListReviewsSource {
         text = text.replace(MD_LINK_REGEX, "$1")
         text = text.replace(HTML_LINE_BREAK_REGEX, "\n")
         text = text.replace(HTML_BLOCK_END_REGEX, "\n")
-        text = text.replace(HTML_TAG_REGEX, "")
+        text = text.replace(REAL_HTML_TAG_REGEX, "")
         text = decodeHtmlEntities(text)
         text = text.replace(MD_HR_REGEX, "")
         text = text.replace(MD_HEADING_REGEX, "")
@@ -255,6 +277,7 @@ internal object AniListReviewsSource {
               Page(page: 1, perPage: 25) {
                 media($filterArg) {
                   id
+                  idMal
                   title { english romaji native }
                   reviews(sort: RATING_DESC, page: ${"$"}page, perPage: ${"$"}perPage) {
                     pageInfo { currentPage lastPage hasNextPage total }
@@ -276,47 +299,7 @@ internal object AniListReviewsSource {
     }
 }
 
-internal fun decodeHtmlEntities(input: String): String {
-    if ('&' !in input) return input
-    var result = input
-        .replace("&nbsp;", " ")
-        .replace("&amp;", "&")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&#39;", "'")
-        .replace("&apos;", "'")
-        .replace("&mdash;", "—")
-        .replace("&ndash;", "–")
-        .replace("&hellip;", "...")
-    result = NUMERIC_ENTITY_REGEX.replace(result) { match ->
-        val code = match.groupValues[1].toIntOrNull()
-        if (code != null && code in 32..0xFFFF) code.toChar().toString() else match.value
-    }
-    result = HEX_ENTITY_REGEX.replace(result) { match ->
-        val code = match.groupValues[1].toIntOrNull(16)
-        if (code != null && code in 32..0xFFFF) code.toChar().toString() else match.value
-    }
-    return result
-}
-
-/** Pure commonMain conversion from Unix epoch seconds to YYYY-MM-DD (UTC). */
-internal fun epochSecondsToIsoDate(epochSeconds: Long): String {
-    val z = floorDiv(epochSeconds, 86_400L) + 719_468L
-    val era = (if (z >= 0) z else z - 146_096L) / 146_097L
-    val doe = (z - era * 146_097L).toInt()
-    val yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365
-    val y = yoe + era * 400L
-    val doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
-    val mp = (5 * doy + 2) / 153
-    val d = doy - (153 * mp + 2) / 5 + 1
-    val m = mp + if (mp < 10) 3 else -9
-    val year = y + if (m <= 2) 1 else 0
-    return "${year.toString().padStart(4, '0')}-${m.toString().padStart(2, '0')}-${d.toString().padStart(2, '0')}"
-}
-
-private fun floorDiv(a: Long, b: Long): Long {
-    var q = a / b
-    if ((a xor b) < 0 && q * b != a) q--
-    return q
+internal fun parseRetryAfterSeconds(headers: Map<String, String>): Long? {
+    val raw = headers.entries.firstOrNull { it.key.equals("Retry-After", ignoreCase = true) }?.value?.trim()
+    return raw?.toLongOrNull()?.takeIf { it > 0 }
 }

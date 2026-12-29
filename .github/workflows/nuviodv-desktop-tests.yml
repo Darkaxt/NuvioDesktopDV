@@ -14,6 +14,11 @@ on:
         required: false
         type: boolean
         default: false
+      anime_reviews_live:
+        description: Also run live anime reviews checks against ARM, AniList and MyAnimeList
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -96,6 +101,7 @@ jobs:
         env:
           TEST_FILTER: ${{ inputs.tests }}
           NUVIO_TRANSLATION_LIVE: ${{ inputs.translation_live }}
+          NUVIO_ANIME_REVIEWS_LIVE: ${{ inputs.anime_reviews_live }}
         run: |
           $arguments = @(':composeApp:desktopTest', "-Pnuvio.webview2.dir=$env:WEBVIEW2_ROOT", '--no-configuration-cache', '--no-daemon', '--stacktrace')
           if (-not [string]::IsNullOrWhiteSpace($env:TEST_FILTER)) { $arguments += @('--tests', $env:TEST_FILTER) }

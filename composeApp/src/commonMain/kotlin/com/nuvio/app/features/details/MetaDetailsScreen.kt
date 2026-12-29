@@ -315,13 +315,13 @@ fun MetaDetailsScreen(
         TraktCommentsSettings.ensureLoaded()
         TraktCommentsSettings.enabled
     }.collectAsStateWithLifecycle()
-    var comments by remember(type, id) { mutableStateOf<List<TraktCommentReview>>(emptyList()) }
-    var commentsCurrentPage by remember(type, id) { mutableIntStateOf(0) }
-    var commentsPageCount by remember(type, id) { mutableIntStateOf(0) }
-    var isCommentsLoading by remember(type, id) { mutableStateOf(false) }
-    var isCommentsLoadingMore by remember(type, id) { mutableStateOf(false) }
-    var commentsError by remember(type, id) { mutableStateOf<String?>(null) }
-    var selectedComment by remember(type, id) { mutableStateOf<TraktCommentReview?>(null) }
+    var comments by remember(type, id, shuffleProfileId) { mutableStateOf<List<TraktCommentReview>>(emptyList()) }
+    var commentsCurrentPage by remember(type, id, shuffleProfileId) { mutableIntStateOf(0) }
+    var commentsPageCount by remember(type, id, shuffleProfileId) { mutableIntStateOf(0) }
+    var isCommentsLoading by remember(type, id, shuffleProfileId) { mutableStateOf(false) }
+    var isCommentsLoadingMore by remember(type, id, shuffleProfileId) { mutableStateOf(false) }
+    var commentsError by remember(type, id, shuffleProfileId) { mutableStateOf<String?>(null) }
+    var selectedComment by remember(type, id, shuffleProfileId) { mutableStateOf<TraktCommentReview?>(null) }
     val detailsScope = rememberCoroutineScope()
     var showLibraryListPicker by remember(type, id) { mutableStateOf(false) }
     var pickerTabs by remember(type, id) { mutableStateOf<List<TrackingLibraryTab>>(emptyList()) }
@@ -407,7 +407,7 @@ fun MetaDetailsScreen(
         }
     }
 
-    LaunchedEffect(displayedMeta?.id, shouldShowComments, deferredMetaWorkAllowed) {
+    LaunchedEffect(displayedMeta?.id, shouldShowComments, deferredMetaWorkAllowed, shuffleProfileId) {
         if (displayedMeta == null || !shouldShowComments) {
             comments = emptyList()
             commentsCurrentPage = 0
@@ -416,17 +416,26 @@ fun MetaDetailsScreen(
             return@LaunchedEffect
         }
         if (!deferredMetaWorkAllowed) return@LaunchedEffect
+        val requestProfileId = shuffleProfileId
         isCommentsLoading = true
         commentsError = null
         try {
-            val result = CommentsRepository.getCommentsPage(displayedMeta, page = 1)
-            comments = result.items
-            commentsCurrentPage = result.currentPage
-            commentsPageCount = result.pageCount
+            val result = CommentsRepository.getCommentsPage(displayedMeta, page = 1, profileId = requestProfileId)
+            if (ProfileRepository.activeProfileId == requestProfileId) {
+                comments = result.items
+                commentsCurrentPage = result.currentPage
+                commentsPageCount = result.pageCount
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
-            commentsError = e.message ?: getString(Res.string.details_comments_load_failed)
+            if (ProfileRepository.activeProfileId == requestProfileId) {
+                commentsError = e.message ?: getString(Res.string.details_comments_load_failed)
+            }
         }
-        isCommentsLoading = false
+        if (ProfileRepository.activeProfileId == requestProfileId) {
+            isCommentsLoading = false
+        }
     }
 
     LaunchedEffect(
