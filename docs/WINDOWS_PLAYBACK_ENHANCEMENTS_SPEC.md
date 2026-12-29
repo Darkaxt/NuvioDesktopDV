@@ -1235,7 +1235,7 @@ user's other players as well:
 
 - Pathweft (`Darkaxt/Pathweft`), which currently builds its own pinned mpv
   (`D:\BuildCache\Pathweft\mpv`, `*-pathweft.N`).
-- VLC Redesign (`C:\Users\darka\Documents\Projects\VLC-Redesign`, `Darkaxt/vlc`).
+- VLC Redesign (`Darkaxt/vlc`).
 
 Each needs its own integration point and verification within that project's
 existing build/release process; nothing here claims either project is updated.

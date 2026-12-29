@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import struct
 import subprocess
 import zipfile
@@ -167,7 +168,7 @@ def main():
         assert metadata['ProductVersion'] == args.msi_version
         assert metadata['UpgradeCode'].strip('{}').lower() == '9710d835-a9d6-5e42-a15f-6ff37d179456'
         args.scratch.mkdir(parents=True, exist_ok=False)
-        subprocess.run([r'C:\Users\darka\scoop\shims\7z.exe', 'e', str(args.msi.resolve()),
+        subprocess.run([shutil.which('7z'), 'e', str(args.msi.resolve()),
             metadata['jar_key'], '-y', '-o' + str(args.scratch)], check=True, capture_output=True)
         result = inspect_jar(args.scratch / metadata['jar_key'], args.version, args.code)
         result.update(msi_sha256=digest(args.msi), msi_properties=metadata)

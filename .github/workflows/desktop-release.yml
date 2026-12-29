@@ -44,6 +44,7 @@ jobs:
       version: ${{ steps.release.outputs.version }}
       build: ${{ steps.release.outputs.build }}
       tag: ${{ steps.release.outputs.version }}
+      title: ${{ steps.title.outputs.title }}
       release_commit: ${{ steps.release.outputs.release_commit }}
       current_bump: ${{ steps.release.outputs.current_bump }}
       previous_bump: ${{ steps.release.outputs.previous_bump }}
@@ -68,6 +69,15 @@ jobs:
       - name: Check the version against the published releases
         if: inputs.mode != 'build-only'
         run: python3 .github/scripts/check_nuviodv_release_version.py "${GITHUB_SHA}"
+
+      - name: Choose the release title
+        id: title
+        if: inputs.mode != 'build-only'
+        env:
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          title="$(python3 .github/scripts/nuviodv_release_title.py "${RELEASE_VERSION}")"
+          echo "title=${title}" >> "${GITHUB_OUTPUT}"
 
       - name: Validate release state
         env:
@@ -1140,6 +1150,7 @@ jobs:
       RELEASE_MODE: ${{ inputs.mode }}
       RELEASE_TAG: ${{ needs.metadata.outputs.tag }}
       RELEASE_VERSION: ${{ needs.metadata.outputs.version }}
+      RELEASE_TITLE: ${{ needs.metadata.outputs.title }}
       RELEASE_COMMIT: ${{ needs.metadata.outputs.release_commit }}
       RELEASE_TARGET: ${{ inputs.target }}
 
@@ -1204,7 +1215,7 @@ jobs:
           release_args=(
             "${RELEASE_TAG}"
             --target "${RELEASE_COMMIT}"
-            --title "${RELEASE_VERSION}"
+            --title "${RELEASE_TITLE}"
             --notes-file release/release-notes.md
           )
           if [[ "${RELEASE_MODE}" == "draft" ]]; then

@@ -37,7 +37,7 @@ class NuvioDvReleaseContractTest(unittest.TestCase):
 
     def test_version_preserves_upstream_base_and_fork_revision(self):
         properties = VERSION.read_text(encoding="utf-8")
-        self.assertRegex(properties, r"(?m)^VERSION_NAME=0\.1\.\d+-nuviodv\.\d+$")
+        self.assertRegex(properties, r"(?m)^VERSION_NAME=0\.1\.\d+(\.|-nuviodv\.)[1-9]\d*$")
         self.assertRegex(properties, r"(?m)^VERSION_CODE=\d+$")
 
     def test_installer_version_does_not_limit_the_release_count(self):

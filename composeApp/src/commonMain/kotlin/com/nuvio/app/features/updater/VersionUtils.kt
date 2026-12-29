@@ -4,12 +4,15 @@ internal data class SemanticVersion(
     val major: Long,
     val minor: Long,
     val patch: Long,
-    val prerelease: List<String>
+    val prerelease: List<String>,
+    // NuvioDV's fourth number: it counts our releases on this upstream version.
+    val build: Long = 0
 ) : Comparable<SemanticVersion> {
     override fun compareTo(other: SemanticVersion): Int {
         compareValues(major, other.major).takeIf { it != 0 }?.let { return it }
         compareValues(minor, other.minor).takeIf { it != 0 }?.let { return it }
         compareValues(patch, other.patch).takeIf { it != 0 }?.let { return it }
+        compareValues(build, other.build).takeIf { it != 0 }?.let { return it }
 
         if (prerelease.isEmpty() && other.prerelease.isEmpty()) return 0
         if (prerelease.isEmpty()) return 1
@@ -45,10 +48,13 @@ internal data class SemanticVersion(
 
 internal object VersionUtils {
     private val versionPattern = Regex(
-        "^(\\d+)\\.(\\d+)\\.(\\d+)" +
+        "^(\\d+)\\.(\\d+)\\.(\\d+)(?:\\.(\\d+))?" +
             "(?:-([0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*))?" +
             "(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
     )
+
+    // `x.y.z-nuviodv.N` is how NuvioDV wrote `x.y.z.N` until December 2026: the same version, not a beta.
+    private val oldNuvioDvForm = Regex("^(\\d+\\.\\d+\\.\\d+)-nuviodv\\.(\\d+)$", RegexOption.IGNORE_CASE)
 
     fun normalize(raw: String?): String {
         if (raw.isNullOrBlank()) return ""
@@ -56,19 +62,27 @@ internal object VersionUtils {
     }
 
     fun parse(raw: String?): SemanticVersion? {
-        val match = versionPattern.matchEntire(normalize(raw)) ?: return null
+        val match = versionPattern.matchEntire(normalize(raw).replace(oldNuvioDvForm, "$1.$2")) ?: return null
         return SemanticVersion(
             major = match.groupValues[1].toLongOrNull() ?: return null,
             minor = match.groupValues[2].toLongOrNull() ?: return null,
             patch = match.groupValues[3].toLongOrNull() ?: return null,
-            prerelease = match.groupValues[4]
+            prerelease = match.groupValues[5]
                 .takeIf(String::isNotEmpty)
                 ?.split('.')
-                .orEmpty()
+                .orEmpty(),
+            build = match.groupValues[4].ifEmpty { "0" }.toLongOrNull() ?: return null
         )
     }
 
     fun isPrerelease(raw: String?): Boolean = parse(raw)?.prerelease?.isNotEmpty() == true
+
+    /** True for the same tag, and for the old and new form of one NuvioDV version. */
+    fun isSameVersion(left: String?, right: String?): Boolean {
+        if (left == null || right == null) return false
+        if (left == right) return true
+        return parse(left)?.compareTo(parse(right) ?: return false) == 0
+    }
 
     fun isRemoteNewer(remote: String?, local: String?): Boolean {
         val remoteVersion = parse(remote) ?: return false
@@ -79,6 +93,8 @@ internal object VersionUtils {
     // Desktop historically compares numeric version components and falls back to
     // treating a changed, non-empty release label as a new release.
     fun isRemoteNewerLegacy(remote: String?, local: String?): Boolean {
+        if (parse(remote) != null && parse(local) != null) return isRemoteNewer(remote, local)
+
         val remoteParts = parseLegacyVersionParts(remote)
         val localParts = parseLegacyVersionParts(local)
 
