@@ -1,5 +1,6 @@
 package com.nuvio.app.features.settings
 
+import com.nuvio.app.core.sync.AccountWrites
 import com.nuvio.app.features.servers.ServerConnection
 import com.nuvio.app.features.servers.ServerFailure
 import com.nuvio.app.features.servers.ServerRepository
@@ -68,6 +69,7 @@ internal class PlexSignInFlow(
 
     private var job: Job? = null
     private var owner: PlexAccount? = null
+    private val account = AccountWrites.ticket()
 
     /** Picks up a browser sign-in that was still waiting when the app was closed, or starts a new one. */
     fun start() {
@@ -109,7 +111,7 @@ internal class PlexSignInFlow(
                 return
             }
             next = null
-            if (mode == PlexCodeMode.BROWSER) pending.save(pin)
+            if (mode == PlexCodeMode.BROWSER) AccountWrites.write(account) { pending.save(pin) }
             mutableState.update {
                 it.copy(
                     pin = pin,
@@ -235,7 +237,7 @@ internal class PlexSignInFlow(
                 }
                 mutableState.update { it.copy(step = PlexSignInStep.SIGNING_IN) }
                 val serverForUser = provider.serverFor(switched, owner, server)
-                ServerRepository.connect(provider) { provider.signIn(serverForUser, switched) }
+                ServerRepository.connect(provider, account) { provider.signIn(serverForUser, switched) }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {

@@ -1,6 +1,7 @@
 package com.nuvio.app.features.servers
 
 import co.touchlab.kermit.Logger
+import com.nuvio.app.core.sync.AccountWrites
 import com.nuvio.app.features.profiles.ProfileRepository
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
@@ -187,7 +188,10 @@ object ServerRepository {
     }
 
     /** Saves [token] only while [profileId] is loaded and the connection still holds [previous]. */
-    private fun replaceToken(profileId: Int, connection: ServerConnection, previous: String, token: String): Boolean {
+    private fun replaceToken(profileId: Int, connection: ServerConnection, previous: String, token: String): Boolean =
+        AccountWrites.write { storeRenewedToken(profileId, connection, previous, token) } == true
+
+    private fun storeRenewedToken(profileId: Int, connection: ServerConnection, previous: String, token: String): Boolean {
         val saved = synchronized(lock) {
             val current = tokens[connection.credentialRef] ?: readCredential(connection.credentialRef)
             if (loadedProfileId != profileId || current != previous) return false
@@ -207,7 +211,12 @@ object ServerRepository {
     suspend fun connect(provider: ServerProvider, address: String, username: String, password: String): ServerConnection =
         connect(provider) { provider.signIn(address, username, password) }
 
-    suspend fun connect(provider: ServerProvider, signIn: suspend () -> ServerSignIn): ServerConnection {
+    /** [account] is the ticket from when the sign-in began, for one that takes several steps. */
+    suspend fun connect(
+        provider: ServerProvider,
+        account: Long = AccountWrites.ticket(),
+        signIn: suspend () -> ServerSignIn,
+    ): ServerConnection {
         ensureLoaded()
         val startedGeneration = generation
         val profileId = loadedProfileId ?: ProfileRepository.activeProfileId
@@ -232,13 +241,13 @@ object ServerRepository {
             importWatchState = existing?.importWatchState ?: false,
         )
         val libraries = provider.libraries(ServerSession(draft, signIn.token))
-        if (startedGeneration != generation || profileId != loadedProfileId) {
-            throw CancellationException("Server scope changed")
-        }
         val connection = draft.copy(libraries = mergeLibraries(existing?.libraries.orEmpty(), libraries))
-        store(connection, signIn.token)
-        existing?.let { deleteCredential(it.credentialRef) }
-        return connection
+        return AccountWrites.write(account) {
+            if (startedGeneration != generation || profileId != loadedProfileId) return@write null
+            store(connection, signIn.token)
+            existing?.let { deleteCredential(it.credentialRef) }
+            connection
+        } ?: throw CancellationException("Server scope changed")
     }
 
     internal fun store(connection: ServerConnection, token: String) {
@@ -252,8 +261,11 @@ object ServerRepository {
     }
 
     suspend fun refreshLibraries(connectionId: String) {
+        val account = AccountWrites.ticket()
         val libraries = call(connectionId) { provider, session -> provider.libraries(session) }
-        updateConnection(connectionId) { it.copy(libraries = mergeLibraries(it.libraries, libraries)) }
+        AccountWrites.write(account) {
+            updateConnection(connectionId) { it.copy(libraries = mergeLibraries(it.libraries, libraries)) }
+        }
     }
 
     fun setLibrarySelected(connectionId: String, libraryId: String, selected: Boolean) {
