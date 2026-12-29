@@ -190,7 +190,9 @@ internal class MdbListServerSource(
         val next = if (upstream == "key_refused" || upstream == "unreachable") OPENED_ONLY else NEVER
         if (mustWait || isReserveLeft) {
             val seconds = (body["retry_after"] as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull()?.takeIf { it > 0 }
-            val waitMs = seconds?.let { (it.coerceAtMost(MAX_WAIT_S) * 1_000).toLong() } ?: NO_TIME_NAMED_MS
+            val namedMs = seconds?.let { (it.coerceAtMost(MAX_WAIT_S) * 1_000).toLong() } ?: NO_TIME_NAMED_MS
+            // At the limit the server still gives what it has stored, which costs no MDBList request.
+            val waitMs = if (upstream == "limit") namedMs.coerceAtMost(LIMIT_WAIT_MS) else namedMs
             hold.value = Hold(server, nowEpochMs() + waitMs, next, isOnlyForPosters = !mustWait)
         }
         return MdbListScoresReply(titles, next)
@@ -201,6 +203,7 @@ internal class MdbListServerSource(
         const val ASK_AGAIN_MS = 5_000L
         const val NO_CONNECTION_MS = 5 * 60_000L
         const val NO_TIME_NAMED_MS = 60_000L
+        const val LIMIT_WAIT_MS = 10 * 60_000L
         private const val MAX_WAIT_S = 24 * 60 * 60.0
     }
 }

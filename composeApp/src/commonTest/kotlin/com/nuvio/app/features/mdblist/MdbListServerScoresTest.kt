@@ -181,24 +181,40 @@ class MdbListServerScoresTest {
     // "What happens / Next".
 
     @Test
-    fun atTheLimitNothingIsAskedAnywhereUntilRetryAfter() = runTest {
+    fun atTheLimitTheServerIsAskedForWhatItHasEveryTenMinutesAndMdbListNever() = runTest {
         val device = device()
+        val stored = imdbTitles(2..2).single()
         server.upstream = "limit"
         server.retryAfter = 1_800
-        server.entry = { without(it, "unavailable") }
+        server.entry = { if (it.endsWith("tt2")) ok(it, 64) else without(it, "unavailable") }
         view(device, listOf(title))
         device.store.answer(title, opened = true)
         device.store.request(listOf(title))
         settle()
         assertTrue(device.store.state.value.failed)
-        now += 1_799_000
-        view(device, imdbTitles(2..9))
+        now += 599_000
+        view(device, listOf(title, stored))
         assertEquals(1 to 0, asked)
+        now += 1_000
+        view(device, listOf(title, stored))
+        assertEquals(2 to 0, asked)
+        assertEquals(64, device.store.scores.value[stored]?.scores?.get("trakt"))
+        // The limit still holds: the opened title without an answer does not go to MDBList now either.
+        assertNull(device.store.answer(title, opened = true)?.scores?.get("trakt"))
+        assertEquals(2 to 0, asked)
+        // A shorter time than ten minutes counts as named.
+        now += 600_000
+        server.retryAfter = 120
+        view(device, listOf(title))
+        assertEquals(3 to 0, asked)
+        now += 119_000
+        view(device, listOf(title))
+        assertEquals(3 to 0, asked)
         now += 1_000
         server.upstream = "ok"
         server.entry = { ok(it, 70) }
         view(device, listOf(title))
-        assertEquals(2 to 0, asked)
+        assertEquals(4 to 0, asked)
         assertEquals(70, device.score())
     }
 
