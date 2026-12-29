@@ -83,20 +83,9 @@ labels do.
   names, else for an hour. Both are remembered over a restart and hold for all profiles with the same key or account. This
   keeps a reserve of about 40%; it is no guarantee, as devices do not talk to each other.
 - **L5b One cache for all devices.** The owner, the same day: "wouldn't it make sense to centralize the requests and cache them?" and
-  "isn't this exactly what we are already using for the collection banners and what komikku is implementing?" Where a scores
-  server is set (address and key, beside MDBList's settings, on each platform), scores of titles are asked there, with MDBList's own calls and
-  answers. The server asks MDBList once per title for everybody: it keeps answers for a day, also "no scores", answers a
-  question for 200 titles from what it has and gets the rest in one question, and joins equal open questions. A title that is opened may
-  ask anew, at most once an hour per title. It holds the MDBList key and the daily limit; when that is used up it gives its older answers.
-  - The server gone, slow (3 seconds) or wrong: stored scores show, missing ones are asked at MDBList directly under L5a, and the
-    server is tried again after 5 minutes. Without an address everything is as in L5a.
-  - The server waits 2.5 seconds for MDBList, then answers with what it has and names the ids still open; the question goes on and
-    its answer is stored for the next one. The app asks for those ids again later, not at MDBList.
-  - It is a module of the owner's Manga Scores server (same address, same key), switched off without an MDBList key file; a fault
-    in it never touches the manga part. Its storage is bounded and its own.
-  - Only scores and age ratings go there. Lists, watched titles and scrobbling belong to an account and stay with MDBList.
-  - The key is kept like MDBList's: on the device, not synchronised. Address and key are never in this repository or in logs, and
-    the server does not log titles.
+  "isn't this exactly what we are already using for the collection banners and what komikku is implementing?" He uses MDBList for
+  scores only, so with a scores server everything the apps ask MDBList for goes through it. The server is his existing Manga Scores
+  server; the agreement between apps and server is below. The labels are still drawn by the apps.
 - **L6 Fresh where it is seen.** Opening a title asks for its scores as today. A new answer goes into the shared store and the
   labels follow; an older answer never replaces a newer one. The sorted number of L2 stays until the list is sorted anew.
 - **L7 Out of the way.** No error message over posters. Scrolling stays smooth: no work on the interface thread, no request per
@@ -104,6 +93,66 @@ labels do.
 - **L8 One profile's data.** A change of profile or account ends open questions; answers never pass to an account they were not asked
   with. The age ratings that the filter bar uses for children's profiles stay in the shared store.
 - **L9 Readable by screen readers.** Site and score are part of the poster's description.
+
+## The scores server (L5b): agreement between apps and server
+
+**Question.** `POST /films/scores` with `{"titles": ["imdb:movie:tt0111161", "tmdb:show:1429", ...], "opened": false}`, 1 to 200 titles
+of any kind together. Kinds: `imdb`, `tmdb` and `tvdb` with `movie` or `show`, and `mal:any`. The server's key goes in the `X-Api-Key` header.
+Nothing else is sent: no MDBList key, account, profile, title name or device.
+
+**Answer.** Always 200 when the key is right, with one entry per title asked:
+
+| `state` | Meaning | The app |
+|---|---|---|
+| `ok` | scores, with `age` in seconds since MDBList gave them | stores them with that age |
+| `none` | MDBList has nothing for this number, with `age` | stores "no scores" with that age |
+| `pending` | asked, not here yet; older scores with their `age` if there are any | shows older ones, asks the server again |
+| `unavailable` | cannot be asked now; older scores with their `age` if there are any | shows older ones, asks again after `retry_after` |
+
+An `ok` or `none` entry is at most a day old, apart from the older scores named above. An entry has `ratings` (source, value, score, and
+"certified" for Rotten Tomatoes), `certification` (the age rating, or null when MDBList has none) and nothing else of MDBList's answer.
+At the top: `upstream`: `ok`, `limit`, `unreachable` or `key_refused`, and `retry_after` in seconds.
+
+**Age.** Each device turns `age` into its own time. An answer, from wherever, replaces a stored one only if it is newer, and never makes it
+younger than it is. `pending` and `unavailable` are never stored as "no scores" or as "no age rating".
+
+**Server.** Keeps every answer a day. Groups what is missing by kind, one MDBList question per kind; a title is never in two open questions, also
+when batches overlap ([A, B] and [B, C] ask C once more, not B). Waits 2 seconds, then answers `pending` for the rest and finishes
+the question. `opened: true` (one title) asks anew if the answer is older than an hour. Of the day's requests the last 20% are kept for opened
+titles; other missing titles are then `unavailable`. After a 429 or a refused key it asks nothing until the reset, or an hour, and goes on
+answering from storage; it recovers by itself.
+
+**App.** Order for each question: stored scores, the server, MDBList directly.
+
+| What happens | Next |
+|---|---|
+| Entry `pending` | the same titles again after 3, 10 and 30 seconds, only while they are on the screen; then at the next view. Never MDBList directly |
+| `upstream` is `limit` | wait for `retry_after`; not directly either, as it is the same account |
+| `upstream` is `key_refused` or `unreachable` | wait for `retry_after`; opened titles may go directly under L5a |
+| No connection, 404 or 5xx | directly under L5a; the server again after 5 minutes, and at once after an address change |
+| No answer within 5 seconds | not known whether it was accepted: once more at the server after 5 seconds, then as "no connection" |
+| 401 or 403 | the settings say that the key is wrong; directly under L5a until address or key change |
+
+**Who may ask.** One decision for every place that shows scores (posters, filter bar and its Retry, hero, hover preview, title page, continue
+watching, TV's prefetch, the recommendations after playing):
+
+| MDBList switch | Server set | MDBList key or account | Asked |
+|---|---|---|---|
+| off | any | any | nobody |
+| on | yes | yes | server, then directly |
+| on | yes | no | server only; "MDBList active" in L3 and L3a includes this |
+| on | no | yes | directly (L5a) |
+| on | no | no | nobody; the settings say what is missing |
+
+Only opening a title's page sends `opened`; preview, hero, prefetch and Back do not.
+
+**Address and key.** One pair per profile, stored on the device in its own place: not in the synchronised settings and not in the
+synchronised provider keys, where MDBList's key is. Only https, redirects are not followed. Changing the address clears the key; a change of
+profile, address or key ends open questions, and late answers are dropped. The server's key goes only to that address, MDBList's
+only to MDBList. No address, key or title in logs or error texts, in the apps and on the server.
+
+**Server operation.** A module of its own that is off without its MDBList key file (then 404); a fault in it does not touch the manga part.
+Its storage is bounded, survives restarts and is separate from the manga data. `/health` names the state of `upstream` without turning red.
 
 ## Where it applies
 
@@ -126,8 +175,8 @@ labels do.
 |---|---|---|
 | 1. Desktop: scores store | L4a, L5, L5a, L6, L8: one store for posters and filter bar, in features/mdblist | unit tests with a fake client and clock: joining, a day's memory, restart, account change, late older answer; three independent stores on one fake quota of 1,000, each scrolling 1,000 titles, films and series mixed, IMDb and TMDB numbers: about 400 stay for the rest; a question for 200 titles against the real service costs one request; headers missing; key and account |
 | 2. Desktop: labels and settings | L1 to L4, L7, L9 | drawn pictures of the poster card at 96, 130, 180 and 260 dp, light and dark poster, one to three scores, large text; two lists with one title and different numbers, then title page and back; every row of the L3a table, "off" stored against never used, each also after a restore from an older app, without the key, and when MDBList is connected later; downloads row and menu with a rating service's address; a full test run |
-| 3. Scores server, a part of the owner's existing one | L5b | tests with a fake MDBList: two devices asking for the same titles cost one question, 200 titles partly known, "no scores", limit used up, MDBList down, wrong key; then the real answers of the server and of MDBList compared for ten titles; Desktop with the server on, off and slow |
-| 4. Phone and TV | all, with Desktop's code | the same tests in each app, pictures at each app's poster sizes |
+| 3. Scores server and Desktop's use of it | L5b | Server, with a fake MDBList that counts: overlapping batches of two devices; a batch with all four states; slow, 429, refused key for a week, then recovery; the 20% limit; restart; bounded storage; the fields given out. Desktop, with a fake server and fake MDBList: every row of the three tables with the calls counted at both; a slow `pending` answer causes no direct question; an older server answer after a newer direct one; `pending` age rating in a children's profile; profile and address change in the middle; settings and key synchronisation there and back without the pair; made-up keys never at the wrong address or in logs. Then ten real titles compared with MDBList |
+| 4. Phone and TV | all, L5b's three tables in each app; TV also with `tvdb` and `mal` numbers, with Desktop's code | the same tests in each app, pictures at each app's poster sizes |
 | 5. Release of each app | all | audit, build, checks of the published files |
 
 Interface between 1 and 2: the store gives `StateFlow<Map<title reference, scores in percent by site, age rating, time>>` and
@@ -146,3 +195,4 @@ one request per title).
 4. A list sorted by "This list" whose scores are not from TMDB (an add-on's own list): no TMDB logo beside another site's number.
 5. A profile without MDBList next to one with it.
 6. The server answers for a week while its MDBList key is no longer valid.
+7. A server answer that takes just longer than the app waits.
