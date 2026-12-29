@@ -113,10 +113,11 @@ class AnimeReviewsAuditTest {
             fetchMyAnimeList = { _, _, _ -> MalFetchResult(emptyList()) },
             nowMs = { now },
         )
-        assertEquals(40L, repo.getCommentsPage(meta("anilist:4")).items.first().id)
+        // With an AniList number of its own the title would always be asked for by that one.
+        assertEquals(40L, repo.getCommentsPage(meta("mal:4")).items.first().id)
         isListThere = true
         now -= 60 * 60_000L
-        assertEquals(50L, repo.getCommentsPage(meta("anilist:4")).items.first().id)
+        assertEquals(50L, repo.getCommentsPage(meta("mal:4")).items.first().id)
     }
 
     @Test
