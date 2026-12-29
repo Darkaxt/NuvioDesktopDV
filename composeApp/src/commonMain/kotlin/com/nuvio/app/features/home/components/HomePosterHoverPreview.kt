@@ -31,10 +31,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.CheckCircleOutline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -83,6 +79,10 @@ import com.nuvio.app.core.ui.secondaryClick
 import com.nuvio.app.core.ui.platformTouchScroll
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.details.components.DetailIconAction
+import com.nuvio.app.features.details.components.DetailSecondaryAction
+import com.nuvio.app.features.details.components.libraryActionIconSize
+import com.nuvio.app.features.details.components.libraryActionPainter
+import com.nuvio.app.features.details.components.watchedActionPainter
 import com.nuvio.app.features.library.LibraryRepository
 import com.nuvio.app.features.library.PendingTrackingMembershipRemoval
 import com.nuvio.app.features.library.TrackingMembershipRemovalConfirmationHost
@@ -601,32 +601,33 @@ private fun HomePosterPreviewCard(
                     }
 
                     DetailIconAction(
-                        label = if (isWatched) {
-                            stringResource(Res.string.hero_mark_unwatched)
-                        } else {
-                            stringResource(Res.string.hero_mark_watched)
-                        },
-                        icon = if (isWatched) {
-                            Icons.Default.CheckCircle
-                        } else {
-                            Icons.Default.CheckCircleOutline
-                        },
-                        active = isWatched,
+                        action = DetailSecondaryAction(
+                            label = if (isWatched) {
+                                stringResource(Res.string.hero_mark_unwatched)
+                            } else {
+                                stringResource(Res.string.hero_mark_watched)
+                            },
+                            icon = watchedActionPainter(isWatched),
+                            isActive = isWatched,
+                            onClick = onWatchedClick,
+                        ),
                         progress = 1f,
-                        onClick = onWatchedClick,
                         size = NuvioTokens.Space.s40,
                     )
 
                     DetailIconAction(
-                        label = if (isSaved) {
-                            stringResource(Res.string.hero_remove_from_library)
-                        } else {
-                            stringResource(Res.string.hero_add_to_library)
-                        },
-                        icon = if (isSaved) Icons.Default.Check else Icons.Default.Add,
-                        active = isSaved,
+                        action = DetailSecondaryAction(
+                            label = if (isSaved) {
+                                stringResource(Res.string.hero_remove_from_library)
+                            } else {
+                                stringResource(Res.string.hero_add_to_library)
+                            },
+                            icon = libraryActionPainter(isSaved),
+                            iconSize = libraryActionIconSize(isSaved),
+                            isActive = isSaved,
+                            onClick = onSaveClick,
+                        ),
                         progress = 1f,
-                        onClick = onSaveClick,
                         size = NuvioTokens.Space.s40,
                     )
                 }

@@ -29,11 +29,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.CheckCircleOutline
-import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -388,7 +383,7 @@ fun DesktopDetailHero(
             val shuffleAction = onShuffleClick?.let { onClick ->
                 DetailSecondaryAction(
                     label = stringResource(if (shuffleEnabled) Res.string.shuffle_stop else Res.string.random_episode_title),
-                    icon = Icons.Default.Shuffle,
+                    icon = shuffleActionPainter(shuffleEnabled),
                     isActive = shuffleEnabled,
                     onClick = onClick,
                 )
@@ -406,11 +401,7 @@ fun DesktopDetailHero(
                         } else {
                             stringResource(Res.string.hero_mark_watched)
                         },
-                        icon = if (isWatched) {
-                            Icons.Default.CheckCircle
-                        } else {
-                            Icons.Default.CheckCircleOutline
-                        },
+                        icon = watchedActionPainter(isWatched),
                         isActive = isWatched,
                         onClick = onWatchedClick,
                     ))
@@ -420,11 +411,8 @@ fun DesktopDetailHero(
                         } else {
                             stringResource(Res.string.hero_add_to_library)
                         },
-                        icon = if (isSaved) {
-                            Icons.Default.Check
-                        } else {
-                            Icons.Default.Add
-                        },
+                        icon = libraryActionPainter(isSaved),
+                        iconSize = libraryActionIconSize(isSaved),
                         isActive = isSaved,
                         onClick = onSaveClick,
                         onLongClick = onSaveLongClick,
