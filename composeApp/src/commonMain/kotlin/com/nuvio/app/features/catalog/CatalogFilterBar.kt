@@ -301,7 +301,7 @@ private fun catalogSortLabel(sort: CatalogSort): String =
     )
 
 @Composable
-private fun catalogScoreSourceLabel(source: String): String =
+internal fun catalogScoreSourceLabel(source: String): String =
     stringResource(
         when (source) {
             MdbListMetadataService.PROVIDER_IMDB -> Res.string.source_imdb

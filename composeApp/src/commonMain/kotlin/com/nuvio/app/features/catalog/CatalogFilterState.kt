@@ -15,6 +15,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.home.stableKey
+import com.nuvio.app.features.mdblist.ListScore
 import com.nuvio.app.features.mdblist.MdbListScoresRepository
 import com.nuvio.app.features.mdblist.MdbListSettingsRepository
 import com.nuvio.app.features.mdblist.mdbListRef
@@ -30,6 +31,8 @@ internal data class CatalogFilterState(
     /** The list to load, with the genre when its add-on filters by it. */
     val target: CatalogTarget,
     val result: CatalogFilterResult,
+    /** What [result] was sorted or filtered with, by the stable key of its titles; their posters show it. */
+    val listScores: Map<String, ListScore>,
     /** Whether [result] was filtered or sorted by the app, not only by the add-on. */
     val filtersLocally: Boolean,
     val genres: List<String>,
@@ -98,6 +101,9 @@ internal fun rememberCatalogFilterState(
             isWatched = { WatchingState.isPosterWatched(watchedKeys, it, fullyWatchedSeriesKeys) },
         )
     }
+    val listScores = remember(result, localFilter, facts, baseTarget) {
+        catalogListScores(result.items, localFilter, facts, baseTarget.listScoreOrigin())
+    }
     LaunchedEffect(uiState.items, result.pending, scoresState.isLoading, scoresState.failed) {
         // The first frame can still hold the previous list; its titles are not worth a request.
         if (result.pending.isNotEmpty() && CatalogRepository.uiState.value.items === uiState.items) {
@@ -113,6 +119,7 @@ internal fun rememberCatalogFilterState(
         filter = filter,
         target = baseTarget.withGenre(filter.genre, genreParameter),
         result = result,
+        listScores = listScores,
         filtersLocally = localFilter.isActive,
         genres = genres,
         genreRequired = genreParameter?.isRequired == true,

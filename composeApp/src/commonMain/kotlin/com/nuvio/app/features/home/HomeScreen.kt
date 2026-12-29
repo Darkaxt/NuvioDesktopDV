@@ -601,7 +601,7 @@ fun HomeScreen(
     val cwPosterPattern by remember {
         val repo = com.nuvio.app.core.poster.CustomPosterUrlRepository
         repo.ensureLoaded()
-        kotlinx.coroutines.flow.combine(repo.pattern, repo.enabledScreens) { pattern, screens ->
+        kotlinx.coroutines.flow.combine(repo.usedPattern, repo.enabledScreens) { pattern, screens ->
             if (com.nuvio.app.core.poster.CustomPosterScreen.CONTINUE_WATCHING in screens) pattern else ""
         }
     }.collectAsStateWithLifecycle(initialValue = com.nuvio.app.core.poster.CustomPosterUrlRepository.patternForScreen(com.nuvio.app.core.poster.CustomPosterScreen.CONTINUE_WATCHING))

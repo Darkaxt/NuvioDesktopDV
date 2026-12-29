@@ -1,6 +1,7 @@
 package com.nuvio.app.features.mdblist
 
 import com.nuvio.app.features.home.MetaPreview
+import com.nuvio.app.features.tracking.TrackingExternalIds
 
 /** A title as MDBList is asked about it: its IMDb number, or its TMDB number with film or series. */
 internal data class MdbListTitleRef(
@@ -37,8 +38,7 @@ internal fun Map<MdbListTitleRef, MdbListTitleScores>.withAnswers(
         val known = merged[ref]
         val isNewer = known == null || answer.givenAtEpochMs >= known.givenAtEpochMs ||
             known.givenAtEpochMs > nowEpochMs + MdbListTitleScores.CLOCK_TOLERANCE_MS
-        // A known age rating stays: the filter for children's profiles depends on it.
-        if (isNewer) merged[ref] = answer.copy(ageRating = answer.ageRating ?: known?.ageRating)
+        if (isNewer) merged[ref] = answer
     }
     return merged
 }
@@ -47,7 +47,9 @@ private val imdbIdPattern = Regex("(?:imdb:)?(tt[0-9]+)(?::.*)?", RegexOption.IG
 private val tmdbIdPattern = Regex("tmdb:([0-9]+)", RegexOption.IGNORE_CASE)
 
 /** Null without a sure number. Titles of media servers bring theirs in [MetaPreview.externalIds]. */
-internal fun MetaPreview.mdbListRef(): MdbListTitleRef? {
+internal fun MetaPreview.mdbListRef(): MdbListTitleRef? = mdbListRef(id, type, externalIds)
+
+internal fun mdbListRef(id: String, type: String, externalIds: TrackingExternalIds? = null): MdbListTitleRef? {
     val mediaType = when (type.trim().lowercase()) {
         "movie", "film" -> "movie"
         "series", "show", "tv" -> "show"

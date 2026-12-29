@@ -27,6 +27,7 @@ import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.components.PosterGridRow
 import com.nuvio.app.features.home.components.PosterGridSkeletonRow
 import com.nuvio.app.features.home.components.HomeEmptyStateCard
+import com.nuvio.app.features.mdblist.PosterScoresList
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 
@@ -97,11 +98,13 @@ internal fun LazyListScope.discoverContent(
         }
 
         else -> {
+            val scoresAround = PosterScoresList.of(state.items)
             items(count = (state.items.size + columns - 1) / columns) { rowIndex ->
                 val firstIndex = rowIndex * columns
                 PosterGridRow(
                     items = state.items.subList(firstIndex, minOf(firstIndex + columns, state.items.size)),
                     columns = columns,
+                    scoresAround = scoresAround,
                     modifier = Modifier.padding(horizontal = 16.dp),
                     watchedKeys = watchedKeys,
                     fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,

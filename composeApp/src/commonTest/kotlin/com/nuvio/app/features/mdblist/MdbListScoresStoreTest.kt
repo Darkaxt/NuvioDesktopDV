@@ -169,7 +169,7 @@ class MdbListScoresStoreTest {
         device.store.want(byImdb, byImdb)
         settle()
         now += 1_000
-        val answer = MdbListTitleAnswer(mapOf("imdb" to "tt1", "tmdb" to "7"), mapOf("trakt" to 91), null)
+        val answer = MdbListTitleAnswer(mapOf("imdb" to "tt1", "tmdb" to "7"), mapOf("trakt" to 91), "R")
         device.store.accept(MdbListRatingsCredential.ApiKey("key-one"), byImdb, listOf(answer), now)
         device.store.accept(MdbListRatingsCredential.ApiKey("other"), byImdb, listOf(answer.copy(scores = emptyMap())), now)
         gate.complete(Unit)
@@ -177,9 +177,9 @@ class MdbListScoresStoreTest {
 
         val scores = device.store.scores.value
         assertEquals(91, scores[byImdb[0]]?.scores?.get("trakt"))
-        // The same title under its other number follows, and its age rating stays.
+        // The same title under its other number follows.
         assertEquals(91, scores[byTmdb[0]]?.scores?.get("trakt"))
-        assertEquals("PG-13", scores[byTmdb[0]]?.ageRating)
+        assertEquals("R", scores[byTmdb[0]]?.ageRating)
         val restarted = device.restarted().apply { store.sync() }
         settle()
         assertEquals(scores, restarted.store.scores.value)
@@ -316,7 +316,8 @@ class MdbListScoresStoreTest {
 
         sources.first = { reply(it, MdbListTitleState.NONE, MdbListTitleScores(givenAtEpochMs = now), MdbListNextSource.NEVER) }
         assertNull(sources.show(1))
-        assertEquals("PG-13", sources.store.scores.value[row[0]]?.ageRating)
+        // The newest answer replaces the whole older one, also its age rating.
+        assertEquals(MdbListTitleScores(givenAtEpochMs = now), sources.store.scores.value[row[0]])
     }
 
     @Test

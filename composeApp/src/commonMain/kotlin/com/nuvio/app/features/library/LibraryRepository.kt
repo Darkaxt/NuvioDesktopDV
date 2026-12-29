@@ -109,7 +109,7 @@ object LibraryRepository {
         }
         syncScope.launch {
             kotlinx.coroutines.flow.combine(
-                CustomPosterUrlRepository.pattern,
+                CustomPosterUrlRepository.usedPattern,
                 CustomPosterUrlRepository.enabledScreens
             ) { _, _ -> Unit }
                 .distinctUntilChanged()

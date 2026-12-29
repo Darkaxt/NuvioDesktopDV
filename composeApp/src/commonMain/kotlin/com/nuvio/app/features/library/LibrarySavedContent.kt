@@ -27,6 +27,7 @@ import com.nuvio.app.core.ui.NuvioDropdownOption
 import com.nuvio.app.core.ui.nuvioDesktopDragScroll
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.components.PosterGridRow
+import com.nuvio.app.features.mdblist.PosterScoresList
 import com.nuvio.app.features.home.components.PosterGridSkeletonRow
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.library_filter_all_types
@@ -193,6 +194,7 @@ internal fun LazyListScope.libraryVerticalContent(
     onPosterClick: ((LibraryItem) -> Unit)?,
     onPosterLongClick: ((LibraryItem, LibrarySection) -> Unit)?,
 ) {
+    val scoresAround = PosterScoresList.of(projection.entries) { it.item.toMetaPreview() }
     items(
         items = projection.entries.chunked(columns),
         key = { rowEntries ->
@@ -211,6 +213,7 @@ internal fun LazyListScope.libraryVerticalContent(
             PosterGridRow(
                 items = resolvedItems,
                 columns = columns,
+                scoresAround = scoresAround,
                 modifier = libraryContentTransitionModifier()
                     .padding(horizontal = 16.dp),
                 watchedKeys = watchedKeys,

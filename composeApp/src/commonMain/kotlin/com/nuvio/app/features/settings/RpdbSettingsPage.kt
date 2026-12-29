@@ -22,12 +22,11 @@ import com.nuvio.app.features.rpdb.RpdbSettings
 import com.nuvio.app.features.rpdb.RpdbSettingsRepository
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_save
+import nuvio.composeapp.generated.resources.settings_poster_scores_service
 import nuvio.composeapp.generated.resources.settings_rpdb_api_key_description
 import nuvio.composeapp.generated.resources.settings_rpdb_api_key_label
 import nuvio.composeapp.generated.resources.settings_rpdb_api_key_title
 import nuvio.composeapp.generated.resources.settings_rpdb_custom_key_active
-import nuvio.composeapp.generated.resources.settings_rpdb_enable
-import nuvio.composeapp.generated.resources.settings_rpdb_enable_description
 import nuvio.composeapp.generated.resources.settings_rpdb_public_key_active
 import nuvio.composeapp.generated.resources.settings_rpdb_section_api_key
 import nuvio.composeapp.generated.resources.settings_rpdb_section_title
@@ -40,14 +39,18 @@ internal fun LazyListScope.rpdbSettingsContent(isTablet: Boolean, settings: Rpdb
             isTablet = isTablet,
         ) {
             SettingsGroup(isTablet = isTablet) {
-                SettingsSwitchRow(
-                    title = stringResource(Res.string.settings_rpdb_enable),
-                    description = stringResource(Res.string.settings_rpdb_enable_description),
-                    checked = settings.enabled,
-                    isTablet = isTablet,
-                    onCheckedChange = RpdbSettingsRepository::setEnabled,
-                )
-                SettingsGroupDivider(isTablet = isTablet)
+                PosterScoresChoiceRows(choice = settings.choice, isTablet = isTablet)
+            }
+        }
+    }
+
+    // Shown and kept with every choice, so the way back to a rating service is this one setting.
+    item {
+        SettingsSection(
+            title = stringResource(Res.string.settings_poster_scores_service),
+            isTablet = isTablet,
+        ) {
+            SettingsGroup(isTablet = isTablet) {
                 RpdbInfoRow(
                     isTablet = isTablet,
                     text = if (settings.usesPublicApiKey) {
@@ -56,6 +59,8 @@ internal fun LazyListScope.rpdbSettingsContent(isTablet: Boolean, settings: Rpdb
                         stringResource(Res.string.settings_rpdb_custom_key_active)
                     },
                 )
+                SettingsGroupDivider(isTablet = isTablet)
+                RpdbInfoRow(isTablet = isTablet, text = ratingAddressText())
             }
         }
     }

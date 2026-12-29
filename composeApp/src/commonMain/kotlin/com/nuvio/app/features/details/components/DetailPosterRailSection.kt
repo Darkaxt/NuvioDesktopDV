@@ -28,6 +28,7 @@ import com.nuvio.app.core.ui.SkeletonPoster
 import com.nuvio.app.core.ui.landscapePosterWidth
 import com.nuvio.app.core.ui.rememberPosterCardStyleUiState
 import com.nuvio.app.features.home.MetaPreview
+import com.nuvio.app.features.mdblist.PosterScoresList
 import com.nuvio.app.features.home.PosterShape
 import com.nuvio.app.features.home.components.HomePosterCard
 import com.nuvio.app.features.home.stableKey
@@ -51,6 +52,7 @@ fun DetailPosterRailSection(
 ) {
     if (items.isEmpty()) return
     val posterCardStyle = rememberPosterCardStyleUiState()
+    val scoresAround = remember(items) { PosterScoresList.of(items) }
     val tmdbSettings by remember {
         TmdbSettingsRepository.ensureLoaded()
         TmdbSettingsRepository.uiState
@@ -95,6 +97,7 @@ fun DetailPosterRailSection(
                 }
                 HomePosterCard(
                     item = cardItem,
+                    scoresAround = scoresAround,
                     useLandscapeBackdropMode = landscape,
                     showLandscapeOverlay = false,
                     isWatched = WatchingState.isPosterWatched(
