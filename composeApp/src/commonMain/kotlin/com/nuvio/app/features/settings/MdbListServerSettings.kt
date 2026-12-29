@@ -47,7 +47,11 @@ import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
 /** Address and key of the user's own scores server, with a check of the saved pair. */
-internal fun LazyListScope.mdbListServerSettings(isTablet: Boolean, settings: MdbListSettings) {
+internal fun LazyListScope.mdbListServerSettings(
+    isTablet: Boolean,
+    settings: MdbListSettings,
+    check: suspend (MdbListServer) -> MdbListServerCheck = MdbListScoresRepository.server::check,
+) {
     item(key = "mdblist-scores-server") {
         SettingsSection(title = stringResource(Res.string.settings_scores_server_title), isTablet = isTablet) {
             SettingsGroup(isTablet = isTablet) {
@@ -56,7 +60,7 @@ internal fun LazyListScope.mdbListServerSettings(isTablet: Boolean, settings: Md
                     server = settings.server,
                     storedAddress = MdbListSettingsRepository.serverAddress.collectAsState().value,
                     onSave = MdbListSettingsRepository::setServer,
-                    check = MdbListScoresRepository.server::check,
+                    check = check,
                 )
             }
         }

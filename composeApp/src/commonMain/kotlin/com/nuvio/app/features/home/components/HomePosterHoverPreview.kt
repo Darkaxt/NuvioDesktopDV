@@ -410,7 +410,7 @@ private fun HomePosterHoverPreviewActiveHost(
 }
 
 @Composable
-private fun HomePosterPreviewCard(
+internal fun HomePosterPreviewCard(
     item: MetaPreview,
     isWatched: Boolean,
     isSaved: Boolean,
