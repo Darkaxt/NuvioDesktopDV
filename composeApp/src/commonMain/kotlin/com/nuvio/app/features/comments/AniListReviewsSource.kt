@@ -1,5 +1,6 @@
 package com.nuvio.app.features.comments
 
+import com.nuvio.app.features.addons.RawHttpResponse
 import com.nuvio.app.features.addons.httpRequestRaw
 import com.nuvio.app.features.trakt.CommentSource
 import com.nuvio.app.features.trakt.TraktCommentReview
@@ -125,6 +126,7 @@ internal object AniListReviewsSource {
         malIds: List<Int>,
         page: Int,
         multiSeason: Boolean,
+        request: suspend (String) -> RawHttpResponse = ::post,
     ): SourceReviewsPage {
         val useAniListIds = anilistIds.isNotEmpty()
         val ids = if (useAniListIds) anilistIds else malIds
@@ -144,15 +146,7 @@ internal object AniListReviewsSource {
                 ),
             )
         }
-        val response = httpRequestRaw(
-            method = "POST",
-            url = ANILIST_ENDPOINT,
-            headers = mapOf(
-                "Content-Type" to "application/json",
-                "Accept" to "application/json",
-            ),
-            body = aniListJson.encodeToString(payload),
-        )
+        val response = request(aniListJson.encodeToString(payload))
         if (response.status == 429) {
             val retryAfter = parseRetryAfterSeconds(response.headers)
             throw RateLimitedException("AniList rate limit exceeded (HTTP 429)", retryAfterSeconds = retryAfter)
@@ -160,8 +154,42 @@ internal object AniListReviewsSource {
         if (response.status !in 200..299) {
             throw IllegalStateException("AniList request failed with HTTP ${response.status}")
         }
+        if (response.body.endsWith(CUT_BODY_MARK)) {
+            // Too many long reviews for one answer: ask for half of the seasons at a time.
+            if (ids.size == 1) throw IllegalStateException("AniList answer is too large")
+            return ids.chunked((ids.size + 1) / 2)
+                .map { half ->
+                    fetchReviewsPage(
+                        anilistIds = if (useAniListIds) half else emptyList(),
+                        malIds = if (useAniListIds) emptyList() else half,
+                        page = page,
+                        multiSeason = multiSeason,
+                        request = request,
+                    )
+                }
+                .reduce { first, second ->
+                    SourceReviewsPage(
+                        items = (first.items + second.items).sortedByDescending { it.likes },
+                        hasNextPage = first.hasNextPage || second.hasNextPage,
+                        pageCount = maxOf(first.pageCount, second.pageCount),
+                        itemCount = first.itemCount + second.itemCount,
+                        seasonTitlesByMalId = first.seasonTitlesByMalId + second.seasonTitlesByMalId,
+                    )
+                }
+        }
         return parseAniListReviewsResponse(response.body, page = page, multiSeason = multiSeason)
     }
+
+    private suspend fun post(payload: String): RawHttpResponse = httpRequestRaw(
+        method = "POST",
+        url = ANILIST_ENDPOINT,
+        headers = mapOf(
+            "Content-Type" to "application/json",
+            "Accept" to "application/json",
+        ),
+        body = payload,
+        maxResponseBodyBytes = REVIEWS_MAX_RESPONSE_BYTES,
+    )
 
     internal fun parseAniListReviewsResponse(
         body: String,
@@ -337,7 +365,7 @@ internal object AniListReviewsSource {
         return """
             query (${"$"}ids: [Int], ${"$"}page: Int, ${"$"}perPage: Int) {
               Page(page: 1, perPage: 25) {
-                media($filterArg) {
+                media($filterArg, type: ANIME) {
                   id
                   idMal
                   title { english romaji native }

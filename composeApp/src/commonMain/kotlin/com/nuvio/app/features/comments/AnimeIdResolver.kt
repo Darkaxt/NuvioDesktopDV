@@ -45,13 +45,47 @@ internal data class ArmEntry(
     @SerialName("themoviedb-season") val tmdbSeason: Int? = null,
 )
 
+/** The numbers a title itself is known by; null where it has none. */
+internal data class KnownIds(
+    val imdb: String? = null,
+    val tmdb: Int? = null,
+    val kitsu: Int? = null,
+    val mal: Int? = null,
+    val anilist: Int? = null,
+) {
+    /** True when [entry] names another number than the title. A missing number says nothing. */
+    fun contradicts(entry: ArmEntry, isMovie: Boolean): Boolean {
+        // TMDB counts films and series separately, and a season link always means the series.
+        val sameTmdbKind = isMovie == (entry.tmdbSeason == null)
+        return differs(imdb?.lowercase(), entry.imdb?.trim()?.lowercase()?.ifEmpty { null }) ||
+            (sameTmdbKind && differs(tmdb, entry.themoviedb)) ||
+            differs(kitsu, entry.kitsu) ||
+            differs(mal, entry.myanimelist) ||
+            differs(anilist, entry.anilist)
+    }
+
+    private fun <T : Any> differs(own: T?, other: T?): Boolean = own != null && other != null && own != other
+}
+
+// AniList gives at most this many seasons in one answer.
+private const val ANILIST_SEASONS_PER_BATCH = 25
+
 internal data class ResolvedAnimeIds(
     val entries: List<ArmEntry>,
+    /** Set when a lookup failed on the way: the entries are usable, but may not be all. */
+    val lookupError: Throwable? = null,
+    val isMultiSeason: Boolean = entries.size > 1,
 ) {
     val anilistIds: List<Int> get() = entries.mapNotNull { it.anilist }.distinct()
     val malIds: List<Int> get() = entries.mapNotNull { it.myanimelist }.distinct()
-    val isMultiSeason: Boolean get() = entries.size > 1
     val isEmpty: Boolean get() = anilistIds.isEmpty() && malIds.isEmpty()
+
+    /** The seasons as AniList is asked for them, one batch after another. */
+    fun aniListBatches(): List<ResolvedAnimeIds> =
+        entries.filter { it.anilist != null }.distinctBy { it.anilist }
+            .ifEmpty { entries.distinctBy { it.myanimelist } }
+            .chunked(ANILIST_SEASONS_PER_BATCH)
+            .map { copy(entries = it) }
 
     /**
      * IMDb id from ARM that fits the title's kind, for Trakt lookup when the title only has an anime id.
@@ -84,7 +118,8 @@ private val armJson = Json { ignoreUnknownKeys = true }
 object AnimeIdResolver {
     private val log = Logger.withTag("AnimeIdResolver")
     private val cacheMutex = Mutex()
-    private val sessionCache = mutableMapOf<String, ResolvedAnimeIds>()
+    /** ARM's answers as they came: whether an entry fits is decided for each title. */
+    private val sessionCache = mutableMapOf<String, List<ArmEntry>>()
 
     fun isAnimeCandidate(meta: MetaDetails): Boolean {
         val id = meta.id.trim().lowercase()
@@ -111,6 +146,37 @@ object AnimeIdResolver {
      * and a TMDB id, IMDb is preferred and TMDB is only tried if IMDb gives nothing.
      */
     internal fun parseExternalIds(meta: MetaDetails): List<MediaExternalId> {
+        val all = allExternalIds(meta)
+        // Direct anime id is authoritative; do not mix with TMDB fallback.
+        return all.filter { it.isDirectAnimeId }.ifEmpty { all }
+    }
+
+    private val MediaExternalId.isDirectAnimeId: Boolean
+        get() = this is MediaExternalId.Kitsu || this is MediaExternalId.MyAnimeList || this is MediaExternalId.AniList
+
+    /** The entry a direct AniList or MyAnimeList number stands for without any lookup. */
+    private fun directEntry(externalId: MediaExternalId): ArmEntry? = when (externalId) {
+        is MediaExternalId.AniList -> ArmEntry(anilist = externalId.id)
+        is MediaExternalId.MyAnimeList -> ArmEntry(myanimelist = externalId.id)
+        else -> null
+    }
+
+    /** What the title's own AniList or MyAnimeList number gives without asking anybody. */
+    internal fun directIds(meta: MetaDetails): ResolvedAnimeIds =
+        ResolvedAnimeIds(parseExternalIds(meta).mapNotNull(::directEntry))
+
+    internal fun knownIds(meta: MetaDetails): KnownIds {
+        val all = allExternalIds(meta)
+        return KnownIds(
+            imdb = all.firstNotNullOfOrNull { (it as? MediaExternalId.Imdb)?.id },
+            tmdb = all.firstNotNullOfOrNull { (it as? MediaExternalId.Tmdb)?.id },
+            kitsu = all.firstNotNullOfOrNull { (it as? MediaExternalId.Kitsu)?.id },
+            mal = all.firstNotNullOfOrNull { (it as? MediaExternalId.MyAnimeList)?.id },
+            anilist = all.firstNotNullOfOrNull { (it as? MediaExternalId.AniList)?.id },
+        )
+    }
+
+    private fun allExternalIds(meta: MetaDetails): List<MediaExternalId> {
         val candidates = mutableListOf<MediaExternalId>()
         val id = meta.id.trim()
         var tmdbCandidate: MediaExternalId.Tmdb? = null
@@ -150,10 +216,6 @@ object AnimeIdResolver {
             }
         }
 
-        if (candidates.isNotEmpty()) {
-            // Direct anime id is authoritative; do not mix with TMDB fallback.
-            return candidates
-        }
         imdbCandidate?.let { candidates += it }
         tmdbCandidate?.let { candidates += it }
         return candidates
@@ -163,17 +225,22 @@ object AnimeIdResolver {
         entries: List<ArmEntry>,
         isMovie: Boolean,
         externalId: MediaExternalId,
+        known: KnownIds = KnownIds(),
     ): List<ArmEntry> {
-        val valid = entries.filter { it.anilist != null || it.myanimelist != null }
+        val valid = entries.filter {
+            (it.anilist != null || it.myanimelist != null) && !known.contradicts(it, isMovie)
+        }
         if (valid.isEmpty()) return emptyList()
 
         // Direct Kitsu/MAL/AniList id names one exact entry: never drop it by film/series filter.
-        if (
-            externalId is MediaExternalId.Kitsu ||
-            externalId is MediaExternalId.MyAnimeList ||
-            externalId is MediaExternalId.AniList
-        ) {
-            return deduplicateEntries(valid)
+        if (externalId.isDirectAnimeId) {
+            // The answer may leave the number out that was asked for; it still counts.
+            val direct = directEntry(externalId)
+            return deduplicateEntries(
+                valid.map {
+                    it.copy(anilist = it.anilist ?: direct?.anilist, myanimelist = it.myanimelist ?: direct?.myanimelist)
+                },
+            )
         }
 
         val filtered = when (externalId) {
@@ -227,42 +294,24 @@ object AnimeIdResolver {
         meta: MetaDetails,
         fetcher: suspend (String) -> String? = ::defaultArmFetch,
     ): ResolvedAnimeIds {
-        val candidates = parseExternalIds(meta)
-        if (candidates.isEmpty()) return ResolvedAnimeIds(emptyList())
         val isMovie = meta.type.trim().equals("movie", ignoreCase = true)
+        val known = knownIds(meta)
 
         var lastError: Throwable? = null
-        for (externalId in candidates) {
-            val cacheKey = "${externalId.cacheKey}|${if (isMovie) "movie" else "series"}"
-            cacheMutex.withLock {
-                sessionCache[cacheKey]?.let { cached ->
-                    if (!cached.isEmpty || candidates.size == 1) return cached
-                    // Cached empty for IMDb: try next candidate (e.g. TMDB).
-                    return@withLock
-                }
-            }
-            val alreadyCachedEmpty = cacheMutex.withLock { sessionCache[cacheKey]?.isEmpty == true }
-            if (alreadyCachedEmpty) continue
-
-            val resolved = try {
-                val result = fetchAndSelect(externalId, isMovie, fetcher)
-                // Only cache real answers (200 or 404/empty), never failures.
-                cacheMutex.withLock { sessionCache[cacheKey] = result }
-                result
+        for (externalId in parseExternalIds(meta)) {
+            val entries = try {
+                lookUp(externalId, fetcher)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 log.w(e) { "ARM lookup failed for ${externalId.cacheKey}" }
                 lastError = e
-                // Direct AniList/MAL id can still be used without ARM, but do NOT cache the failure.
-                when (externalId) {
-                    is MediaExternalId.AniList -> return ResolvedAnimeIds(listOf(ArmEntry(anilist = externalId.id)))
-                    is MediaExternalId.MyAnimeList -> return ResolvedAnimeIds(listOf(ArmEntry(myanimelist = externalId.id)))
-                    else -> continue
-                }
+                emptyList()
             }
-
-            if (!resolved.isEmpty) return resolved
+            // A direct AniList/MAL id is used without ARM too. When IMDb gives nothing, TMDB is next.
+            val selected = selectArmEntries(entries, isMovie, externalId, known)
+                .ifEmpty { listOfNotNull(directEntry(externalId)) }
+            if (selected.isNotEmpty()) return ResolvedAnimeIds(selected, lookupError = lastError)
         }
 
         if (lastError != null) throw lastError
@@ -273,11 +322,8 @@ object AnimeIdResolver {
         cacheMutex.withLock { sessionCache.clear() }
     }
 
-    private suspend fun fetchAndSelect(
-        externalId: MediaExternalId,
-        isMovie: Boolean,
-        fetcher: suspend (String) -> String?,
-    ): ResolvedAnimeIds {
+    private suspend fun lookUp(externalId: MediaExternalId, fetcher: suspend (String) -> String?): List<ArmEntry> {
+        cacheMutex.withLock { sessionCache[externalId.cacheKey] }?.let { return it }
         val url = when (externalId) {
             is MediaExternalId.Kitsu -> "https://arm.haglund.dev/api/v2/ids?source=kitsu&id=${externalId.id}"
             is MediaExternalId.MyAnimeList -> "https://arm.haglund.dev/api/v2/ids?source=myanimelist&id=${externalId.id}"
@@ -285,21 +331,11 @@ object AnimeIdResolver {
             is MediaExternalId.Imdb -> "https://arm.haglund.dev/api/v2/imdb?id=${externalId.id}"
             is MediaExternalId.Tmdb -> "https://arm.haglund.dev/api/v2/themoviedb?id=${externalId.id}"
         }
-        val isSingleObject = externalId is MediaExternalId.Kitsu ||
-            externalId is MediaExternalId.MyAnimeList ||
-            externalId is MediaExternalId.AniList
-
         val body = fetcher(url)
-        val rawEntries = if (!body.isNullOrBlank()) parseArmBody(body, isSingleObject) else emptyList()
-        val selected = selectArmEntries(rawEntries, isMovie = isMovie, externalId = externalId)
-        if (selected.isNotEmpty()) {
-            return ResolvedAnimeIds(selected)
-        }
-        return when (externalId) {
-            is MediaExternalId.AniList -> ResolvedAnimeIds(listOf(ArmEntry(anilist = externalId.id)))
-            is MediaExternalId.MyAnimeList -> ResolvedAnimeIds(listOf(ArmEntry(myanimelist = externalId.id)))
-            else -> ResolvedAnimeIds(emptyList())
-        }
+        val entries = if (body.isNullOrBlank()) emptyList() else parseArmBody(body, externalId.isDirectAnimeId)
+        // Only real answers (200 or 404/empty) are kept, never failures.
+        cacheMutex.withLock { sessionCache[externalId.cacheKey] = entries }
+        return entries
     }
 
     internal fun parseArmBody(body: String, isSingleObject: Boolean): List<ArmEntry> {

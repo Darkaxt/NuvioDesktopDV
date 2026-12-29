@@ -1,5 +1,12 @@
 package com.nuvio.app.features.addons
 
+import com.nuvio.app.features.comments.ArmEntry
+import com.nuvio.app.features.comments.CommentsRepositoryImpl
+import com.nuvio.app.features.comments.ResolvedAnimeIds
+import com.nuvio.app.features.comments.SourceReviewsPage
+import com.nuvio.app.features.details.MetaDetails
+import com.nuvio.app.features.trakt.TraktCommentReview
+import com.nuvio.app.features.trakt.TraktCommentsPage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
@@ -13,6 +20,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
@@ -74,6 +82,29 @@ class HttpRequestCancelTest {
                 assertTrue(closed, "the connection stayed open after leaving")
                 assertFailsWith<CancellationException> { call.await() }
             }
+        }
+    }
+
+    @Test
+    fun stalledSourceDoesNotHoldBackTheReviewsOfAnother() {
+        StalledServer().use { server ->
+            val ready = TraktCommentReview(id = 1, authorDisplayName = "Ready", comment = "text")
+            val repository = CommentsRepositoryImpl(
+                isTraktConnected = { true },
+                activeProfileId = { 1 },
+                fetchTrakt = { _, _, _ ->
+                    request(server.url)
+                    TraktCommentsPage(emptyList(), 1, 0, 0)
+                },
+                resolveAnimeIds = { ResolvedAnimeIds(listOf(ArmEntry(anilist = 10))) },
+                fetchAniList = { _, _ -> SourceReviewsPage(listOf(ready)) },
+                sourceTimeoutMs = 1_000,
+            )
+            val started = System.nanoTime()
+            val page = runBlocking { repository.getCommentsPage(MetaDetails(id = "tt2560140", type = "anime", name = "Test")) }
+            assertEquals(listOf(ready), page.items)
+            val seconds = TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - started)
+            assertTrue(seconds < 10, "waited $seconds seconds for a source limited to one")
         }
     }
 }

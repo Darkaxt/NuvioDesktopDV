@@ -301,9 +301,9 @@ class AnimeReviewsTest {
         """.trimIndent()
 
         val result = MyAnimeListReviewsSource.fetchReviews(
-            malIds = listOf(100, 200),
+            pending = listOf(MalPage(100), MalPage(200)),
             seasonLabels = mapOf(100 to "Season 1", 200 to "Season 2"),
-            fetcher = { malId ->
+            fetcher = { (malId) ->
                 if (malId == 100) throw IllegalStateException("Season 1 HTTP 500")
                 sampleHtml
             },
@@ -502,8 +502,8 @@ class AnimeReviewsTest {
                 delay(5_000)
                 SourceReviewsPage(emptyList())
             },
-            fetchMyAnimeList = { ids, _, _ ->
-                assertEquals(listOf(16498), ids.malIds)
+            fetchMyAnimeList = { pending, _, _ ->
+                assertEquals(listOf(MalPage(16498)), pending)
                 MalFetchResult(listOf(malItem))
             },
             sourceTimeoutMs = 100L,
@@ -582,9 +582,9 @@ class AnimeReviewsTest {
             activeProfileId = { 1 },
             resolveAnimeIds = { ResolvedAnimeIds(listOf(ArmEntry(myanimelist = 1), ArmEntry(myanimelist = 2))) },
             fetchAniList = { _, _ -> SourceReviewsPage(emptyList(), hasNextPage = false) },
-            fetchMyAnimeList = { ids, labels, timeout ->
+            fetchMyAnimeList = { pending, labels, timeout ->
                 malCalls++
-                MyAnimeListReviewsSource.fetchReviews(ids.malIds, labels, timeout) { malId ->
+                MyAnimeListReviewsSource.fetchReviews(pending, labels, timeout) { (malId) ->
                     if (malId == 1) s1Html else throw RateLimitedException("MAL 429", retryAfterSeconds = 120)
                 }
             },
@@ -623,10 +623,10 @@ class AnimeReviewsTest {
         """.trimIndent()
 
         val result = MyAnimeListReviewsSource.fetchReviews(
-            malIds = listOf(1, 2, 3),
+            pending = listOf(MalPage(1), MalPage(2), MalPage(3)),
             seasonLabels = mapOf(1 to "S1", 2 to "S2", 3 to "S3"),
             timeoutMs = 150L,
-            fetcher = { malId ->
+            fetcher = { (malId) ->
                 when (malId) {
                     1 -> sample(11L, "Season 1 review")
                     2 -> sample(22L, "Season 2 review")
