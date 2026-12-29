@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import com.nuvio.app.core.sync.AccountWrites
 import com.nuvio.app.core.ui.DialogButton
 import com.nuvio.app.core.ui.DialogButtons
 import com.nuvio.app.core.ui.DialogButtonStyle
@@ -242,11 +243,12 @@ private fun IntroDbApiKeyDialog(
 
                     isVerifying = true
                     errorMessage = null
+                    val account = AccountWrites.ticket()
                     scope.launch {
                         val isValid = com.nuvio.app.features.player.skip.SkipIntroRepository.verifyIntroDbApiKey(trimmed)
                         isVerifying = false
                         if (isValid) {
-                            onSave(trimmed)
+                            AccountWrites.write(account) { onSave(trimmed) }
                         } else {
                             errorMessage = invalidKeyMessage
                         }
