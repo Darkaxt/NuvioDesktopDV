@@ -203,9 +203,8 @@ object AnimeIdResolver {
             }
             if (id.startsWith("tt") && id.length >= 7) {
                 imdbCandidate = MediaExternalId.Imdb(id.substringBefore(":"))
-            } else if (parts.size == 1 && id.all { it.isDigit() }) {
-                id.toIntOrNull()?.let { tmdbCandidate = MediaExternalId.Tmdb(it) }
             } else {
+                // A number alone names no service, so it is nobody's: any guess can bring another title's reviews.
                 for (part in parts) {
                     val trimmed = part.trim()
                     if (trimmed.startsWith("tt") && trimmed.length >= 7) {
