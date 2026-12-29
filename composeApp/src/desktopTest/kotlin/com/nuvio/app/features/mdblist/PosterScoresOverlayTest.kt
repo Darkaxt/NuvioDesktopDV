@@ -18,7 +18,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asSkiaBitmap
 import androidx.compose.ui.graphics.toAwtImage
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -35,6 +37,14 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import coil3.ImageLoader
+import coil3.PlatformContext
+import coil3.SingletonImageLoader
+import coil3.annotation.DelicateCoilApi
+import coil3.asImage
+import coil3.decode.DataSource
+import coil3.intercept.Interceptor
+import coil3.request.SuccessResult
 import com.nuvio.app.core.ui.AnimatedArtworkMode
 import com.nuvio.app.core.ui.LocalPosterCardStyleUiState
 import com.nuvio.app.core.ui.NuvioTheme
@@ -46,6 +56,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.After
 import org.junit.Rule
 import java.awt.GradientPaint
 import java.awt.RenderingHints
@@ -62,6 +73,10 @@ import java.awt.Color as AwtColor
 class PosterScoresOverlayTest {
     @get:Rule
     val compose = createComposeRule()
+
+    @OptIn(DelicateCoilApi::class)
+    @After
+    fun forgetPictures() = SingletonImageLoader.reset()
 
     private class Source(
         override val sites: MutableStateFlow<List<String>?>,
@@ -305,6 +320,7 @@ class PosterScoresOverlayTest {
     }
 
     /** A busy picture, so a label has to stand out from more than one plain colour. */
+    @OptIn(DelicateCoilApi::class)
     private fun poster(light: Boolean): String {
         val image = BufferedImage(500, 740, BufferedImage.TYPE_INT_RGB)
         image.createGraphics().apply {
@@ -319,8 +335,13 @@ class PosterScoresOverlayTest {
             }
             dispose()
         }
-        val file = File.createTempFile("poster", ".png").apply { deleteOnExit() }
-        ImageIO.write(image, "png", file)
-        return file.toURI().toString()
+        val picture = image.toComposeImageBitmap().asSkiaBitmap().asImage()
+        val answer = object : Interceptor {
+            override suspend fun intercept(chain: Interceptor.Chain) = SuccessResult(picture, chain.request, DataSource.MEMORY)
+        }
+        SingletonImageLoader.setUnsafe(
+            ImageLoader.Builder(PlatformContext.INSTANCE).components { add(answer) }.build(),
+        )
+        return "https://example.org/poster.png"
     }
 }
