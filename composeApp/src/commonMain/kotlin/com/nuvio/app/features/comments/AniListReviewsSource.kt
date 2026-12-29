@@ -35,24 +35,17 @@ private const val ANILIST_PER_PAGE = 25
 
 private val aniListJson = Json { ignoreUnknownKeys = true }
 
-private val ANILIST_SPOILER_REGEX = Regex("~!([\\s\\S]*?)!~")
-private val ANILIST_CENTER_REGEX = Regex("~~~([\\s\\S]*?)~~~")
 private val ANILIST_MEDIA_TAG_REGEX = Regex("(?i)\\b(?:img\\d*%?|youtube|webm)\\([^)]*\\)")
 private val MD_IMAGE_REGEX = Regex("!\\[[^\\]]*]\\([^)]*\\)")
 private val MD_LINK_REGEX = Regex("\\[([^\\]]+)]\\([^)]*\\)")
 private val HTML_LINE_BREAK_REGEX = Regex("(?i)<br\\s*/?>")
 private val HTML_BLOCK_END_REGEX = Regex("(?i)</(?:p|div|h[1-6]|li|blockquote|tr)>")
-private val MD_HEADING_SPACE_REGEX = Regex("(?m)^#{1,6}\\s+")
-private val MD_HEADING_TIGHT_REGEX = Regex("(?m)^#{1,6}(?=\\p{L})")
-private val MD_BLOCKQUOTE_REGEX = Regex("(?m)^>\\s?")
+private val MD_HEADING_SPACE_REGEX = Regex("(?m)^[ \\t]*#{1,6}[ \\t]+")
+private val MD_HEADING_TIGHT_REGEX = Regex("(?m)^[ \\t]*#{1,6}(?=[\\p{L}*_~(\\[])")
+private val MD_BLOCKQUOTE_REGEX = Regex("(?m)^[ \\t]*>\\s?")
 private val MD_HR_REGEX = Regex("(?m)^\\s*(?:[-*_]\\s*){3,}$")
-private val MD_TRIPLE_STAR_REGEX = Regex("\\*\\*\\*((?:[^*]|\\*(?!\\*\\*))+?)\\*\\*\\*")
-private val MD_TRIPLE_UNDER_REGEX = Regex("___((?:[^_]|_(?!__))+?)___")
-private val MD_BOLD_STAR_REGEX = Regex("\\*\\*((?:[^*]|\\*(?!\\*))+?)\\*\\*")
-private val MD_BOLD_UNDER_REGEX = Regex("__((?:[^_]|_(?!_))+?)__")
-private val MD_STRIKE_REGEX = Regex("~~([^~]+?)~~")
-private val MD_ITALIC_STAR_REGEX = Regex("(?<!\\w)\\*([^\\s*](?:[^*]*?[^\\s*])?)\\*(?!\\w)")
-private val MD_ITALIC_UNDER_REGEX = Regex("(?<!\\w)_([^\\s_](?:[^_]*?[^\\s_])?)_(?!\\w)")
+private val MD_ITALIC_STAR_REGEX = Regex("(?<![\\p{L}\\p{N}*])\\*([^\\s*](?:[^*]{0,4000}?[^\\s*])?)\\*(?![\\p{L}\\p{N}*])")
+private val MD_ITALIC_UNDER_REGEX = Regex("(?<![\\p{L}\\p{N}_])_([^\\s_](?:[^_]{0,4000}?[^\\s_])?)_(?![\\p{L}\\p{N}_])")
 private val LEFTOVER_LEADING_MARKS_REGEX = Regex("(?<![\\p{L}\\p{N}])[_*]{2,}(?=[\\p{L}\\p{N}])")
 private val LEFTOVER_TRAILING_MARKS_REGEX = Regex("(?<=[\\p{L}\\p{N}])[_*]{2,}(?![\\p{L}\\p{N}])")
 private val PARAGRAPH_SPLIT_REGEX = Regex("\\n\\s*\\n+")
@@ -250,9 +243,9 @@ internal object AniListReviewsSource {
 
     internal fun cleanAniListReviewBody(raw: String): CleanedReviewText {
         var text = raw.replace("\r\n", "\n").replace('\r', '\n')
-        val hasSpoilers = ANILIST_SPOILER_REGEX.containsMatchIn(text)
-        text = text.replace(ANILIST_SPOILER_REGEX, "$1")
-        text = text.replace(ANILIST_CENTER_REGEX, "$1")
+        val spoilerUnwrapped = unwrapDelimited(text, "~!", "!~")
+        val hasSpoilers = spoilerUnwrapped.second
+        text = unwrapDelimited(spoilerUnwrapped.first, "~~~", "~~~").first
         text = text.replace(ANILIST_MEDIA_TAG_REGEX, "")
         text = text.replace(MD_IMAGE_REGEX, "")
         text = text.replace(MD_LINK_REGEX, "$1")
@@ -277,12 +270,10 @@ internal object AniListReviewsSource {
     private fun cleanInlineMarkdownParagraph(paragraph: String): String {
         var current = paragraph
         repeat(4) {
-            val next = current
-                .replace(MD_TRIPLE_STAR_REGEX, "$1")
-                .replace(MD_TRIPLE_UNDER_REGEX, "$1")
-                .replace(MD_BOLD_STAR_REGEX, "$1")
-                .replace(MD_BOLD_UNDER_REGEX, "$1")
-                .replace(MD_STRIKE_REGEX, "$1")
+            var next = unwrapDelimited(current, "**", "**").first
+            next = unwrapDelimited(next, "__", "__").first
+            next = unwrapDelimited(next, "~~", "~~").first
+            next = next
                 .replace(MD_ITALIC_STAR_REGEX, "$1")
                 .replace(MD_ITALIC_UNDER_REGEX, "$1")
             if (next == current) return@repeat
@@ -291,6 +282,54 @@ internal object AniListReviewsSource {
         return current
             .replace(LEFTOVER_LEADING_MARKS_REGEX, "")
             .replace(LEFTOVER_TRAILING_MARKS_REGEX, "")
+    }
+
+    /**
+     * Iterative O(N) delimiter unwrapping with O(1) stack depth (safe on 20,000+ char reviews with unclosed marks).
+     * Returns (unwrappedText, matchedAtLeastOnce). Leaves empty runs like "****" untouched.
+     */
+    private fun unwrapDelimited(text: String, open: String, close: String): Pair<String, Boolean> {
+        var searchFrom = 0
+        var firstOpen = text.indexOf(open, searchFrom)
+        if (firstOpen < 0) return text to false
+
+        val sb = StringBuilder(text.length)
+        var cursor = 0
+        var matched = false
+        val sameCharDelim = open == close && open.length == 2 && open[0] == open[1]
+
+        while (firstOpen >= 0) {
+            val innerStart = firstOpen + open.length
+            var closeIdx = text.indexOf(close, innerStart)
+            if (closeIdx < 0) break
+
+            // Leave empty delimiter runs (e.g. "****" in censored words) untouched.
+            if (closeIdx == innerStart) {
+                var runEnd = innerStart
+                while (runEnd < text.length && text[runEnd] == open[0]) runEnd++
+                sb.append(text, cursor, runEnd)
+                cursor = runEnd
+                searchFrom = runEnd
+                firstOpen = text.indexOf(open, searchFrom)
+                continue
+            }
+
+            // For triple runs like "___word_ (_word___)", keep the inner single delimiter for the italic pass.
+            if (sameCharDelim && closeIdx + close.length < text.length && text[closeIdx + close.length] == close[0]) {
+                closeIdx++
+            }
+
+            sb.append(text, cursor, firstOpen)
+            sb.append(text, innerStart, closeIdx)
+            matched = true
+            cursor = closeIdx + close.length
+            searchFrom = cursor
+            firstOpen = text.indexOf(open, searchFrom)
+        }
+
+        if (!matched) return text to false
+        sb.append(text, cursor, text.length)
+        return sb.toString() to true
     }
 
     private fun buildQuery(useAniListIds: Boolean): String {
