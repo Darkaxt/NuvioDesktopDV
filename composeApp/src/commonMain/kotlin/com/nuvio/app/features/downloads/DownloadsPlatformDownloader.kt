@@ -18,6 +18,17 @@ internal interface DownloadsTaskHandle {
     fun cancel()
 }
 
+/** [DownloadsPlatformDownloader.start]; the callbacks come on any thread. */
+internal fun interface DownloadStarter {
+    fun start(
+        request: DownloadPlatformRequest,
+        onProgress: (downloadedBytes: Long, totalBytes: Long?) -> Unit,
+        onSuccess: (localFileUri: String, totalBytes: Long?) -> Unit,
+        onFailure: (message: String) -> Unit,
+        onPaused: () -> Unit,
+    ): DownloadsTaskHandle
+}
+
 internal object DownloadTorrentStatsStore {
     private val _stats = MutableStateFlow<Map<String, P2pDownloadStreamStats>>(emptyMap())
     val stats: StateFlow<Map<String, P2pDownloadStreamStats>> = _stats.asStateFlow()

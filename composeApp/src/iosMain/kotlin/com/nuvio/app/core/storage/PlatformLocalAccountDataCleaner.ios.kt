@@ -8,6 +8,9 @@ import platform.Foundation.NSHomeDirectory
 import com.nuvio.app.features.profiles.MAX_PROFILES
 
 internal actual object PlatformLocalAccountDataCleaner {
+    // DownloadsStorage is not wiped.
+    actual val keepsDownloads: Boolean = true
+
     private val plainKeys = listOf(
         "profile_payload",
         "avatar_catalog_payload",

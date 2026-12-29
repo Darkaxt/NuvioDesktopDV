@@ -5,6 +5,8 @@ import com.nuvio.app.features.p2p.buildP2pMagnetUri
 import com.nuvio.app.features.player.SubtitleRequestExtras
 import com.nuvio.app.features.player.addonSubtitleRequests
 import com.nuvio.app.features.streams.StreamItem
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,13 +22,23 @@ import org.jetbrains.compose.resources.getString
 object DownloadsRepository {
     private const val MaxDownloadAttempts = 3
 
+    /** Replaced by tests. */
+    internal var starter = DownloadStarter(DownloadsPlatformDownloader::start)
+
     private val _uiState = MutableStateFlow(DownloadsUiState())
     val uiState: StateFlow<DownloadsUiState> = _uiState.asStateFlow()
 
     private val _hasUnseenCompleted = MutableStateFlow(false)
     val hasUnseenCompleted: StateFlow<Boolean> = _hasUnseenCompleted.asStateFlow()
 
-    private val activeHandles = mutableMapOf<String, DownloadsTaskHandle>()
+    /**
+     * Held while the list or the tasks are read and changed, and until the list is saved: transfers report on threads
+     * of their own. Never while a transfer is started or cancelled, or while the platform is told.
+     */
+    private val lock = SynchronizedObject()
+    private val liveStatusLock = SynchronizedObject()
+    private val tasks = DownloadTasks()
+    private var isWiping = false
     private var hasLoaded = false
     private var nextDownloadOrdinal = 0L
 
@@ -43,13 +55,25 @@ object DownloadsRepository {
         _hasUnseenCompleted.value = false
     }
 
-    fun clearLocalState() {
-        activeHandles.values.forEach(DownloadsTaskHandle::cancel)
-        activeHandles.clear()
-        hasLoaded = false
-        _hasUnseenCompleted.value = false
-        _uiState.value = DownloadsUiState()
-        notifyLiveStatusPlatform()
+    /**
+     * For a sign-out that takes the list along. Transfers lose their say before [wipeStorage] and nothing is read or
+     * saved until it is over, so that neither they nor a screen bring the list back.
+     */
+    internal fun runAccountStorageWipe(wipeStorage: () -> Unit) {
+        val handles = synchronized(lock) {
+            isWiping = true
+            hasLoaded = false
+            _hasUnseenCompleted.value = false
+            _uiState.value = DownloadsUiState()
+            tasks.retireAll()
+        }
+        try {
+            handles.forEach(DownloadsTaskHandle::cancel)
+            notifyLiveStatusPlatform()
+            wipeStorage()
+        } finally {
+            synchronized(lock) { isWiping = false }
+        }
     }
 
     fun findPlayableDownloadByVideoId(videoId: String?): DownloadItem? {
@@ -168,15 +192,11 @@ object DownloadsRepository {
             episodeNumber = episodeNumber,
         )
 
-        var replacedExisting = false
-        val currentItems = _uiState.value.items.toMutableList()
-        val existing = currentItems.firstOrNull { it.logicalContentKey == logicalKey }
+        val existing = _uiState.value.items.firstOrNull { it.logicalContentKey == logicalKey }
         if (existing != null) {
-            replacedExisting = true
-            activeHandles.remove(existing.id)?.cancel()
+            stopTransfer(existing.id)
             DownloadsPlatformDownloader.removeFile(playableLocalFileUri(existing) ?: existing.localFileUri)
             DownloadsPlatformDownloader.removePartialFile(existing.fileName)
-            currentItems.removeAll { it.id == existing.id }
         }
 
         val downloadId = nextDownloadId(now)
@@ -229,12 +249,9 @@ object DownloadsRepository {
             updatedAtEpochMs = now,
         )
 
-        currentItems.add(0, item)
-        publish(currentItems)
-        persist()
-        startDownload(item)
+        startDownload(item) { items -> listOf(item) + items.filterNot { it.id == existing?.id } }
 
-        return if (replacedExisting) {
+        return if (existing != null) {
             DownloadEnqueueResult.Replaced
         } else {
             DownloadEnqueueResult.Started
@@ -246,8 +263,10 @@ object DownloadsRepository {
         val item = _uiState.value.items.firstOrNull { it.id == downloadId } ?: return
         if (item.status != DownloadStatus.Downloading) return
 
-        activeHandles.remove(downloadId)?.cancel()
+        stopTransfer(downloadId)
         mutateItem(downloadId) { current ->
+            // It may have completed just before it was stopped.
+            if (current.status != DownloadStatus.Downloading) return@mutateItem current
             current.copy(
                 status = DownloadStatus.Paused,
                 updatedAtEpochMs = DownloadsClock.nowEpochMs(),
@@ -284,9 +303,8 @@ object DownloadsRepository {
             updatedAtEpochMs = DownloadsClock.nowEpochMs(),
         )
 
-        replaceItem(reset)
-        persist()
-        startDownload(reset)
+        stopTransfer(downloadId)
+        startDownload(reset) { items -> items.replacing(reset) }
     }
 
     fun retryDownload(downloadId: String) {
@@ -296,79 +314,71 @@ object DownloadsRepository {
     internal fun reattachBackgroundDownload(downloadId: String) {
         if (!hasLoaded) return
         val item = _uiState.value.items.firstOrNull { it.id == downloadId } ?: return
-        activeHandles.remove(downloadId)?.cancel()
+        stopTransfer(downloadId)
         val restored = DownloadsPlatformDownloader.restoreItem(item)
-        replaceItem(restored)
-        persist()
-        if (restored.status == DownloadStatus.Downloading) startDownload(restored)
+        if (restored.status == DownloadStatus.Downloading) {
+            startDownload(restored) { items -> items.replacing(restored) }
+        } else {
+            mutateItem(downloadId) { restored }
+        }
     }
 
     fun cancelDownload(downloadId: String) {
         ensureLoaded()
         val item = _uiState.value.items.firstOrNull { it.id == downloadId } ?: return
 
-        activeHandles.remove(downloadId)?.cancel()
+        stopTransfer(downloadId)
         DownloadsPlatformDownloader.removeFile(playableLocalFileUri(item) ?: item.localFileUri)
         DownloadsPlatformDownloader.removePartialFile(item.fileName)
 
-        publish(_uiState.value.items.filterNot { it.id == downloadId })
-        persist()
+        change { items -> items.filterNot { it.id == downloadId } }
     }
 
     private fun loadFromDisk() {
-        _hasUnseenCompleted.value = false
-        hasLoaded = true
-        val payload = DownloadsStorage.loadPayload().orEmpty().trim()
-        if (payload.isEmpty()) {
-            _uiState.value = DownloadsUiState()
-            notifyLiveStatusPlatform()
-            return
-        }
-
-        var shouldPersistNormalized = false
-        val normalized = DownloadsCodec.decodeItems(payload)
-            .map { item ->
-                val statusNormalized = DownloadsPlatformDownloader.restoreItem(item)
-
-                val localUriNormalized = normalizeCompletedLocalFileUri(statusNormalized)
-                if (localUriNormalized != item) {
-                    shouldPersistNormalized = true
-                }
-                localUriNormalized
+        val started = synchronized(lock) {
+            if (isWiping) return
+            _hasUnseenCompleted.value = false
+            hasLoaded = true
+            val payload = DownloadsStorage.loadPayload().orEmpty().trim()
+            val stored = if (payload.isEmpty()) emptyList() else DownloadsCodec.decodeItems(payload)
+            val running = _uiState.value.items.filter { it.id in tasks }.associateBy { it.id }
+            val items = stored.map { item ->
+                normalizeCompletedLocalFileUri(running[item.id] ?: DownloadsPlatformDownloader.restoreItem(item))
             }
-
-        _uiState.value = DownloadsUiState(normalized)
-        notifyLiveStatusPlatform()
-        if (shouldPersistNormalized) {
-            persist()
+            _uiState.value = DownloadsUiState(items)
+            if (items != stored) persist()
+            items.filter { it.status == DownloadStatus.Downloading && it.id !in tasks }
+                .map { it to tasks.begin(it.id) }
         }
-        normalized.filter { it.status == DownloadStatus.Downloading && it.id !in activeHandles }
-            .forEach(::startDownload)
+        notifyLiveStatusPlatform()
+        started.forEach { (item, task) -> startTransfer(item, task) }
     }
 
-    private fun startDownload(item: DownloadItem, attempt: Int = 1) {
-        val request = DownloadPlatformRequest(item)
+    /** Puts [item] on the list with [place] and starts it, unless a sign-out is taking the list away. */
+    private fun startDownload(item: DownloadItem, place: (List<DownloadItem>) -> List<DownloadItem>) {
+        val task = synchronized(lock) {
+            if (!publish(place(_uiState.value.items))) return
+            tasks.begin(item.id)
+        }
+        notifyLiveStatusPlatform()
+        startTransfer(item, task)
+    }
 
-        val handle = DownloadsPlatformDownloader.start(
-            request = request,
+    private fun startTransfer(item: DownloadItem, task: DownloadTask) {
+        val handle = starter.start(
+            request = DownloadPlatformRequest(item),
             onProgress = { downloadedBytes, totalBytes ->
-                mutateItem(item.id) { current ->
-                    if (current.status != DownloadStatus.Downloading) {
-                        current
-                    } else {
-                        current.copy(
-                            downloadedBytes = downloadedBytes.coerceAtLeast(0L),
-                            totalBytes = totalBytes?.takeIf { it > 0L },
-                            updatedAtEpochMs = DownloadsClock.nowEpochMs(),
-                            errorMessage = null,
-                        )
-                    }
+                report(task, ends = false) { current ->
+                    current.copy(
+                        downloadedBytes = downloadedBytes.coerceAtLeast(0L),
+                        totalBytes = totalBytes?.takeIf { it > 0L },
+                        updatedAtEpochMs = DownloadsClock.nowEpochMs(),
+                        errorMessage = null,
+                    )
                 }
             },
             onSuccess = { localFileUri, totalBytes ->
-                activeHandles.remove(item.id)
-                mutateItem(item.id) { current ->
-                    if (current.status != DownloadStatus.Downloading) return@mutateItem current
+                report(task) { current ->
                     current.copy(
                         status = DownloadStatus.Completed,
                         localFileUri = localFileUri,
@@ -383,76 +393,90 @@ object DownloadsRepository {
                     )
                 }
             },
-            onFailure = onFailure@ { message ->
-                activeHandles.remove(item.id)
-                val current = _uiState.value.items.firstOrNull { it.id == item.id }
-                if (current?.status == DownloadStatus.Downloading && attempt < MaxDownloadAttempts) {
-                    startDownload(current, attempt + 1)
-                    return@onFailure
-                }
-                mutateItem(item.id) { current ->
-                    if (current.status != DownloadStatus.Downloading) {
-                        current
-                    } else {
-                        current.copy(
-                            status = DownloadStatus.Failed,
-                            errorMessage = message.ifBlank { runBlocking { getString(Res.string.download_failed) } },
-                            updatedAtEpochMs = DownloadsClock.nowEpochMs(),
-                        )
-                    }
-                }
-            },
+            onFailure = { message -> if (!retry(task)) fail(task, message) },
             onPaused = {
-                activeHandles.remove(item.id)
-                mutateItem(item.id) { current ->
-                    if (current.status != DownloadStatus.Downloading) return@mutateItem current
-                    current.copy(status = DownloadStatus.Paused, errorMessage = null)
-                }
+                report(task) { current -> current.copy(status = DownloadStatus.Paused, errorMessage = null) }
             },
         )
 
-        activeHandles[item.id] = handle
+        val stoppedMeanwhile = synchronized(lock) {
+            task.handle = handle
+            task.retired
+        }
+        if (stoppedMeanwhile) handle.cancel()
     }
 
-    private fun mutateItem(downloadId: String, transform: (DownloadItem) -> DownloadItem) {
-        var changed = false
-        val updated = _uiState.value.items.map { item ->
-            if (item.id == downloadId) {
-                changed = true
-                transform(item)
-            } else {
-                item
-            }
+    private fun retry(task: DownloadTask): Boolean {
+        val (item, next) = synchronized(lock) {
+            if (!tasks.isCurrent(task) || task.attempt >= MaxDownloadAttempts) return false
+            val item = _uiState.value.items
+                .firstOrNull { it.id == task.downloadId && it.status == DownloadStatus.Downloading } ?: return false
+            item to tasks.begin(item.id, task.attempt + 1)
         }
+        startTransfer(item, next)
+        return true
+    }
 
-        if (changed) {
-            publish(updated)
-            persist()
+    private fun fail(task: DownloadTask, message: String) {
+        val shown = message.ifBlank { runBlocking { getString(Res.string.download_failed) } }
+        report(task) { current ->
+            current.copy(
+                status = DownloadStatus.Failed,
+                errorMessage = shown,
+                updatedAtEpochMs = DownloadsClock.nowEpochMs(),
+            )
         }
     }
 
-    private fun replaceItem(item: DownloadItem) {
-        val updated = _uiState.value.items.map { existing ->
-            if (existing.id == item.id) item else existing
+    /** What the transfer of [task] says about its download. One that was stopped or replaced has no say. */
+    private fun report(task: DownloadTask, ends: Boolean = true, transform: (DownloadItem) -> DownloadItem) {
+        synchronized(lock) {
+            if (!(if (ends) tasks.finish(task) else tasks.isCurrent(task))) return
+            publish(
+                _uiState.value.items.map { item ->
+                    if (item.id == task.downloadId && item.status == DownloadStatus.Downloading) transform(item) else item
+                },
+            )
         }
-        publish(updated)
+        notifyLiveStatusPlatform()
     }
 
-    private fun publish(items: List<DownloadItem>) {
-        val previousStatuses = _uiState.value.items.associate { it.id to it.status }
+    private fun stopTransfer(downloadId: String) {
+        synchronized(lock) { tasks.retire(downloadId) }?.cancel()
+    }
+
+    private fun mutateItem(downloadId: String, transform: (DownloadItem) -> DownloadItem) =
+        change { items -> items.map { if (it.id == downloadId) transform(it) else it } }
+
+    private fun List<DownloadItem>.replacing(item: DownloadItem): List<DownloadItem> =
+        map { if (it.id == item.id) item else it }
+
+    private fun change(transform: (List<DownloadItem>) -> List<DownloadItem>) {
+        if (synchronized(lock) { publish(transform(_uiState.value.items)) }) notifyLiveStatusPlatform()
+    }
+
+    /** Shows and saves [items]; the caller holds the lock. False during the wipe of a sign-out. */
+    private fun publish(items: List<DownloadItem>): Boolean {
+        if (isWiping) return false
+        val previous = _uiState.value.items
+        if (items == previous) return true
+        val previousStatuses = previous.associate { it.id to it.status }
         if (items.any { it.status == DownloadStatus.Completed && previousStatuses[it.id].let { status -> status != null && status != DownloadStatus.Completed } }) {
             _hasUnseenCompleted.value = true
         }
         _uiState.value = DownloadsUiState(
             items = items,
         )
-        notifyLiveStatusPlatform()
+        persist()
+        return true
     }
 
-    private fun notifyLiveStatusPlatform() {
+    /** Reads the list under its own lock, so that the last call always tells the last list. */
+    private fun notifyLiveStatusPlatform() = synchronized(liveStatusLock) {
         runCatching {
             DownloadsLiveStatusPlatform.onItemsChanged(_uiState.value.items)
         }
+        Unit
     }
 
     private fun persist() {

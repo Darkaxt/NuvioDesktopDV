@@ -2,6 +2,7 @@ package com.nuvio.app.core.storage
 
 import com.nuvio.app.core.build.AppFeaturePolicy
 import com.nuvio.app.core.poster.CustomPosterUrlRepository
+import com.nuvio.app.core.sync.AccountWrites
 import com.nuvio.app.core.sync.SyncManager
 import com.nuvio.app.core.sync.ProfileSettingsSync
 import com.nuvio.app.core.tracking.ensureTrackingProvidersRegistered
@@ -15,7 +16,6 @@ import com.nuvio.app.features.debrid.DebridSettingsRepository
 import com.nuvio.app.features.details.MetaDetailsRepository
 import com.nuvio.app.features.details.MetaScreenSettingsRepository
 import com.nuvio.app.features.downloads.DownloadsRepository
-import com.nuvio.app.features.downloads.DownloadsStorage
 import com.nuvio.app.features.home.HomeCatalogSettingsRepository
 import com.nuvio.app.features.home.HomeRepository
 import com.nuvio.app.features.calendar.CalendarRepository
@@ -55,7 +55,9 @@ import com.nuvio.app.features.watchprogress.WatchProgressSourceCoordinator
 import com.nuvio.app.features.watched.WatchedRepository
 
 internal object LocalAccountDataCleaner {
-    fun wipe() {
+    fun wipe() = AccountWrites.cleanUp(::wipeAccount)
+
+    private fun wipeAccount() {
         ensureTrackingProvidersRegistered()
         TrackingProviderRegistry.removeStoredProfiles(1..MAX_PROFILES)
         SyncManager.cancelAccountSync()
@@ -64,19 +66,19 @@ internal object LocalAccountDataCleaner {
         ContinueWatchingEnrichmentCache.clearLocalState()
         WatchProgressRepository.clearLocalState()
         WatchedRepository.clearLocalState()
-        LibraryRepository.runAccountStorageWipe {
-            wipePlatformStorage()
+        // Before the wipe, as their pulls save under a lock of their own, and again after it for what was read since.
+        clearExtensions()
+        val wipeStorage = { LibraryRepository.runAccountStorageWipe { wipePlatformStorage() } }
+        if (PlatformLocalAccountDataCleaner.keepsDownloads) {
+            wipeStorage()
+        } else {
+            DownloadsRepository.runAccountStorageWipe(wipeStorage)
         }
-        // Where the list went with the storage, a running download must not write it back. Android keeps both.
-        if (DownloadsStorage.loadPayload() == null) DownloadsRepository.clearLocalState()
 
         ProfileRepository.clearInMemory()
         MemberAccessRepository.clearLocalState()
-        AddonRepository.clearLocalState()
+        clearExtensions()
         ServerRepository.clearLocalState()
-        if (AppFeaturePolicy.pluginsEnabled) {
-            PluginRepository.clearLocalState()
-        }
         HomeRepository.clear()
         HomeCatalogSettingsRepository.clearLocalState()
         MetaScreenSettingsRepository.clearLocalState()
@@ -116,6 +118,13 @@ internal object LocalAccountDataCleaner {
         StreamContextStore.clear()
     }
 
+    private fun clearExtensions() {
+        AddonRepository.clearLocalState()
+        if (AppFeaturePolicy.pluginsEnabled) {
+            PluginRepository.clearLocalState()
+        }
+    }
+
     internal fun wipePlatformStorage(wipeStorage: () -> Unit = PlatformLocalAccountDataCleaner::wipe) {
         try {
             wipeStorage()
@@ -128,5 +137,8 @@ internal object LocalAccountDataCleaner {
 }
 
 internal expect object PlatformLocalAccountDataCleaner {
+    /** Whether the list of downloads stays with its files after [wipe], and running downloads go on. */
+    val keepsDownloads: Boolean
+
     fun wipe()
 }
