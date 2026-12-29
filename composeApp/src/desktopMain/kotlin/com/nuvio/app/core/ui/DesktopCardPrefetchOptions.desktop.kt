@@ -12,6 +12,7 @@ internal actual fun ImageRequest.Builder.applyDesktopCardPrefetchOptions(
     size(DesktopCardPrefetchSizePx)
     scale(Scale.FIT)
     precision(Precision.INEXACT)
+    extras[NuvioPrefetchKey] = true
     if (animated) {
         extras[NuvioAnimatedImageKey] = true
         memoryCacheKeyExtra("nuvio.animated", "true")
