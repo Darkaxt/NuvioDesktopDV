@@ -20,7 +20,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
 
 private const val SOURCE_TIMEOUT_MS = 8_000L
-private const val DEFAULT_RATE_LIMIT_COOLDOWN_MS = 60_000L
+internal const val DEFAULT_RATE_LIMIT_COOLDOWN_MS = 60_000L
 private const val MAL_FALLBACK_THRESHOLD = 5
 
 // One hanging page can be that season's fault. After the second the service itself hangs.
