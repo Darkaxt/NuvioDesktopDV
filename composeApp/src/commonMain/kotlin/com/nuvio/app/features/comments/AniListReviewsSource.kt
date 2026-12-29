@@ -332,7 +332,7 @@ internal object AniListReviewsSource {
         return sb.toString() to true
     }
 
-    private fun buildQuery(useAniListIds: Boolean): String {
+    internal fun buildQuery(useAniListIds: Boolean): String {
         val filterArg = if (useAniListIds) "id_in: \$ids" else "idMal_in: \$ids"
         return """
             query (${"$"}ids: [Int], ${"$"}page: Int, ${"$"}perPage: Int) {
