@@ -23,6 +23,9 @@ private const val SOURCE_TIMEOUT_MS = 8_000L
 private const val DEFAULT_RATE_LIMIT_COOLDOWN_MS = 60_000L
 private const val MAL_FALLBACK_THRESHOLD = 5
 
+// One hanging page can be that season's fault. After the second the service itself hangs.
+private const val MAX_MAL_HANGS = 2
+
 internal class CommentsRepositoryImpl(
     // Only whether there is a login: renewing it is part of Trakt's own request and time.
     private val isTraktConnected: suspend () -> Boolean = {
@@ -216,7 +219,7 @@ internal class CommentsRepositoryImpl(
 
         // An error counts when nothing was found, unless a source got further and the next page goes on from there.
         val goesOn = (aniListPage != null && nextCursors.aniListNext != null) ||
-            (malResult != null && malResult.gotFurther && malResult.pending.any { it !in malFailures })
+            (malResult != null && malResult.gotFurther && !malFailures.serviceHangs && malResult.pending.any { it !in malFailures })
         if (combined.isEmpty() && firstError != null && !goesOn) throw firstError
 
         val itemCount = (traktPage?.itemCount ?: 0) + (aniListPage?.itemCount ?: 0) + malResult?.items.orEmpty().size
@@ -281,6 +284,9 @@ internal class CommentsRepositoryImpl(
     private val MalFetchResult.gotFurther: Boolean
         get() = finishedPages > 0 || (failed.isNotEmpty() && rateLimited == null)
 
+    private val Map<MalPage, Throwable>.serviceHangs: Boolean
+        get() = values.count { it is MalHangException } >= MAX_MAL_HANGS
+
     /**
      * MyAnimeList keeps its own time, as its finished pages count also when a later one is too slow. Pages in
      * [failures] are left out and stay pending; those that fail now are added.
@@ -291,8 +297,8 @@ internal class CommentsRepositoryImpl(
         failures: MutableMap<MalPage, Throwable>,
     ): MalFetchResult {
         val (failedBefore, pending) = allPending.partition { it in failures }
-        if (pending.isEmpty()) {
-            return MalFetchResult(emptyList(), error = failures[failedBefore.first()], pending = allPending)
+        if (pending.isEmpty() || failures.serviceHangs) {
+            return MalFetchResult(emptyList(), error = failures.values.first(), pending = allPending)
         }
         checkRateLimitCooldown(CommentSource.MYANIMELIST)?.let {
             return MalFetchResult(emptyList(), error = it, pending = allPending)

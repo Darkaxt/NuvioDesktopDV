@@ -11,6 +11,9 @@ import kotlinx.coroutines.withTimeout
 /** One page of one season's reviews. */
 internal data class MalPage(val malId: Int, val page: Int = 1)
 
+/** A page used up a whole time limit alone. */
+internal class MalHangException(cause: Throwable) : IllegalStateException("MyAnimeList timed out", cause)
+
 internal data class MalFetchResult(
     val items: List<TraktCommentReview>,
     val error: Throwable? = null,
@@ -116,7 +119,7 @@ internal object MyAnimeListReviewsSource {
             }
         } catch (e: TimeoutCancellationException) {
             log.w { "MyAnimeList reviews timed out after ${timeoutMs}ms (kept ${combined.size} reviews)" }
-            val error = IllegalStateException("MyAnimeList timed out", e)
+            val error = MalHangException(e)
             if (firstError == null) firstError = error
             // A page that shared its time with others before it may just have started late.
             if (asked == 1) queue.firstOrNull()?.let { failed[it] = error }
