@@ -139,12 +139,12 @@ private val LANG_WORDS: Map<String, Set<String>> = mapOf(
 
 /**
  * Lightweight word-based language guess among en, es, pt, fr, de, it.
- * Requires a clear lead over the runner-up; defaults to "en" when uncertain.
+ * Requires a clear lead over the runner-up; returns null when uncertain so excluded languages are not mis-translated.
  */
-internal fun guessReviewLanguage(text: String): String {
-    if (text.isBlank()) return "en"
+internal fun guessReviewLanguage(text: String): String? {
+    if (text.isBlank()) return null
     val tokens = WORD_TOKEN_REGEX.findAll(text.lowercase()).map { it.value }.toList()
-    if (tokens.size < 6) return "en"
+    if (tokens.size < 6) return null
 
     val scores = LANG_WORDS.mapValues { (_, vocab) ->
         tokens.count { it in vocab }
@@ -153,8 +153,8 @@ internal fun guessReviewLanguage(text: String): String {
     val best = ranked[0]
     val second = ranked[1]
 
-    if (best.value < 4) return "en"
-    if (best.value * 2 < second.value * 3) return "en"
+    if (best.value < 4) return null
+    if (best.value * 2 < second.value * 3) return null
     return best.key
 }
 

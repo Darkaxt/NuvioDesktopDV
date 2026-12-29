@@ -5,6 +5,10 @@ import com.nuvio.app.features.trakt.CommentSource
 import com.nuvio.app.features.trakt.TraktCommentReview
 import com.nuvio.app.features.trakt.TraktCommentsPage
 import com.nuvio.app.features.trakt.TraktCommentsRepository
+import com.nuvio.app.features.translation.CommentTranslationSettings
+import com.nuvio.app.features.translation.CommentTranslations
+import com.nuvio.app.features.translation.LanguagePair
+import com.nuvio.app.features.translation.OnDeviceTranslator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
@@ -170,14 +174,52 @@ class AnimeReviewsTest {
     }
 
     @Test
-    fun languageGuessDistinguishesSupportedLanguagesWithFallbackToEnglish() {
-        assertEquals("en", guessReviewLanguage("This story and the characters are really great, though some episodes were slow."))
-        assertEquals("es", guessReviewLanguage("Esta historia es muy buena porque los personajes tienen una evolución increíble pero los capítulos finales son cortos."))
+    fun languageGuessReturnsNullWhenUnclearAndIntegratesWithTranslation() {
+        val enText = "This story and the characters are really great, though some episodes were slow."
+        val esText = "Esta historia es muy buena porque los personajes tienen una evolución increíble pero los capítulos finales son cortos."
+        val unclearText = "10/10 masterpiece"
+
+        assertEquals("en", guessReviewLanguage(enText))
+        assertEquals("es", guessReviewLanguage(esText))
         assertEquals("pt", guessReviewLanguage("Essa história é muito boa mas não gostei muito dos episódios finais porque você espera mais dos personagens."))
         assertEquals("fr", guessReviewLanguage("Cette histoire est très bien avec des personnages vraiment intéressants mais les épisodes sont aussi très courts."))
         assertEquals("de", guessReviewLanguage("Die Geschichte ist wirklich sehr gut und die Charaktere sind auch nicht langweilig, aber manche Folgen sind kurz."))
         assertEquals("it", guessReviewLanguage("Questa storia è molto bella con personaggi davvero interessanti però gli episodi sono anche molto brevi."))
-        assertEquals("en", guessReviewLanguage("10/10 masterpiece"))
+        assertNull(guessReviewLanguage(unclearText))
+
+        val fakeTranslator = object : OnDeviceTranslator {
+            override val languages = listOf("en", "es", "de")
+            private val settingsMap = mutableMapOf<String, String>()
+            override fun languageName(code: String) = code
+            override fun appLanguage() = "de"
+            override fun loadSetting(key: String) = settingsMap[key]
+            override fun saveSetting(key: String, value: String) { settingsMap[key] = value }
+            override suspend fun isReady(from: String, to: String) = true
+            override suspend fun prepare(from: String, to: String) = Unit
+            override suspend fun translate(text: String, from: String, to: String) = "$from->$to:$text"
+        }
+        val translations = CommentTranslations(fakeTranslator)
+        translations.change(CommentTranslationSettings(enabled = true, target = "de", untranslated = setOf("es")))
+
+        // Clearly English review is translated to target language (no Trakt login needed).
+        assertEquals(LanguagePair("en", "de"), translations.pairFor(guessReviewLanguage(enText), enText))
+        // Unclear review has null language and stays as it is.
+        assertNull(translations.pairFor(guessReviewLanguage(unclearText), unclearText))
+        // Excluded Spanish review stays as it is.
+        assertNull(translations.pairFor(guessReviewLanguage(esText), esText))
+
+        // Spoiler review is not readable (and therefore not translated) until revealed.
+        val spoilerReview = TraktCommentReview(
+            id = 500L,
+            authorDisplayName = "SpoilUser",
+            comment = enText,
+            containsInlineSpoilers = true,
+            language = guessReviewLanguage(enText),
+            source = CommentSource.ANILIST,
+        )
+        assertTrue(spoilerReview.hasSpoilerContent)
+        val readableBeforeReveal = !spoilerReview.hasSpoilerContent
+        assertFalse(readableBeforeReveal)
     }
 
     @Test
