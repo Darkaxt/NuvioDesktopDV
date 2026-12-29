@@ -25,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -38,6 +39,7 @@ import com.nuvio.app.core.ui.nuvioDesktopDragScroll
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.nuvioHorizontalScrollBleed
 import com.nuvio.app.core.ui.withDuplicateSafeLazyKeys
+import com.nuvio.app.features.trakt.CommentSource
 import com.nuvio.app.features.trakt.TraktCommentReview
 import com.nuvio.app.features.translation.CommentTranslationNote
 import com.nuvio.app.features.translation.rememberTranslatedComment
@@ -135,7 +137,7 @@ fun DetailCommentsSection(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     items(
-                        items = comments.withDuplicateSafeLazyKeys { it.id },
+                        items = comments.withDuplicateSafeLazyKeys { it.uniqueKey },
                         key = { it.lazyKey },
                     ) { keyedReview ->
                         val review = keyedReview.value
@@ -219,8 +221,28 @@ private fun CommentCard(
                     fontWeight = FontWeight.SemiBold,
                 )
 
-                if (review.review) {
-                    CommentChip(text = stringResource(Res.string.detail_comments_badge_review))
+                if (review.review || review.source != CommentSource.TRAKT) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (review.review) {
+                            CommentChip(text = stringResource(Res.string.detail_comments_badge_review))
+                        }
+                        if (review.source != CommentSource.TRAKT) {
+                            val sourceText = listOfNotNull(
+                                review.source.displayName,
+                                review.seasonLabel?.takeIf { it.isNotBlank() },
+                            ).joinToString(" · ")
+                            Text(
+                                text = sourceText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
 
                 Text(

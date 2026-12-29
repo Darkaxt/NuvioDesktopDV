@@ -623,7 +623,7 @@
     <string name="detail_comments_badge_rating">%1$d/10</string>
     <string name="detail_comments_badge_review">Avaliação</string>
     <string name="detail_comments_badge_spoiler">Spoiler</string>
-    <string name="detail_comments_empty">Nenhuma avaliação do Trakt disponível ainda.</string>
+    <string name="detail_comments_empty">Nenhuma avaliação do Trakt, AniList, MyAnimeList disponível ainda.</string>
     <string name="detail_comments_likes">%1$d curtidas</string>
     <string name="detail_comments_spoiler_card">Este comentário contém spoilers.</string>
     <string name="detail_comments_spoiler_hidden_sheet">Este comentário contém spoilers e foi ocultado.</string>
@@ -1018,7 +1018,7 @@
     <string name="settings_meta_collection">Coleção</string>
     <string name="settings_meta_collection_description">Coleção relacionada ou fileira de franquia.</string>
     <string name="settings_meta_comments">Comentários</string>
-    <string name="settings_meta_comments_description">Avaliações do Trakt</string>
+    <string name="settings_meta_comments_description">Avaliações do Trakt, AniList, MyAnimeList</string>
     <string name="settings_meta_details">Detalhes</string>
     <string name="settings_meta_details_description">Duração, status, lançamento, idioma e informações relacionadas.</string>
     <string name="settings_meta_hero_trailer_playback">Reprodução do trailer em destaque</string>
@@ -1376,7 +1376,7 @@
     <string name="settings_trakt_approval_redirect">Após a aprovação, você será redirecionado de volta automaticamente.</string>
     <string name="settings_trakt_authentication">AUTENTICAÇÃO</string>
     <string name="settings_trakt_comments">Comentários</string>
-    <string name="settings_trakt_comments_description">Mostrar avaliações do Trakt nas páginas de metadados</string>
+    <string name="settings_trakt_comments_description">Mostrar avaliações do Trakt, AniList, MyAnimeList nas páginas de metadados</string>
     <string name="settings_trakt_connect">Conectar ao Trakt</string>
     <string name="settings_trakt_connected_as">Conectado como %1$s</string>
     <string name="settings_trakt_default_user">Usuário do Trakt</string>
@@ -1699,7 +1699,7 @@
     <string name="meta_section_cast_description">Lista do elenco principal.</string>
     <string name="meta_section_collection_description">Coleção relacionada ou fileira de franquia.</string>
     <string name="meta_section_collection_title">Coleção</string>
-    <string name="meta_section_comments_description">Seção de comentários do Trakt.</string>
+    <string name="meta_section_comments_description">Seção de comentários do Trakt, AniList, MyAnimeList.</string>
     <string name="meta_section_details_description">Duração, status, lançamento, idioma e informações relacionadas.</string>
     <string name="meta_section_details_title">Detalhes</string>
     <string name="meta_section_episodes_description">Temporadas e lista de episódios para séries.</string>

@@ -618,7 +618,7 @@
     <string name="detail_comments_badge_rating">%1$d/10</string>
     <string name="detail_comments_badge_review">مراجعة</string>
     <string name="detail_comments_badge_spoiler">حرق أحداث</string>
-    <string name="detail_comments_empty">لا توجد مراجعات من Trakt متاحة بعد.</string>
+    <string name="detail_comments_empty">لا توجد مراجعات من Trakt, AniList, MyAnimeList متاحة بعد.</string>
     <string name="detail_comments_likes">%1$d إعجاب</string>
     <string name="detail_comments_spoiler_card">يحتوي هذا التعليق على حرق للأحداث.</string>
     <string name="detail_comments_spoiler_hidden_sheet">يحتوي هذا التعليق على حرق للأحداث وقد تم إخفاؤه.</string>
@@ -964,7 +964,7 @@
     <string name="settings_meta_collection">مجموعة</string>
     <string name="settings_meta_collection_description">صف للمجموعة أو السلسلة المرتبطة.</string>
     <string name="settings_meta_comments">التعليقات</string>
-    <string name="settings_meta_comments_description">المراجعات من Trakt</string>
+    <string name="settings_meta_comments_description">المراجعات من Trakt, AniList, MyAnimeList</string>
     <string name="settings_meta_details">التفاصيل</string>
     <string name="settings_meta_details_description">مدة التشغيل والحالة والإصدار واللغة ومعلومات ذات صلة.</string>
     <string name="settings_meta_hero_trailer_playback">تشغيل الإعلان في الواجهة البارزة</string>
@@ -1299,7 +1299,7 @@
     <string name="settings_trakt_approval_redirect">بعد الموافقة، ستتم إعادتك تلقائيًا.</string>
     <string name="settings_trakt_authentication">المصادقة</string>
     <string name="settings_trakt_comments">التعليقات</string>
-    <string name="settings_trakt_comments_description">إظهار مراجعات Trakt في صفحات التفاصيل</string>
+    <string name="settings_trakt_comments_description">إظهار مراجعات Trakt, AniList, MyAnimeList في صفحات التفاصيل</string>
     <string name="settings_trakt_connect">ربط Trakt</string>
     <string name="settings_trakt_connected_as">متصل باسم %1$s</string>
     <string name="settings_trakt_default_user">مستخدم Trakt</string>
@@ -1605,7 +1605,7 @@
     <string name="meta_section_cast_description">قائمة طاقم التمثيل الرئيسي.</string>
     <string name="meta_section_collection_description">صف للمجموعة أو السلسلة المرتبطة.</string>
     <string name="meta_section_collection_title">مجموعة</string>
-    <string name="meta_section_comments_description">قسم تعليقات Trakt.</string>
+    <string name="meta_section_comments_description">قسم تعليقات Trakt, AniList, MyAnimeList.</string>
     <string name="meta_section_details_description">مدة التشغيل والحالة والإصدار واللغة ومعلومات ذات صلة.</string>
     <string name="meta_section_details_title">التفاصيل</string>
     <string name="meta_section_episodes_description">المواسم وقائمة الحلقات للمسلسلات.</string>

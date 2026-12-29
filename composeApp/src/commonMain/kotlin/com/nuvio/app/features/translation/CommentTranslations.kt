@@ -36,8 +36,8 @@ internal class CommentTranslations(
     val settings: StateFlow<CommentTranslationSettings> = _settings.asStateFlow()
 
     /** Comments the user wants to read in the original, in the list and in the sheet alike. */
-    private val _originals = MutableStateFlow<Set<Long>>(emptySet())
-    val originals: StateFlow<Set<Long>> = _originals.asStateFlow()
+    private val _originals = MutableStateFlow<Set<String>>(emptySet())
+    val originals: StateFlow<Set<String>> = _originals.asStateFlow()
 
     /** The latest translations, oldest first; the list and the sheet both follow them. */
     private val _results = MutableStateFlow<Map<TranslationKey, String>>(emptyMap())
@@ -102,7 +102,7 @@ internal class CommentTranslations(
         refused -= pair
     }
 
-    fun toggleOriginal(commentId: Long) = _originals.update { if (commentId in it) it - commentId else it + commentId }
+    fun toggleOriginal(commentKey: String) = _originals.update { if (commentKey in it) it - commentKey else it + commentKey }
 
     fun change(next: CommentTranslationSettings) {
         translator.saveSetting(ENABLED, next.enabled.toString())

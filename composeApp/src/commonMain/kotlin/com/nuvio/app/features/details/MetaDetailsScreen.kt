@@ -171,7 +171,8 @@ import com.nuvio.app.features.tmdb.TmdbService
 import com.nuvio.app.features.tmdb.originalTmdbImageUrl
 import com.nuvio.app.features.trakt.TraktAuthRepository
 import com.nuvio.app.features.trakt.TraktCommentReview
-import com.nuvio.app.features.trakt.TraktCommentsRepository
+import com.nuvio.app.features.comments.AnimeIdResolver
+import com.nuvio.app.features.comments.CommentsRepository
 import com.nuvio.app.features.trakt.TraktCommentsSettings
 import com.nuvio.app.features.trakt.TraktConnectionMode
 import com.nuvio.app.features.simkl.SimklSyncRepository
@@ -314,13 +315,13 @@ fun MetaDetailsScreen(
         TraktCommentsSettings.ensureLoaded()
         TraktCommentsSettings.enabled
     }.collectAsStateWithLifecycle()
-    var comments by remember(type, id) { mutableStateOf<List<TraktCommentReview>>(emptyList()) }
-    var commentsCurrentPage by remember(type, id) { mutableIntStateOf(0) }
-    var commentsPageCount by remember(type, id) { mutableIntStateOf(0) }
-    var isCommentsLoading by remember(type, id) { mutableStateOf(false) }
-    var isCommentsLoadingMore by remember(type, id) { mutableStateOf(false) }
-    var commentsError by remember(type, id) { mutableStateOf<String?>(null) }
-    var selectedComment by remember(type, id) { mutableStateOf<TraktCommentReview?>(null) }
+    var comments by remember(type, id, shuffleProfileId) { mutableStateOf<List<TraktCommentReview>>(emptyList()) }
+    var commentsCurrentPage by remember(type, id, shuffleProfileId) { mutableIntStateOf(0) }
+    var commentsPageCount by remember(type, id, shuffleProfileId) { mutableIntStateOf(0) }
+    var isCommentsLoading by remember(type, id, shuffleProfileId) { mutableStateOf(false) }
+    var isCommentsLoadingMore by remember(type, id, shuffleProfileId) { mutableStateOf(false) }
+    var commentsError by remember(type, id, shuffleProfileId) { mutableStateOf<String?>(null) }
+    var selectedComment by remember(type, id, shuffleProfileId) { mutableStateOf<TraktCommentReview?>(null) }
     val detailsScope = rememberCoroutineScope()
     var showLibraryListPicker by remember(type, id) { mutableStateOf(false) }
     var pickerTabs by remember(type, id) { mutableStateOf<List<TrackingLibraryTab>>(emptyList()) }
@@ -391,9 +392,12 @@ fun MetaDetailsScreen(
     }
 
     val shouldShowComments = commentsEnabled &&
-        traktAuthUiState.mode == TraktConnectionMode.CONNECTED &&
         displayedMeta != null &&
-        (displayedMeta.type.equals("movie", ignoreCase = true) || displayedMeta.type.isEpisodicType(includeAnime = false))
+        (
+            (traktAuthUiState.mode == TraktConnectionMode.CONNECTED &&
+                (displayedMeta.type.equals("movie", ignoreCase = true) || displayedMeta.type.isEpisodicType(includeAnime = true))) ||
+                AnimeIdResolver.isAnimeCandidate(displayedMeta)
+            )
 
     LaunchedEffect(displayedMeta?.id) {
         deferredMetaWorkAllowed = false
@@ -403,7 +407,7 @@ fun MetaDetailsScreen(
         }
     }
 
-    LaunchedEffect(displayedMeta?.id, shouldShowComments, deferredMetaWorkAllowed) {
+    LaunchedEffect(displayedMeta?.id, shouldShowComments, deferredMetaWorkAllowed, shuffleProfileId) {
         if (displayedMeta == null || !shouldShowComments) {
             comments = emptyList()
             commentsCurrentPage = 0
@@ -412,17 +416,26 @@ fun MetaDetailsScreen(
             return@LaunchedEffect
         }
         if (!deferredMetaWorkAllowed) return@LaunchedEffect
+        val requestProfileId = shuffleProfileId
         isCommentsLoading = true
         commentsError = null
         try {
-            val result = TraktCommentsRepository.getCommentsPage(displayedMeta, page = 1)
-            comments = result.items
-            commentsCurrentPage = result.currentPage
-            commentsPageCount = result.pageCount
+            val result = CommentsRepository.getCommentsPage(displayedMeta, page = 1, profileId = requestProfileId)
+            if (ProfileRepository.activeProfileId == requestProfileId) {
+                comments = result.items
+                commentsCurrentPage = result.currentPage
+                commentsPageCount = result.pageCount
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
-            commentsError = e.message ?: getString(Res.string.details_comments_load_failed)
+            if (ProfileRepository.activeProfileId == requestProfileId) {
+                commentsError = e.message ?: getString(Res.string.details_comments_load_failed)
+            }
         }
-        isCommentsLoading = false
+        if (ProfileRepository.activeProfileId == requestProfileId) {
+            isCommentsLoading = false
+        }
     }
 
     LaunchedEffect(
@@ -1486,7 +1499,7 @@ fun MetaDetailsScreen(
                                                 isCommentsLoading = true
                                                 commentsError = null
                                                 try {
-                                                    val result = TraktCommentsRepository.getCommentsPage(meta, page = 1, forceRefresh = true)
+                                                    val result = CommentsRepository.getCommentsPage(meta, page = 1, forceRefresh = true)
                                                     comments = result.items
                                                     commentsCurrentPage = result.currentPage
                                                     commentsPageCount = result.pageCount
@@ -1501,9 +1514,9 @@ fun MetaDetailsScreen(
                                                 isCommentsLoadingMore = true
                                                 try {
                                                     val nextPage = commentsCurrentPage + 1
-                                                    val result = TraktCommentsRepository.getCommentsPage(meta, page = nextPage)
-                                                    val existingIds = comments.map { it.id }.toSet()
-                                                    val newComments = result.items.filter { it.id !in existingIds }
+                                                    val result = CommentsRepository.getCommentsPage(meta, page = nextPage)
+                                                    val existingIds = comments.map { it.uniqueKey }.toSet()
+                                                    val newComments = result.items.filter { it.uniqueKey !in existingIds }
                                                     comments = comments + newComments
                                                     commentsCurrentPage = result.currentPage
                                                     commentsPageCount = result.pageCount
@@ -1659,7 +1672,7 @@ fun MetaDetailsScreen(
                                                 isCommentsLoading = true
                                                 commentsError = null
                                                 try {
-                                                    val result = TraktCommentsRepository.getCommentsPage(meta, page = 1, forceRefresh = true)
+                                                    val result = CommentsRepository.getCommentsPage(meta, page = 1, forceRefresh = true)
                                                     comments = result.items
                                                     commentsCurrentPage = result.currentPage
                                                     commentsPageCount = result.pageCount
@@ -1674,9 +1687,9 @@ fun MetaDetailsScreen(
                                                 isCommentsLoadingMore = true
                                                 try {
                                                     val nextPage = commentsCurrentPage + 1
-                                                    val result = TraktCommentsRepository.getCommentsPage(meta, page = nextPage)
-                                                    val existingIds = comments.map { it.id }.toSet()
-                                                    val newComments = result.items.filter { it.id !in existingIds }
+                                                    val result = CommentsRepository.getCommentsPage(meta, page = nextPage)
+                                                    val existingIds = comments.map { it.uniqueKey }.toSet()
+                                                    val newComments = result.items.filter { it.uniqueKey !in existingIds }
                                                     comments = comments + newComments
                                                     commentsCurrentPage = result.currentPage
                                                     commentsPageCount = result.pageCount
@@ -2032,7 +2045,7 @@ fun MetaDetailsScreen(
                         )
 
                         selectedComment?.let { comment ->
-                            val commentIndex = comments.indexOfFirst { it.id == comment.id }.coerceAtLeast(0)
+                            val commentIndex = comments.indexOfFirst { it.uniqueKey == comment.uniqueKey }.coerceAtLeast(0)
                             CommentDetailSheet(
                                 comment = comment,
                                 currentIndex = commentIndex,
@@ -2054,9 +2067,9 @@ fun MetaDetailsScreen(
                                             isCommentsLoadingMore = true
                                             try {
                                                 val nextPage = commentsCurrentPage + 1
-                                                val result = TraktCommentsRepository.getCommentsPage(meta, page = nextPage)
-                                                val existingIds = comments.map { it.id }.toSet()
-                                                val newComments = result.items.filter { it.id !in existingIds }
+                                                val result = CommentsRepository.getCommentsPage(meta, page = nextPage)
+                                                val existingIds = comments.map { it.uniqueKey }.toSet()
+                                                val newComments = result.items.filter { it.uniqueKey !in existingIds }
                                                 comments = comments + newComments
                                                 commentsCurrentPage = result.currentPage
                                                 commentsPageCount = result.pageCount

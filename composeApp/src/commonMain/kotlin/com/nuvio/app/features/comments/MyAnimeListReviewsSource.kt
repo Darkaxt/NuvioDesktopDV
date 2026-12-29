@@ -1,0 +1,210 @@
+package com.nuvio.app.features.comments
+
+import co.touchlab.kermit.Logger
+import com.nuvio.app.features.addons.httpRequestRaw
+import com.nuvio.app.features.trakt.CommentSource
+import com.nuvio.app.features.trakt.TraktCommentReview
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withTimeout
+
+internal data class MalFetchResult(
+    val items: List<TraktCommentReview>,
+    val error: Throwable? = null,
+    val rateLimited: RateLimitedException? = null,
+)
+
+// Cap multi-season MAL scrapes to 3 seasons so fallback stays fast and polite to MyAnimeList.
+private const val MAX_MAL_SEASONS = 3
+
+private val MAL_REVIEW_SPLIT_REGEX = Regex("(?=<div\\b[^>]*\\bclass=\"[^\"]*\\breview-element\\b)")
+private val MAL_PERMALINK_ID_REGEX = Regex("reviews\\.php\\?id=(\\d+)")
+private val MAL_REACTION_ID_AFTER_CLASS_REGEX = Regex("(?is)<div\\b[^>]*\\bjs-icon-reaction\\b[^>]*\\bdata-id=\"(\\d+)\"")
+private val MAL_REACTION_ID_BEFORE_CLASS_REGEX = Regex("(?is)<div\\b[^>]*\\bdata-id=\"(\\d+)\"[^>]*\\bjs-icon-reaction\\b")
+private val MAL_GIFT_RID_REGEX = Regex("data-ga-click-param=\"rid:(\\d+)\"")
+private val MAL_USERNAME_REGEX = Regex("(?is)<div\\b[^>]*\\bclass=\"[^\"]*\\busername\\b[^\"]*\"[^>]*>.*?<a\\b[^>]*>([^<]+)</a>")
+private val MAL_DATE_REGEX = Regex("(?is)<div\\b[^>]*\\bclass=\"[^\"]*\\bupdate_at\\b[^\"]*\"[^>]*>([^<]+)</div>")
+private val MAL_RATING_REGEX = Regex("(?is)<div\\b[^>]*\\bclass=\"[^\"]*\\brating\\b[^\"]*\"[^>]*>.*?<span\\b[^>]*\\bclass=\"[^\"]*\\bnum\\b[^\"]*\"[^>]*>(\\d+)</span>")
+private val MAL_DATA_REACTIONS_REGEX = Regex("(?is)\\bdata-reactions\\s*=\\s*(['\"])(.*?)\\1")
+private val MAL_REACTIONS_NUM_REGEX = Regex("\"num\"\\s*:\\s*\"?(\\d+)\"?")
+private val MAL_HELPFUL_COUNT_REGEX = Regex("(?is)js-helpful-count[^>]*>\\s*(\\d+)")
+private val MAL_SPOILER_TAG_REGEX = Regex("(?is)<div\\b[^>]*\\bclass=\"[^\"]*\\btag\\b[^\"]*\\bspoiler\\b[^\"]*\"")
+private val MAL_TEXT_BLOCK_REGEX = Regex("(?is)<div\\b[^>]*\\bclass=\"[^\"]*\\btext\\b[^\"]*\"[^>]*>(.*?)</div>")
+private val MAL_JS_VISIBLE_SPAN_REGEX = Regex("(?is)<span\\b[^>]*\\bclass=\"[^\"]*\\bjs-visible\\b[^\"]*\"[^>]*>.*?</span>")
+private val MAL_TOGGLE_BTN_REGEX = Regex("(?is)<a\\b[^>]*\\bclass=\"[^\"]*js-toggle-review-button[^\"]*\"[^>]*>.*?</a>")
+private val MAL_HTML_BR_REGEX = Regex("(?i)<br\\s*/?>")
+private val MAL_SPACES_REGEX = Regex("[^\\S\\n]+")
+private val MAL_EXTRA_BLANK_LINES_REGEX = Regex("\\n{3,}")
+private val MAL_DATE_PARTS_REGEX = Regex("([A-Za-z]{3})\\s+(\\d{1,2}),\\s+(\\d{4})")
+
+private val MAL_MONTHS = mapOf(
+    "jan" to "01",
+    "feb" to "02",
+    "mar" to "03",
+    "apr" to "04",
+    "may" to "05",
+    "jun" to "06",
+    "jul" to "07",
+    "aug" to "08",
+    "sep" to "09",
+    "oct" to "10",
+    "nov" to "11",
+    "dec" to "12",
+)
+
+internal object MyAnimeListReviewsSource {
+    private val log = Logger.withTag("MyAnimeListReviews")
+
+    suspend fun fetchReviews(
+        malIds: List<Int>,
+        seasonLabels: Map<Int, String> = emptyMap(),
+        timeoutMs: Long = 8_000L,
+        fetcher: suspend (Int) -> String? = ::defaultFetchPage,
+    ): MalFetchResult {
+        if (malIds.isEmpty()) return MalFetchResult(emptyList())
+        val combined = mutableListOf<TraktCommentReview>()
+        var firstError: Throwable? = null
+        var rateLimited: RateLimitedException? = null
+
+        // At most MAX_MAL_SEASONS seasons are fetched; keep finished seasons on error, 429, or timeout.
+        try {
+            withTimeout(timeoutMs) {
+                for (malId in malIds.take(MAX_MAL_SEASONS)) {
+                    val html = try {
+                        fetcher(malId)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: RateLimitedException) {
+                        rateLimited = e
+                        if (firstError == null) firstError = e
+                        break
+                    } catch (e: Exception) {
+                        log.w(e) { "Failed to load MyAnimeList reviews for malId=$malId" }
+                        if (firstError == null) firstError = e
+                        continue
+                    }
+                    if (!html.isNullOrBlank()) {
+                        combined += parseMyAnimeListReviewsHtml(html, seasonLabel = seasonLabels[malId])
+                    }
+                }
+            }
+        } catch (e: TimeoutCancellationException) {
+            log.w { "MyAnimeList reviews timed out after ${timeoutMs}ms (kept ${combined.size} reviews)" }
+            if (firstError == null) firstError = IllegalStateException("MyAnimeList timed out", e)
+        }
+
+        return MalFetchResult(
+            items = combined.sortedByDescending { it.likes },
+            error = firstError,
+            rateLimited = rateLimited,
+        )
+    }
+
+    internal fun parseMyAnimeListReviewsHtml(
+        html: String,
+        seasonLabel: String? = null,
+    ): List<TraktCommentReview> {
+        if ("review-element" !in html) return emptyList()
+        val blocks = MAL_REVIEW_SPLIT_REGEX.split(html)
+            .filter { it.startsWith("<div") && "review-element" in it.take(160) }
+        if (blocks.isEmpty()) return emptyList()
+
+        val reviews = mutableListOf<TraktCommentReview>()
+        for (block in blocks) {
+            val rawText = extractReviewText(block) ?: continue
+            val author = MAL_USERNAME_REGEX.find(block)?.groupValues?.get(1)?.trim()
+                ?.takeIf { it.isNotBlank() }
+                ?: "MyAnimeList user"
+            val id = extractReviewId(block, author, rawText)
+            val rating = MAL_RATING_REGEX.find(block)?.groupValues?.get(1)?.toIntOrNull()?.coerceIn(1, 10)
+            val likes = extractHelpfulCount(block)
+            val isSpoiler = MAL_SPOILER_TAG_REGEX.containsMatchIn(block)
+            val createdAt = MAL_DATE_REGEX.find(block)?.groupValues?.get(1)?.trim()?.let(::parseMalDate)
+
+            reviews += TraktCommentReview(
+                id = id,
+                authorDisplayName = decodeHtmlEntities(author),
+                comment = rawText,
+                spoiler = isSpoiler,
+                containsInlineSpoilers = false,
+                review = true,
+                likes = likes,
+                rating = rating,
+                createdAt = createdAt,
+                language = guessReviewLanguage(rawText),
+                source = CommentSource.MYANIMELIST,
+                seasonLabel = seasonLabel,
+            )
+        }
+        return reviews
+    }
+
+    private suspend fun defaultFetchPage(malId: Int): String? {
+        val url = "https://myanimelist.net/anime/$malId/x/reviews"
+        val response = httpRequestRaw(
+            method = "GET",
+            url = url,
+            headers = mapOf(
+                "Accept" to "text/html,application/xhtml+xml",
+                "User-Agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            ),
+            body = "",
+        )
+        if (response.status == 429) {
+            val retryAfter = parseRetryAfterSeconds(response.headers)
+            throw RateLimitedException("MyAnimeList rate limit exceeded (HTTP 429)", retryAfterSeconds = retryAfter)
+        }
+        if (response.status == 404) return null
+        if (response.status !in 200..299) {
+            throw IllegalStateException("MyAnimeList request failed with HTTP ${response.status}")
+        }
+        return response.body
+    }
+
+    private fun extractReviewText(block: String): String? {
+        val rawHtml = MAL_TEXT_BLOCK_REGEX.find(block)?.groupValues?.get(1) ?: return null
+        val cleaned = rawHtml
+            .replace(MAL_JS_VISIBLE_SPAN_REGEX, "")
+            .replace(MAL_TOGGLE_BTN_REGEX, "")
+            .replace(MAL_HTML_BR_REGEX, "\n")
+            .replace(REAL_HTML_TAG_REGEX, "")
+            .let(::decodeHtmlEntities)
+            .replace("\r\n", "\n")
+            .replace('\r', '\n')
+            .lines()
+            .joinToString("\n") { it.replace(MAL_SPACES_REGEX, " ").trim() }
+            .replace(MAL_EXTRA_BLANK_LINES_REGEX, "\n\n")
+            .trim()
+        return cleaned.takeIf { it.isNotBlank() }
+    }
+
+    private fun extractReviewId(block: String, author: String, text: String): Long {
+        MAL_PERMALINK_ID_REGEX.find(block)?.groupValues?.get(1)?.toLongOrNull()?.let { return it }
+        MAL_REACTION_ID_AFTER_CLASS_REGEX.find(block)?.groupValues?.get(1)?.toLongOrNull()?.let { return it }
+        MAL_REACTION_ID_BEFORE_CLASS_REGEX.find(block)?.groupValues?.get(1)?.toLongOrNull()?.let { return it }
+        MAL_GIFT_RID_REGEX.find(block)?.groupValues?.get(1)?.toLongOrNull()?.let { return it }
+        return ((author.hashCode().toLong() shl 32) xor text.take(128).hashCode().toLong()) and Long.MAX_VALUE
+    }
+
+    private fun extractHelpfulCount(block: String): Int {
+        val reactionsAttr = MAL_DATA_REACTIONS_REGEX.find(block)?.groupValues?.get(2)
+        if (reactionsAttr != null) {
+            val decoded = decodeHtmlEntities(reactionsAttr)
+            MAL_REACTIONS_NUM_REGEX.find(decoded)?.groupValues?.get(1)?.toIntOrNull()?.let {
+                return it.coerceAtLeast(0)
+            }
+        }
+        MAL_HELPFUL_COUNT_REGEX.find(block)?.groupValues?.get(1)?.toIntOrNull()?.let {
+            return it.coerceAtLeast(0)
+        }
+        return 0
+    }
+
+    internal fun parseMalDate(raw: String): String {
+        val match = MAL_DATE_PARTS_REGEX.find(raw) ?: return raw
+        val month = MAL_MONTHS[match.groupValues[1].lowercase()] ?: return raw
+        val day = match.groupValues[2].padStart(2, '0')
+        val year = match.groupValues[3]
+        return "$year-$month-$day"
+    }
+}

@@ -660,7 +660,7 @@
     <string name="detail_comments_badge_rating">%1$d/10</string>
     <string name="detail_comments_badge_review">Отзыв</string>
     <string name="detail_comments_badge_spoiler">Спойлер</string>
-    <string name="detail_comments_empty">Отзывов и комментариев Trakt пока нет.</string>
+    <string name="detail_comments_empty">Отзывов и комментариев Trakt, AniList, MyAnimeList пока нет.</string>
     <string name="detail_comments_likes">Лайков: %1$d</string>
     <string name="detail_comments_spoiler_card">Этот комментарий содержит спойлеры.</string>
     <string name="detail_comments_spoiler_hidden_sheet">Этот комментарий содержит спойлеры и был скрыт.</string>
@@ -1079,7 +1079,7 @@
     <string name="settings_meta_collection">Коллекция</string>
     <string name="settings_meta_collection_description">Ряд со связанной коллекцией или франшизой.</string>
     <string name="settings_meta_comments">Комментарии</string>
-    <string name="settings_meta_comments_description">Отзывы из Trakt</string>
+    <string name="settings_meta_comments_description">Отзывы из Trakt, AniList, MyAnimeList</string>
     <string name="settings_meta_details">Сведения</string>
     <string name="settings_meta_details_description">Длительность, статус, дата выхода, язык и другая информация.</string>
     <string name="settings_meta_hero_trailer_playback">Трейлер в баннере</string>
@@ -1445,7 +1445,7 @@
     <string name="settings_trakt_approval_redirect">После подтверждения вы будете автоматически перенаправлены обратно.</string>
     <string name="settings_trakt_authentication">АВТОРИЗАЦИЯ</string>
     <string name="settings_trakt_comments">Комментарии</string>
-    <string name="settings_trakt_comments_description">Показывать отзывы Trakt на страницах описания</string>
+    <string name="settings_trakt_comments_description">Показывать отзывы Trakt, AniList, MyAnimeList на страницах описания</string>
     <string name="settings_trakt_connect">Подключить Trakt</string>
     <string name="settings_trakt_connected_as">Подключено как %1$s</string>
     <string name="settings_trakt_default_user">Пользователь Trakt</string>
@@ -1760,7 +1760,7 @@
     <string name="meta_section_cast_description">Основной актёрский состав.</string>
     <string name="meta_section_collection_description">Ряд со связанной коллекцией или франшизой.</string>
     <string name="meta_section_collection_title">Коллекция</string>
-    <string name="meta_section_comments_description">Раздел комментариев Trakt.</string>
+    <string name="meta_section_comments_description">Раздел комментариев Trakt, AniList, MyAnimeList.</string>
     <string name="meta_section_details_description">Длительность, статус, дата выхода, язык и другая информация.</string>
     <string name="meta_section_details_title">Сведения</string>
     <string name="meta_section_episodes_description">Сезоны и список эпизодов для сериалов.</string>

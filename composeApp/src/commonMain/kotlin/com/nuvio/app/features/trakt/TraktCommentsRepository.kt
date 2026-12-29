@@ -4,6 +4,7 @@ import co.touchlab.kermit.Logger
 import com.nuvio.app.features.addons.httpGetTextWithHeaders
 import com.nuvio.app.features.addons.httpRequestRaw
 import com.nuvio.app.features.details.MetaDetails
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -83,6 +84,8 @@ object TraktCommentsRepository {
                 headers = headers,
                 body = "",
             )
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             log.e(e) { "Failed to load comments from $url" }
             throw e
@@ -138,16 +141,16 @@ object TraktCommentsRepository {
         return resolveViaTraktSearch(type, tmdbId)
     }
 
-    private fun resolveCommentsType(meta: MetaDetails): TraktCommentsType? {
+    internal fun resolveCommentsType(meta: MetaDetails): TraktCommentsType? {
         val normalized = meta.type.trim().lowercase()
         return when (normalized) {
             "movie" -> TraktCommentsType.MOVIE
-            "series", "show", "tv" -> TraktCommentsType.SHOW
+            "series", "show", "tv", "tvshow", "anime" -> TraktCommentsType.SHOW
             else -> null
         }
     }
 
-    private fun resolveDirectPathId(meta: MetaDetails): String? {
+    internal fun resolveDirectPathId(meta: MetaDetails): String? {
         val id = meta.id.trim()
         if (id.startsWith("tt") && id.length >= 7) return id
         val parts = id.split(":")
@@ -155,16 +158,22 @@ object TraktCommentsRepository {
             val trimmed = part.trim()
             if (trimmed.startsWith("tt") && trimmed.length >= 7) return trimmed
         }
+        val imdb = meta.imdbId?.trim()
+        if (!imdb.isNullOrBlank() && imdb.startsWith("tt") && imdb.length >= 7) return imdb
         return null
     }
 
-    private fun resolveTmdbCandidate(meta: MetaDetails): Int? {
+    internal fun resolveTmdbCandidate(meta: MetaDetails): Int? {
         val id = meta.id.trim()
+        if (id.isEmpty()) return null
         val parts = id.split(":")
-        for (part in parts) {
-            val trimmed = part.trim()
-            if (!trimmed.startsWith("tt") && trimmed.all { it.isDigit() } && trimmed.isNotEmpty()) {
-                return trimmed.toIntOrNull()
+        if (parts.size == 1) {
+            return if (id.all { it.isDigit() }) id.toIntOrNull() else null
+        }
+        if (parts[0].trim().equals("tmdb", ignoreCase = true)) {
+            val candidate = parts[1].trim()
+            if (candidate.isNotEmpty() && candidate.all { it.isDigit() }) {
+                return candidate.toIntOrNull()
             }
         }
         return null
@@ -188,6 +197,8 @@ object TraktCommentsRepository {
             }
             val pathId = ids?.bestPathId() ?: return null
             ResolvedCommentsTarget(type, pathId)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             log.w(e) { "TMDB→Trakt lookup failed for tmdbId=$tmdbId" }
             null

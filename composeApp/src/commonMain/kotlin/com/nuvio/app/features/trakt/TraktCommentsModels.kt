@@ -3,6 +3,12 @@ package com.nuvio.app.features.trakt
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
+enum class CommentSource(val displayName: String) {
+    TRAKT("Trakt"),
+    ANILIST("AniList"),
+    MYANIMELIST("MyAnimeList"),
+}
+
 data class TraktCommentReview(
     val id: Long,
     val authorDisplayName: String,
@@ -17,8 +23,11 @@ data class TraktCommentReview(
     val updatedAt: String? = null,
     /** Trakt's tag for the language it was written in. */
     val language: String? = null,
+    val source: CommentSource = CommentSource.TRAKT,
+    val seasonLabel: String? = null,
 ) {
     val hasSpoilerContent: Boolean get() = spoiler || containsInlineSpoilers
+    val uniqueKey: String get() = "${source.name}:$id"
 }
 
 data class TraktCommentsPage(

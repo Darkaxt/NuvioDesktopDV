@@ -653,7 +653,7 @@ Therefore, duplicate the values-he directory as values-iw. Keep both directories
     <string name="detail_comments_badge_rating">%1$d/10</string>
     <string name="detail_comments_badge_review">ביקורת</string>
     <string name="detail_comments_badge_spoiler">ספוילר</string>
-    <string name="detail_comments_empty">אין עדיין ביקורות מ-Trakt.</string>
+    <string name="detail_comments_empty">אין עדיין ביקורות מ-Trakt, AniList, MyAnimeList.</string>
     <string name="detail_comments_likes">%1$d לייקים</string>
     <string name="detail_comments_spoiler_card">תגובה זו מכילה ספוילרים.</string>
     <string name="detail_comments_spoiler_hidden_sheet">תגובה זו מכילה ספוילרים והוסתרה.</string>
@@ -1051,7 +1051,7 @@ Therefore, duplicate the values-he directory as values-iw. Keep both directories
     <string name="settings_meta_collection">אוסף</string>
     <string name="settings_meta_collection_description">שורת אוסף או זיכיון קשורים.</string>
     <string name="settings_meta_comments">תגובות</string>
-    <string name="settings_meta_comments_description">ביקורות מ-Trakt</string>
+    <string name="settings_meta_comments_description">ביקורות מ-Trakt, AniList, MyAnimeList</string>
     <string name="settings_meta_details">פרטים</string>
     <string name="settings_meta_details_description">משך, סטטוס, יציאה, שפה ומידע קשור.</string>
     <string name="settings_meta_hero_trailer_playback">הפעלת טריילר באזור הראשי</string>
@@ -1412,7 +1412,7 @@ Therefore, duplicate the values-he directory as values-iw. Keep both directories
     <string name="settings_trakt_approval_redirect">לאחר האישור, תוחזרו אוטומטית לאפליקציה.</string>
     <string name="settings_trakt_authentication">אימות</string>
     <string name="settings_trakt_comments">תגובות</string>
-    <string name="settings_trakt_comments_description">הצגת ביקורות Trakt בעמודי הפרטים</string>
+    <string name="settings_trakt_comments_description">הצגת ביקורות Trakt, AniList, MyAnimeList בעמודי הפרטים</string>
     <string name="settings_trakt_connect">חיבור Trakt</string>
     <string name="settings_trakt_connected_as">מחוברים בתור %1$s</string>
     <string name="settings_trakt_default_user">משתמש Trakt</string>
@@ -1722,7 +1722,7 @@ Therefore, duplicate the values-he directory as values-iw. Keep both directories
     <string name="meta_section_cast_description">רשימת השחקנים הראשיים.</string>
     <string name="meta_section_collection_description">שורת אוסף או זיכיון קשורים.</string>
     <string name="meta_section_collection_title">אוסף</string>
-    <string name="meta_section_comments_description">אזור התגובות של Trakt.</string>
+    <string name="meta_section_comments_description">אזור התגובות של Trakt, AniList, MyAnimeList.</string>
     <string name="meta_section_details_description">משך, סטטוס, יציאה, שפה ומידע קשור.</string>
     <string name="meta_section_details_title">פרטים</string>
     <string name="meta_section_episodes_description">רשימת עונות ופרקים לסדרות.</string>

@@ -51,7 +51,7 @@ internal fun rememberTranslatedComment(
     val pair = remember(comment.comment, comment.language, settings, target) {
         translations.pairFor(comment.language, comment.comment, settings)
     } ?: return null
-    var attempt by remember(comment.id) { mutableStateOf(0) }
+    var attempt by remember(comment.uniqueKey) { mutableStateOf(0) }
     // Remembered per text and languages, so another comment never shows the previous one's result.
     var progress by remember(comment.comment, pair) {
         mutableStateOf<Progress>(Progress.Translating)
@@ -74,12 +74,12 @@ internal fun rememberTranslatedComment(
     val language = remember(pair.from, appLanguage) { translations.translator.languageName(pair.from) }
     return when (val state = known?.let { Progress.Done(it) } ?: progress) {
         is Progress.Done -> {
-            val original = comment.id in originals
+            val original = comment.uniqueKey in originals
             TranslatedComment(
                 text = if (original) comment.comment else state.text,
                 note = stringResource(Res.string.comment_translation_from, language),
                 action = stringResource(if (original) Res.string.comment_translation_show else Res.string.comment_translation_show_original),
-                onAction = { translations.toggleOriginal(comment.id) },
+                onAction = { translations.toggleOriginal(comment.uniqueKey) },
             )
         }
         Progress.Translating -> TranslatedComment(comment.comment, stringResource(Res.string.comment_translation_working, language), null, null)
