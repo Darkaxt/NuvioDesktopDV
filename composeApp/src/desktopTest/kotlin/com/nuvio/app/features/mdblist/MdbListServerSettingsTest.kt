@@ -1,6 +1,7 @@
 package com.nuvio.app.features.mdblist
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -122,7 +123,8 @@ class MdbListServerSettingsTest {
         compose.onNodeWithText(check).assertIsNotEnabled()
         compose.onNode(keyField).performTextReplacement(key)
         // The field hides what was typed.
-        compose.onNodeWithText(key).assertDoesNotExist()
+        val field = compose.onNode(keyField).fetchSemanticsNode().config
+        assertEquals("\u2022".repeat(key.length), field[SemanticsProperties.EditableText].text)
         saveServer()
         compose.waitUntil(5_000) { stored == address to key }
 
