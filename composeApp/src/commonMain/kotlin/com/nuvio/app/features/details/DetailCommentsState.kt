@@ -5,6 +5,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import com.nuvio.app.features.comments.KnownIds
 import com.nuvio.app.features.trakt.TraktCommentReview
 
 /** What the detail screen shows of a title's comments, and the one that is open. */
@@ -34,9 +35,15 @@ internal class DetailCommentsState {
 }
 
 /**
- * Another profile, or a Trakt login that came or went, starts with an empty state. A request that is still under way
- * then ends in the old one, which nobody shows any more.
+ * Another profile, a Trakt login that came or went, or other numbers of the title (a media server's page shows what it
+ * kept until the server answers) start with an empty state. A request that is still under way then ends in the old one,
+ * which nobody shows any more.
  */
 @Composable
-internal fun rememberDetailCommentsState(type: String, id: String, profileId: Int, traktConnected: Boolean): DetailCommentsState =
-    remember(type, id, profileId, traktConnected) { DetailCommentsState() }
+internal fun rememberDetailCommentsState(
+    type: String,
+    id: String,
+    profileId: Int,
+    traktConnected: Boolean,
+    numbers: KnownIds?,
+): DetailCommentsState = remember(type, id, profileId, traktConnected, numbers) { DetailCommentsState() }

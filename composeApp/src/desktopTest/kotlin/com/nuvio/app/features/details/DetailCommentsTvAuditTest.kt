@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createComposeRule
+import com.nuvio.app.features.comments.KnownIds
 import com.nuvio.app.features.trakt.CommentSource
 import com.nuvio.app.features.trakt.TraktCommentReview
 import org.junit.Rule
@@ -24,7 +25,7 @@ class DetailCommentsTvAuditTest {
     fun lostTraktLoginClosesTheCommentAndIgnoresTheLateAnswer() {
         var connected by mutableStateOf(true)
         lateinit var shown: DetailCommentsState
-        compose.setContent { shown = rememberDetailCommentsState("series", "tt0388629", 1, connected) }
+        compose.setContent { shown = rememberDetailCommentsState("series", "tt0388629", 1, connected, null) }
         compose.runOnIdle {
             shown.comments.value = listOf(comment(1))
             shown.selected.value = comment(1)
@@ -39,6 +40,19 @@ class DetailCommentsTvAuditTest {
             before.comments.value += comment(2)
             assertTrue(shown.comments.value.isEmpty())
         }
+    }
+
+    @Test
+    fun otherNumbersOfTheTitleStartAgain() {
+        var numbers by mutableStateOf(KnownIds(tmdb = 1))
+        lateinit var shown: DetailCommentsState
+        compose.setContent { shown = rememberDetailCommentsState("series", "srv1:home:9f3c", 1, false, numbers) }
+        compose.runOnIdle { shown.comments.value = listOf(comment(1)) }
+        val before = shown
+        compose.runOnIdle { numbers = KnownIds(tmdb = 1) }
+        compose.runOnIdle { assertEquals(before, shown) }
+        compose.runOnIdle { numbers = KnownIds(tmdb = 1, anilist = 5) }
+        compose.runOnIdle { assertTrue(shown.comments.value.isEmpty()) }
     }
 
     @Test

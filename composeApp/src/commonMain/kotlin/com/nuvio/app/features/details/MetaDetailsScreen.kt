@@ -321,6 +321,7 @@ fun MetaDetailsScreen(
         id = id,
         profileId = shuffleProfileId,
         traktConnected = traktAuthUiState.mode == TraktConnectionMode.CONNECTED,
+        numbers = displayedMeta?.let(AnimeIdResolver::knownIds),
     )
     var comments by commentsState.comments
     var commentsCurrentPage by commentsState.currentPage

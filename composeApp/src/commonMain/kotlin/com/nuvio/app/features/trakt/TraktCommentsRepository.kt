@@ -6,6 +6,7 @@ import com.nuvio.app.features.addons.httpRequestRaw
 import com.nuvio.app.features.comments.RateLimitedException
 import com.nuvio.app.features.comments.parseRetryAfterSeconds
 import com.nuvio.app.features.details.MetaDetails
+import com.nuvio.app.features.servers.ServerItemRef
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -185,32 +186,30 @@ object TraktCommentsRepository {
     }
 
     internal fun resolveDirectPathId(meta: MetaDetails): String? {
-        val id = meta.id.trim()
+        // A media server's own id names nothing outside it, whatever it looks like.
+        val id = meta.id.trim().takeUnless { ServerItemRef.isServerId(it) }.orEmpty()
         if (id.startsWith("tt") && id.length >= 7) return id
         val parts = id.split(":")
         for (part in parts) {
             val trimmed = part.trim()
             if (trimmed.startsWith("tt") && trimmed.length >= 7) return trimmed
         }
-        val imdb = meta.imdbId?.trim()
-        if (!imdb.isNullOrBlank() && imdb.startsWith("tt") && imdb.length >= 7) return imdb
-        return null
+        return listOfNotNull(meta.imdbId, meta.externalIds?.imdb).map(String::trim)
+            .firstOrNull { it.startsWith("tt") && it.length >= 7 }
     }
 
     internal fun resolveTmdbCandidate(meta: MetaDetails): Int? {
         val id = meta.id.trim()
-        if (id.isEmpty()) return null
         val parts = id.split(":")
-        if (parts.size == 1) {
-            return if (id.all { it.isDigit() }) id.toIntOrNull() else null
-        }
-        if (parts[0].trim().equals("tmdb", ignoreCase = true)) {
+        if (parts.size > 1 && parts[0].trim().equals("tmdb", ignoreCase = true)) {
             val candidate = parts[1].trim()
             if (candidate.isNotEmpty() && candidate.all { it.isDigit() }) {
                 return candidate.toIntOrNull()
             }
         }
-        return null
+        // A number that is known to be TMDB's counts before one that names no service.
+        meta.externalIds?.tmdb?.takeIf { it in 1..Int.MAX_VALUE }?.let { return it.toInt() }
+        return if (parts.size == 1 && id.isNotEmpty() && id.all { it.isDigit() }) id.toIntOrNull() else null
     }
 
     private suspend fun resolveViaTraktSearch(
