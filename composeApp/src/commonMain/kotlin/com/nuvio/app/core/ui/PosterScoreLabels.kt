@@ -47,8 +47,10 @@ internal fun BoxScope.PosterScoreLabels(labels: List<PosterScoreLabel>, bottomIn
             .matchParentSize()
             .semantics { contentDescription = description }
             .drawWithCache {
-                // Follows the text size of the system as far as one label still fits on a narrow poster.
-                val textPx = posterScoreTextSize(size.width.toDp()).toPx() * fontScale.coerceIn(1f, MAX_TEXT_SCALE)
+                // Follows an enlarged text as far as one label still fits on a narrow poster. The enlargement
+                // every desktop text has is left out: it would cost a label on most posters.
+                val textScale = (fontScale / NuvioDesktopFontScale).coerceIn(1f, MAX_TEXT_SCALE)
+                val textPx = posterScoreTextSize(size.width.toDp()).toPx() * textScale
                 val style = TextStyle(color = Color.White, fontSize = textPx.toSp(), fontWeight = FontWeight.Bold)
                 val gap = textPx * 0.3f
                 val margin = 4.dp.toPx()

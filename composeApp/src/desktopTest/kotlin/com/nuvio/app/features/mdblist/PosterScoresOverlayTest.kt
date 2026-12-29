@@ -271,7 +271,7 @@ class PosterScoresOverlayTest {
         val folder = File("build/poster-scores").apply { mkdirs() }
         for (light in listOf(true, false)) for (density in listOf(1f, 2f)) {
             val poster = poster(light)
-            runDesktopComposeUiTest((1560 * density).toInt(), (1180 * density).toInt()) {
+            runDesktopComposeUiTest((1560 * density).toInt(), (1200 * density).toInt()) {
                 val source = source(
                     listOf("imdb", "tmdb", "trakt", "tomatoes", "metacritic", "letterboxd", "audience", "mal"),
                     1 to mapOf("imdb" to 81),
@@ -315,7 +315,7 @@ class PosterScoresOverlayTest {
             if (widthDp == 186 && (id == 1 || id == 5 || fontScale == 1.5f)) continue
             Cards(source, widthDp) {
                 // Inside the theme, which sets a text size of its own.
-                CompositionLocalProvider(LocalDensity provides Density(density, fontScale)) {
+                CompositionLocalProvider(LocalDensity provides Density(density, LocalDensity.current.fontScale * fontScale)) {
                     HomePosterCard(film(id, poster), listScore = listScore)
                 }
             }
