@@ -13,6 +13,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import com.nuvio.app.features.settings.ThemeSettingsRepository
+import com.nuvio.app.features.trakt.CommentSource
 import com.nuvio.app.features.trakt.TraktCommentReview
 import kotlinx.coroutines.CancellationException
 import nuvio.composeapp.generated.resources.Res
@@ -48,7 +49,9 @@ internal fun rememberTranslatedComment(
     if (translations == null || !readable) return null
     val settings by translations.settings.collectAsState()
     val target = remember(settings, appLanguage) { translations.target(settings) }
-    val pair = remember(comment.comment, comment.language, settings, target) {
+    val pair = remember(comment.comment, comment.language, comment.source, settings, target) {
+        // Trakt names the language; for the others it was read from the words, and letters alone would only guess it.
+        if (comment.source != CommentSource.TRAKT && comment.language == null) return@remember null
         translations.pairFor(comment.language, comment.comment, settings)
     } ?: return null
     var attempt by remember(comment.uniqueKey) { mutableStateOf(0) }
