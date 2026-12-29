@@ -1,6 +1,7 @@
 package com.nuvio.app.features.simkl
 
 import co.touchlab.kermit.Logger
+import com.nuvio.app.core.sync.AccountWrites
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.tracking.TrackingMediaReference
 import com.nuvio.app.features.tracking.TrackingProfileStore
@@ -151,7 +152,9 @@ object SimklSyncRepository : TrackingProfileStore {
     ) = snapshotMutex.withLock {
         val profileId = ProfileRepository.activeProfileId
         val previous = _state.value
-        _state.value = previous.copy(isLoading = true, errorMessage = null)
+        AccountWrites.write {
+            if (generation == profileGeneration) _state.value = previous.copy(isLoading = true, errorMessage = null)
+        }
         if (
             shouldLoadSimklPlanForRewatches(
                 TrackingSettingsRepository.uiState.value.simklRewatchMode,
@@ -167,12 +170,14 @@ object SimklSyncRepository : TrackingProfileStore {
             throw error
         } catch (error: Throwable) {
             log.w { "Simkl sync failed: ${error.message}" }
-            if (generation == profileGeneration && profileId == ProfileRepository.activeProfileId) {
-                _state.value = previous.copy(
-                    isLoading = false,
-                    hasLoaded = true,
-                    errorMessage = error.message ?: "Unable to sync Simkl",
-                )
+            AccountWrites.write {
+                if (generation == profileGeneration && profileId == ProfileRepository.activeProfileId) {
+                    _state.value = previous.copy(
+                        isLoading = false,
+                        hasLoaded = true,
+                        errorMessage = error.message ?: "Unable to sync Simkl",
+                    )
+                }
             }
             return@withLock
         }
@@ -184,29 +189,39 @@ object SimklSyncRepository : TrackingProfileStore {
         if (generation != profileGeneration || profileId != ProfileRepository.activeProfileId) {
             return@withLock
         }
-        SimklSyncStorage.savePayload(json.encodeToString(result))
-        _state.value = SimklSyncUiState(
-            snapshot = result,
-            hasLoaded = true,
-        )
+        val stored = store(AccountWrites.ticket(), generation, profileId, SimklSyncUiState(snapshot = result, hasLoaded = true))
+        if (!stored) return@withLock
         SimklWatchDiagnostics.logSnapshot(stage = "network-commit", snapshot = result)
     }
 
-    internal suspend fun commitPlaybackRemoval(sessionIds: Set<Long>) {
+    /**
+     * Saves and shows [next], unless the profile has changed since [generation] or the account since [account], the
+     * ticket from before Simkl was asked. The commits read the generation only after the answer.
+     */
+    private fun store(account: Long, generation: Long, profileId: Int, next: SimklSyncUiState): Boolean =
+        AccountWrites.write(account) {
+            if (generation != profileGeneration || profileId != ProfileRepository.activeProfileId) return@write null
+            SimklSyncStorage.savePayload(json.encodeToString(next.snapshot))
+            _state.value = next
+            true
+        } ?: false
+
+    internal suspend fun commitPlaybackRemoval(sessionIds: Set<Long>, account: Long) {
         if (sessionIds.isEmpty()) return
         ensureLoaded()
+        val generation = profileGeneration
+        val profileId = ProfileRepository.activeProfileId
         snapshotMutex.withLock {
             val current = _state.value
             val updatedPlayback = current.snapshot.playback.filterNot { session -> session.id in sessionIds }
             if (updatedPlayback.size == current.snapshot.playback.size) return@withLock
             val updatedSnapshot = current.snapshot.copy(playback = updatedPlayback)
-            SimklSyncStorage.savePayload(json.encodeToString(updatedSnapshot))
-            _state.value = current.copy(snapshot = updatedSnapshot)
+            if (!store(account, generation, profileId, current.copy(snapshot = updatedSnapshot))) return@withLock
             SimklWatchDiagnostics.logSnapshot(stage = "playback-removal", snapshot = updatedSnapshot)
         }
     }
 
-    internal suspend fun commitScrobble(result: SimklScrobbleResult) {
+    internal suspend fun commitScrobble(result: SimklScrobbleResult, account: Long) {
         ensureLoaded()
         val generation = profileGeneration
         val profileId = ProfileRepository.activeProfileId
@@ -220,15 +235,13 @@ object SimklSyncRepository : TrackingProfileStore {
                 committedAtEpochMs = SimklPlatformClock.nowEpochMs(),
             )
             if (snapshot == current.snapshot) return@withLock
-            SimklSyncStorage.savePayload(json.encodeToString(snapshot))
-            if (generation == profileGeneration && profileId == ProfileRepository.activeProfileId) {
-                _state.value = current.copy(snapshot = snapshot)
+            if (store(account, generation, profileId, current.copy(snapshot = snapshot))) {
                 SimklWatchDiagnostics.logSnapshot(stage = "scrobble-commit", snapshot = snapshot)
             }
         }
     }
 
-    internal suspend fun commitMutation(receipt: SimklMutationReceipt) {
+    internal suspend fun commitMutation(receipt: SimklMutationReceipt, account: Long) {
         ensureLoaded()
         val generation = profileGeneration
         val profileId = ProfileRepository.activeProfileId
@@ -242,9 +255,7 @@ object SimklSyncRepository : TrackingProfileStore {
                 committedAtEpochMs = SimklPlatformClock.nowEpochMs(),
             )
             if (snapshot == current.snapshot) return@withLock
-            SimklSyncStorage.savePayload(json.encodeToString(snapshot))
-            if (generation == profileGeneration && profileId == ProfileRepository.activeProfileId) {
-                _state.value = current.copy(snapshot = snapshot)
+            if (store(account, generation, profileId, current.copy(snapshot = snapshot))) {
                 SimklWatchDiagnostics.logSnapshot(stage = "mutation-commit", snapshot = snapshot)
             }
         }
@@ -256,7 +267,7 @@ object SimklSyncRepository : TrackingProfileStore {
      * caller, which read them to answer whether the write landed; only the running rewatch sessions
      * are kept, never the canonical rows read beside them.
      */
-    internal suspend fun adoptRewatchSessions(sessions: List<SimklLibraryEntry>) {
+    internal suspend fun adoptRewatchSessions(sessions: List<SimklLibraryEntry>, account: Long) {
         // The preferences are read through the load, never through their defaults: the flow starts
         // at Off, and a derivation taken before the load would drop the runs it is handed.
         ensureLoaded()
@@ -265,21 +276,22 @@ object SimklSyncRepository : TrackingProfileStore {
         // items it did not mention. A full read merges the same way: it mentions every item, which
         // makes the read the whole set again. The merge runs under the snapshot lock, against the
         // sessions it is actually replacing, so a sync that lands in between is not overwritten.
-        persistRewatchSessions { stored -> mergeRewatchSessions(sessions, stored) }
+        persistRewatchSessions(account) { stored -> mergeRewatchSessions(sessions, stored) }
     }
 
     /**
      * Drops a session the app itself closed, so the row follows at once instead of at the settle
      * read. The read-back still replaces this with whatever the account reports.
      */
-    internal suspend fun dropRewatchSession(sessionId: Long) {
+    internal suspend fun dropRewatchSession(sessionId: Long, account: Long) {
         ensureLoaded()
-        persistRewatchSessions { stored ->
+        persistRewatchSessions(account) { stored ->
             stored.filterNot { session -> session.rewatchId == sessionId }
         }
     }
 
     private suspend fun persistRewatchSessions(
+        account: Long,
         transform: (List<SimklLibraryEntry>) -> List<SimklLibraryEntry>,
     ) {
         val generation = profileGeneration
@@ -306,9 +318,7 @@ object SimklSyncRepository : TrackingProfileStore {
                 return@withLock
             }
             val snapshot = current.snapshot.copy(rewatchRuns = runs, rewatchSessions = runningSessions)
-            SimklSyncStorage.savePayload(json.encodeToString(snapshot))
-            if (generation == profileGeneration && profileId == ProfileRepository.activeProfileId) {
-                _state.value = current.copy(snapshot = snapshot)
+            if (store(account, generation, profileId, current.copy(snapshot = snapshot))) {
                 SimklWatchDiagnostics.logSnapshot(stage = "rewatch-sessions", snapshot = snapshot)
             }
         }
@@ -323,6 +333,7 @@ object SimklSyncRepository : TrackingProfileStore {
      */
     internal suspend fun refreshRewatchRuns() {
         ensureLoaded()
+        val account = AccountWrites.ticket()
         val generation = profileGeneration
         val profileId = ProfileRepository.activeProfileId
         snapshotMutex.withLock {
@@ -344,15 +355,13 @@ object SimklSyncRepository : TrackingProfileStore {
             }
             if (current.snapshot.rewatchRuns == runs) return@withLock
             val snapshot = current.snapshot.copy(rewatchRuns = runs)
-            SimklSyncStorage.savePayload(json.encodeToString(snapshot))
-            if (generation == profileGeneration && profileId == ProfileRepository.activeProfileId) {
-                _state.value = current.copy(snapshot = snapshot)
+            if (store(account, generation, profileId, current.copy(snapshot = snapshot))) {
                 SimklWatchDiagnostics.logSnapshot(stage = "rewatch-next-up-mode", snapshot = snapshot)
             }
         }
     }
 
-    internal suspend fun commitRating(media: TrackingMediaReference, rating: Int?) {
+    internal suspend fun commitRating(media: TrackingMediaReference, rating: Int?, account: Long) {
         ensureLoaded()
         val generation = profileGeneration
         val profileId = ProfileRepository.activeProfileId
@@ -363,8 +372,7 @@ object SimklSyncRepository : TrackingProfileStore {
             }
             val current = _state.value
             val snapshot = current.snapshot.withRating(media, rating, ratedAt) ?: return@withLock false
-            SimklSyncStorage.savePayload(json.encodeToString(snapshot))
-            _state.value = current.copy(snapshot = snapshot)
+            store(account, generation, profileId, current.copy(snapshot = snapshot))
             true
         }
         if (!committed) refreshAsync(TrackingRefreshIntent.INVALIDATED, SimklRefreshOrigin.MUTATION)

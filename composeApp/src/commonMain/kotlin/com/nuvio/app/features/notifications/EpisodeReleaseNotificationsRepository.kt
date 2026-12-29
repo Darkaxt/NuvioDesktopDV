@@ -2,6 +2,7 @@ package com.nuvio.app.features.notifications
 
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.deeplink.buildMetaDeepLinkUrl
+import com.nuvio.app.core.sync.AccountWrites
 import com.nuvio.app.features.calendar.CalendarRepository
 import com.nuvio.app.features.calendar.CalendarSeries
 import com.nuvio.app.features.profiles.ProfileRepository
@@ -78,8 +79,9 @@ object EpisodeReleaseNotificationsRepository {
     fun clearLocalState() {
         hasLoaded = false
         _uiState.value = EpisodeReleaseNotificationsUiState()
+        // After a refresh that still runs: it can have scheduled the next episodes of the account that left.
         scope.launch {
-            clearScheduledNotifications()
+            refreshMutex.withLock { clearScheduledNotifications() }
         }
     }
 
@@ -100,16 +102,19 @@ object EpisodeReleaseNotificationsRepository {
     }
 
     fun setEnabled(enabled: Boolean) {
+        val account = AccountWrites.ticket()
         ensureLoaded()
         scope.launch {
             if (!enabled) {
                 clearScheduledNotifications()
-                _uiState.value = _uiState.value.copy(
-                    isEnabled = false,
-                    isLoading = false,
-                    errorMessage = null,
-                )
-                persist()
+                AccountWrites.write(account) {
+                    _uiState.value = _uiState.value.copy(
+                        isEnabled = false,
+                        isLoading = false,
+                        errorMessage = null,
+                    )
+                    persist()
+                }
                 return@launch
             }
 
@@ -125,23 +130,28 @@ object EpisodeReleaseNotificationsRepository {
                 .getOrDefault(false)
 
             if (!granted) {
-                _uiState.value = _uiState.value.copy(
-                    isEnabled = false,
-                    isLoading = false,
-                    permissionGranted = false,
-                    errorMessage = getString(Res.string.settings_notifications_permission_disabled),
-                )
-                persist()
+                val message = getString(Res.string.settings_notifications_permission_disabled)
+                AccountWrites.write(account) {
+                    _uiState.value = _uiState.value.copy(
+                        isEnabled = false,
+                        isLoading = false,
+                        permissionGranted = false,
+                        errorMessage = message,
+                    )
+                    persist()
+                }
                 return@launch
             }
 
-            _uiState.value = _uiState.value.copy(
-                isEnabled = true,
-                isLoading = false,
-                permissionGranted = true,
-                errorMessage = null,
-            )
-            persist()
+            AccountWrites.write(account) {
+                _uiState.value = _uiState.value.copy(
+                    isEnabled = true,
+                    isLoading = false,
+                    permissionGranted = true,
+                    errorMessage = null,
+                )
+                persist()
+            } ?: return@launch
             refreshScheduledNotifications()
         }
     }
@@ -203,7 +213,9 @@ object EpisodeReleaseNotificationsRepository {
     }
 
     private suspend fun refreshScheduledNotifications() {
+        val account = AccountWrites.ticket()
         refreshMutex.withLock {
+            if (!AccountWrites.isCurrent(account)) return
             val permissionGranted = runCatching { EpisodeReleaseNotificationPlatform.notificationsAuthorized() }
                 .onFailure { error ->
                     log.w { "Failed to refresh episode release notification permission: ${error.message}" }
@@ -227,6 +239,8 @@ object EpisodeReleaseNotificationsRepository {
             CalendarRepository.ensureSourcesLoaded()
             val series = withTimeoutOrNull(calendarWaitMs) { CalendarRepository.series.first() } ?: return
             val requests = buildUpcomingRequests(series)
+            // Past this point the clean-up of a sign-out clears what is scheduled here, once this is through.
+            if (!AccountWrites.isCurrent(account)) return
             if (requests != scheduledRequests) {
                 scheduledRequests = runCatching { EpisodeReleaseNotificationPlatform.scheduleEpisodeReleaseNotifications(requests) }
                     .onFailure { error ->
@@ -236,11 +250,13 @@ object EpisodeReleaseNotificationsRepository {
                     .getOrNull()
             }
 
-            _uiState.value = _uiState.value.copy(
-                isLoading = false,
-                permissionGranted = true,
-                errorMessage = null,
-            )
+            AccountWrites.write(account) {
+                _uiState.value = _uiState.value.copy(
+                    isLoading = false,
+                    permissionGranted = true,
+                    errorMessage = null,
+                )
+            }
         }
     }
 

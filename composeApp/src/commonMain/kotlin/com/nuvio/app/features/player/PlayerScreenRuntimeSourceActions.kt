@@ -230,6 +230,7 @@ internal fun PlayerScreenRuntime.saveP2pStreamForReuse(
         episode = episode,
     )
     StreamLinkCacheRepository.save(
+        account = account,
         contentKey = cacheKey,
         url = "",
         streamName = stream.streamLabel,
@@ -752,6 +753,7 @@ internal fun PlayerScreenRuntime.saveDirectStreamForReuse(
         episode = episode,
     )
     StreamLinkCacheRepository.save(
+        account = account,
         contentKey = cacheKey,
         url = url,
         streamName = stream.streamLabel,

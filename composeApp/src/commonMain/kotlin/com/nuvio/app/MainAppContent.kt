@@ -52,6 +52,7 @@ import androidx.navigation3.ui.LocalNavAnimatedContentScope
 import androidx.navigation3.ui.NavDisplay
 import androidx.navigationevent.DirectNavigationEventInput
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
+import com.nuvio.app.core.sync.AccountWrites
 import com.nuvio.app.features.simkl.SimklSyncRepository
 import com.nuvio.app.features.simkl.SimklMutationRepository
 import com.nuvio.app.features.simkl.activeRewatchSessionId
@@ -447,13 +448,14 @@ internal fun MainAppContent(
             .map { state -> buildAddonCatalogRefreshSignature(state.addons) }
             .distinctUntilChanged()
             .collectLatest {
+                val account = AccountWrites.ticket()
                 val enabledAddons = AddonRepository.uiState.value.addons.enabledAddons()
                 if (enabledAddons.isWaitingForFirstEnabledManifest()) return@collectLatest
                 val definitions = withContext(Dispatchers.Default) {
                     buildHomeCatalogDefinitions(enabledAddons)
                 }
-                HomeCatalogSettingsRepository.syncCatalogs(enabledAddons, definitions)
-                HomeRepository.refresh(enabledAddons, definitions = definitions)
+                HomeCatalogSettingsRepository.syncCatalogs(enabledAddons, definitions, account)
+                AccountWrites.write(account) { HomeRepository.refresh(enabledAddons, definitions = definitions) }
             }
     }
 
@@ -873,14 +875,14 @@ internal fun MainAppContent(
             }
         }
 
-        suspend fun openExternalPlayback(launch: PlayerLaunch): Boolean {
+        suspend fun openExternalPlayback(launch: PlayerLaunch, account: Long = AccountWrites.ticket()): Boolean {
             if (!externalPlayerSupported) return false
 
             lastExternalPlayerLaunch = launch
 
             val bingeGroup = launch.bingeGroup
             if (bingeGroup != null && launch.parentMetaId.isNotBlank()) {
-                BingeGroupCacheRepository.save(launch.parentMetaId, bingeGroup)
+                AccountWrites.write(account) { BingeGroupCacheRepository.save(launch.parentMetaId, bingeGroup) }
             }
 
             val baseRequest = launch.toExternalPlayerPlaybackRequest()
@@ -991,6 +993,7 @@ internal fun MainAppContent(
             resumeProgressFraction: Float? = null,
             startFromBeginning: Boolean = false,
         ): Boolean {
+            val account = AccountWrites.ticket()
             return when (
                 val resolved = CloudLibraryRepository.resolvePlayback(
                     item = item,
@@ -1018,7 +1021,7 @@ internal fun MainAppContent(
                         initialProgressFraction = if (startFromBeginning) null else resumeProgressFraction,
                     )
                     if (externalPlayerSupported && playerSettingsUiState.externalPlayerEnabled) {
-                        openExternalPlayback(playerLaunch)
+                        openExternalPlayback(playerLaunch, account)
                         true
                     } else {
                         val launchId = PlayerLaunchStore.put(playerLaunch)

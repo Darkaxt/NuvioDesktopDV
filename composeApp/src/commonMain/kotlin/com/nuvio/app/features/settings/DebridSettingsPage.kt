@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.Checkbox
+import com.nuvio.app.core.sync.AccountWrites
 import com.nuvio.app.core.ui.DialogButton
 import com.nuvio.app.core.ui.DialogButtons
 import com.nuvio.app.core.ui.DialogButtonStyle
@@ -1340,6 +1341,7 @@ private fun DebridDeviceAuthDialog(
     val uriHandler = LocalUriHandler.current
     val clipboardManager = LocalClipboardManager.current
     val isConnected = currentValue.isNotBlank()
+    val account = remember { AccountWrites.ticket() }
     var restartNonce by rememberSaveable(provider.id) { mutableStateOf(0) }
     var session by remember(provider.id, restartNonce, isConnected) { mutableStateOf<DebridDeviceAuthorization?>(null) }
     var isStarting by remember(provider.id, restartNonce, isConnected) { mutableStateOf(!isConnected) }
@@ -1378,7 +1380,7 @@ private fun DebridDeviceAuthDialog(
             if (error is CancellationException) throw error
         }
         session = startResult.getOrNull()
-        session?.let(::savePendingDeviceAuthorization)
+        session?.let { started -> AccountWrites.write(account) { savePendingDeviceAuthorization(started) } }
         isStarting = false
         statusMessage = if (session == null) {
             startResult.exceptionOrNull()?.message?.takeIf { it.contains("PREMIUMIZE_CLIENT_ID") }
@@ -1422,8 +1424,10 @@ private fun DebridDeviceAuthDialog(
             isPolling = false
             when (result) {
                 is DebridDeviceAuthorizationTokenResult.Authorized -> {
-                    clearPendingDeviceAuthorization(provider.id)
-                    onConnected(result.accessToken)
+                    AccountWrites.write(account) {
+                        clearPendingDeviceAuthorization(provider.id)
+                        onConnected(result.accessToken)
+                    }
                     onDismiss()
                     return@LaunchedEffect
                 }

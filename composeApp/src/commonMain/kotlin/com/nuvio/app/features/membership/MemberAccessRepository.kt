@@ -3,6 +3,7 @@ package com.nuvio.app.features.membership
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.auth.AuthRepository
 import com.nuvio.app.core.auth.AuthState
+import com.nuvio.app.core.sync.AccountWrites
 import com.nuvio.app.core.time.EpisodeReleaseDatePlatform
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -87,16 +88,19 @@ object MemberAccessRepository {
             }
         }
         val account = auth as AuthState.Authenticated
+        val ticket = AccountWrites.ticket()
         val cached = loadCached(account.userId)
         _access.value = cached ?: MemberAccess.None
         warmMemberAssets(_access.value)
         val remote = fetchWithRetry() ?: return
-        val effective = saveRemote(account.userId, remote)
-        _access.value = effective
-        _verifiedAccess.value = effective
-        warmMemberAssets(effective)
-        verifiedUserId = account.userId
-        verifiedAtMs = EpisodeReleaseDatePlatform.nowEpochMs()
+        AccountWrites.write(ticket) {
+            val effective = saveRemote(account.userId, remote)
+            _access.value = effective
+            _verifiedAccess.value = effective
+            warmMemberAssets(effective)
+            verifiedUserId = account.userId
+            verifiedAtMs = EpisodeReleaseDatePlatform.nowEpochMs()
+        }
     }
 
     private suspend fun fetchWithRetry(): MemberAccess? {

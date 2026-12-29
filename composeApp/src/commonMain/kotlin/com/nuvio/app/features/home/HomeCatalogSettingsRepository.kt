@@ -1,5 +1,6 @@
 package com.nuvio.app.features.home
 
+import com.nuvio.app.core.sync.AccountWrites
 import com.nuvio.app.features.addons.AddonRepository
 import androidx.compose.ui.text.intl.Locale
 import com.nuvio.app.features.addons.ManagedAddon
@@ -170,9 +171,10 @@ object HomeCatalogSettingsRepository {
     suspend fun syncCatalogs(
         addons: List<ManagedAddon>,
         catalogDefinitions: List<HomeCatalogDefinition>? = null,
+        account: Long = AccountWrites.ticket(),
     ) = withContext(Dispatchers.Default) {
         syncMutex.withLock {
-            syncCatalogsInternal(addons, catalogDefinitions)
+            AccountWrites.write(account) { syncCatalogsInternal(addons, catalogDefinitions) }
         }
     }
 

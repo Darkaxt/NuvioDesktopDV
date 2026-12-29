@@ -1,6 +1,7 @@
 package com.nuvio.app.features.trakt
 
 import co.touchlab.kermit.Logger
+import com.nuvio.app.core.sync.AccountWrites
 import com.nuvio.app.features.addons.RawHttpResponse
 import com.nuvio.app.features.addons.httpGetTextWithHeaders
 import com.nuvio.app.features.addons.httpPostJsonWithHeaders
@@ -730,7 +731,8 @@ object TraktAuthRepository : TrackingAuthProvider {
         val current = if (isActive) authState else storedState(profileId)
         if (current == null || !belongs(current)) return@synchronized StateUpdate.NONE
         val changed = change(current)
-        savePayload(profileId, json.encodeToString(changed))
+        // The clean-up of a sign-out removes the files before this repository forgets its login.
+        AccountWrites.write { savePayload(profileId, json.encodeToString(changed)) } ?: return@synchronized StateUpdate.NONE
         if (isActive) authState = changed
         if (isActive) StateUpdate.ACTIVE else StateUpdate.STORED
     }

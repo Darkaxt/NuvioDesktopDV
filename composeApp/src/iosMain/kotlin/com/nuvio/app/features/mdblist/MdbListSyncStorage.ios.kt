@@ -1,5 +1,6 @@
 package com.nuvio.app.features.mdblist
 
+import com.nuvio.app.core.sync.AccountWrites
 import platform.Foundation.NSUserDefaults
 
 internal actual object PlatformMdbListSyncStorage : MdbListSyncStorage {
@@ -9,8 +10,10 @@ internal actual object PlatformMdbListSyncStorage : MdbListSyncStorage {
     actual override suspend fun load(profileId: Int): String? = preferences.stringForKey("profile.$profileId")
 
     actual override suspend fun save(profileId: Int, payload: String, checkScope: () -> Unit) {
-        checkScope()
-        preferences.setObject(payload, forKey = "profile.$profileId")
+        AccountWrites.write {
+            checkScope()
+            preferences.setObject(payload, forKey = "profile.$profileId")
+        }
     }
 
     actual override suspend fun remove(profileId: Int, checkScope: () -> Unit) {

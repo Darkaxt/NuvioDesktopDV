@@ -1,5 +1,6 @@
 package com.nuvio.app.features.mdblist
 
+import com.nuvio.app.core.sync.AccountWrites
 import com.nuvio.app.features.tracking.TrackingProviderId
 import com.nuvio.app.features.tracking.TrackingRefreshGate
 import com.nuvio.app.features.tracking.TrackingRefreshIntent
@@ -157,9 +158,11 @@ class MdbListSyncRepository(
         } else MdbListProgressProjection(snapshot)
         val payload = json.encodeToString(snapshot)
         storage.save(scope.profileId, payload) { checkScope(scope) }
-        checkScope(scope)
-        mutableProjection.value = MdbListProgressState(scope, projection)
-        mutableState.value = MdbListSyncState(scope, snapshot)
+        AccountWrites.write {
+            checkScope(scope)
+            mutableProjection.value = MdbListProgressState(scope, projection)
+            mutableState.value = MdbListSyncState(scope, snapshot)
+        }
     }
 
     private fun shouldRefresh(intent: TrackingRefreshIntent): Boolean {

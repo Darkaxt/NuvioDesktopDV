@@ -288,7 +288,7 @@ class AnimationClassificationTest {
     @Test
     fun write_failure_keeps_previous_value_and_surfaces_error() = runTest {
         val failing = object : AnimationDecisionLedger {
-            override suspend fun append(event: AnimationDecisionEvent) = throw java.io.IOException("disk full")
+            override suspend fun append(event: AnimationDecisionEvent, account: Long) = throw java.io.IOException("disk full")
             override suspend fun replay(profileId: String) = LedgerReplay(emptyMap())
         }
         val repository = repo(failing)

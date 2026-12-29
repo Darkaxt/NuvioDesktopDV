@@ -1,5 +1,6 @@
 package com.nuvio.app.features.simkl
 
+import com.nuvio.app.core.sync.AccountWrites
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.tracking.TrackingMediaKind
 import com.nuvio.app.features.tracking.TrackingMediaReference
@@ -28,6 +29,7 @@ internal object SimklRatings : TrackingRatingProvider {
 
     override suspend fun rate(profileId: Int, media: TrackingMediaReference, rating: Int?): TrackingMutationResult {
         if (profileId != ProfileRepository.activeProfileId) return TrackingMutationResult(attemptedCount = 1, notFoundCount = 1)
+        val account = AccountWrites.ticket()
         SimklSyncRepository.ensureLoaded()
         val snapshot = SimklSyncRepository.state.value.snapshot
         val response = SimklApi.client.execute(
@@ -43,7 +45,7 @@ internal object SimklRatings : TrackingRatingProvider {
             ),
         )
         val notFound = simklNotFoundCount(response.body)
-        if (notFound == 0) SimklSyncRepository.commitRating(media, rating)
+        if (notFound == 0) SimklSyncRepository.commitRating(media, rating, account)
         return TrackingMutationResult(attemptedCount = 1, notFoundCount = notFound.coerceAtMost(1))
     }
 }

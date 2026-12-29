@@ -1,5 +1,6 @@
 package com.nuvio.app.features.trakt
 
+import com.nuvio.app.core.sync.AccountWrites
 import com.nuvio.app.features.profiles.ProfileRepository
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
@@ -116,22 +117,24 @@ internal object TraktAddonEpisodeCache {
         if (!synchronized(lock) { pendingSaves.add(profileId) }) return
         scope.launch {
             delay(saveDelayMs)
-            val prefix = "$profileId|"
-            val payload = synchronized(lock) {
-                if (!pendingSaves.remove(profileId)) return@launch
-                episodes.filterKeys { it.startsWith(prefix) }.values
-                    .sortedByDescending(StoredAddonEpisode::resolvedAtMs)
-                    .take(MAX_STORED_EPISODES)
-            }
-            try {
-                storage.save(
-                    profileId,
-                    json.encodeToString(StoredAddonEpisodes.serializer(), StoredAddonEpisodes(STORAGE_VERSION, payload)),
-                )
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: Exception) {
-            }
+            AccountWrites.write { savePending(profileId) }
+        }
+    }
+
+    private fun savePending(profileId: Int) {
+        val prefix = "$profileId|"
+        val payload = synchronized(lock) {
+            if (!pendingSaves.remove(profileId)) return
+            episodes.filterKeys { it.startsWith(prefix) }.values
+                .sortedByDescending(StoredAddonEpisode::resolvedAtMs)
+                .take(MAX_STORED_EPISODES)
+        }
+        try {
+            storage.save(
+                profileId,
+                json.encodeToString(StoredAddonEpisodes.serializer(), StoredAddonEpisodes(STORAGE_VERSION, payload)),
+            )
+        } catch (_: Exception) {
         }
     }
 

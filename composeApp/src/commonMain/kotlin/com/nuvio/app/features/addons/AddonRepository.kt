@@ -2,6 +2,7 @@ package com.nuvio.app.features.addons
 
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.auth.AuthRepository
+import com.nuvio.app.core.sync.AccountWrites
 import com.nuvio.app.core.auth.AuthState
 import com.nuvio.app.core.network.SupabaseProvider
 import com.nuvio.app.core.sync.putSyncOriginClientId
@@ -116,6 +117,7 @@ object AddonRepository {
     fun clearLocalState() {
         pushJobsByProfile.values.forEach(Job::cancel)
         pushJobsByProfile.clear()
+        _pendingTrackingConsent.value = null
         switchTo(1)
     }
 
@@ -208,6 +210,7 @@ object AddonRepository {
     }
 
     suspend fun installWithTrackingConsent(manifest: AddonManifest): AddAddonResult {
+        val account = AccountWrites.ticket()
         _pendingTrackingConsent.value = null
         if (isUsingPrimaryAddonsFromSecondaryProfile()) {
             return AddAddonResult.Error(getString(Res.string.profile_primary_addons_required))
@@ -215,10 +218,11 @@ object AddonRepository {
         if (_uiState.value.addons.any { it.manifestUrl == manifest.transportUrl }) {
             return AddAddonResult.Error(getString(Res.string.addon_already_installed))
         }
-        return installManifest(manifest.transportUrl, manifest)
+        return install(account, manifest.transportUrl, manifest)
     }
 
     suspend fun addAddon(rawUrl: String): AddAddonResult {
+        val account = AccountWrites.ticket()
         if (isUsingPrimaryAddonsFromSecondaryProfile()) {
             return AddAddonResult.Error(getString(Res.string.profile_primary_addons_required))
         }
@@ -248,8 +252,12 @@ object AddonRepository {
         if (manifest.isTrackingAddon) {
             return AddAddonResult.TrackingConsentRequired(manifest)
         }
-        return installManifest(manifestUrl, manifest)
+        return install(account, manifestUrl, manifest)
     }
+
+    private suspend fun install(account: Long, manifestUrl: String, manifest: AddonManifest): AddAddonResult =
+        AccountWrites.write(account) { installManifest(manifestUrl, manifest) }
+            ?: AddAddonResult.Error(getString(Res.string.addon_load_manifest_failed))
 
     private fun installManifest(manifestUrl: String, manifest: AddonManifest): AddAddonResult {
         _uiState.update { current ->
@@ -456,15 +464,17 @@ object AddonRepository {
     }
 
     private fun persist() {
-        val addons = _uiState.value.addons
-        AddonStorage.saveInstalledAddonUrls(
-            currentProfileId,
-            dedupeManifestUrls(addons.map { it.manifestUrl }),
-        )
-        AddonStorage.saveAddonEnabledStates(
-            currentProfileId,
-            addons.associate { it.manifestUrl to it.enabled },
-        )
+        AccountWrites.write {
+            val addons = _uiState.value.addons
+            AddonStorage.saveInstalledAddonUrls(
+                currentProfileId,
+                dedupeManifestUrls(addons.map { it.manifestUrl }),
+            )
+            AddonStorage.saveAddonEnabledStates(
+                currentProfileId,
+                addons.associate { it.manifestUrl to it.enabled },
+            )
+        }
     }
 
     private fun loadLocalEnabledStates(): Map<String, Boolean> =

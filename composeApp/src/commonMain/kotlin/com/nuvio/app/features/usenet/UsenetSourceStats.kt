@@ -1,5 +1,6 @@
 package com.nuvio.app.features.usenet
 
+import com.nuvio.app.core.sync.AccountWrites
 import com.nuvio.app.features.streams.epochMs
 import io.ktor.http.decodeURLPart
 import kotlin.math.roundToLong
@@ -365,7 +366,10 @@ internal class UsenetSourceStats(
         val snapshot = StoredUsenetStats(records.indexers.toMap(), records.providers.toMap())
         dirty = false
         savedAt = at
-        background { storage.save(json.encodeToString(StoredUsenetStats.serializer(), snapshot)) }
+        val account = AccountWrites.ticket()
+        background {
+            AccountWrites.write(account) { storage.save(json.encodeToString(StoredUsenetStats.serializer(), snapshot)) }
+        }
     }
 
     /** Deleted sources stop being counted: forget them, bound the size, and drop days past the month. */

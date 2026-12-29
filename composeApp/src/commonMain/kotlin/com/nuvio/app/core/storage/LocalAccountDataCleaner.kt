@@ -24,6 +24,7 @@ import com.nuvio.app.features.membership.MemberAccessRepository
 import com.nuvio.app.features.catalog.CatalogFilterRepository
 import com.nuvio.app.features.library.LibraryDisplaySettingsRepository
 import com.nuvio.app.features.notifications.EpisodeReleaseNotificationsRepository
+import com.nuvio.app.features.playback.classification.platformAnimationToggleRepository
 import com.nuvio.app.features.player.PlayerLaunchStore
 import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.features.p2p.P2pSettingsRepository
@@ -106,6 +107,7 @@ internal object LocalAccountDataCleaner {
         CustomPosterUrlRepository.clearLocalState()
         RpdbSettingsRepository.clearLocalState()
         PlayerSettingsRepository.clearLocalState()
+        platformAnimationToggleRepository()?.clearLocalState()
         AutoSyncPreferencesRepository.clearLocalState()
         StreamBadgeSettingsRepository.clearLocalState()
         P2pSettingsRepository.clearLocalState()

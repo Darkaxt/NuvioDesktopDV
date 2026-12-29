@@ -26,6 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nuvio.app.core.sync.AccountWrites
 import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.library.LibrarySourceMode
@@ -855,10 +856,11 @@ private fun SimklFeaturesSection(
                 } else {
                     // Simkl only stores rewatch sessions for Pro and VIP, so the plan is validated
                     // at the moment the user enables the feature instead of on the first write.
+                    val account = AccountWrites.ticket()
                     scope.launch {
                         val plan = SimklAuthRepository.ensurePlanLoaded()
                         if (isSimklRewatchModeSelectable(mode, plan)) {
-                            TrackingSettingsRepository.setSimklRewatchMode(mode)
+                            TrackingSettingsRepository.setSimklRewatchMode(mode, account)
                         } else {
                             showRewatchUpgradeDialog = true
                         }

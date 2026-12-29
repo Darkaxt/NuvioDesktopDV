@@ -1,6 +1,7 @@
 package com.nuvio.app.features.trakt
 
 import co.touchlab.kermit.Logger
+import com.nuvio.app.core.sync.AccountWrites
 import com.nuvio.app.features.addons.RawHttpResponse
 import com.nuvio.app.features.addons.httpRequestRaw
 import com.nuvio.app.features.library.LibraryItem
@@ -464,7 +465,7 @@ object TraktLibraryRepository {
             if (!isCurrent(profileId, generation) || revision < storedRevision) return
             storedRevision = revision
             if (storedContent == content) return
-            storage.save(payload)
+            AccountWrites.write { storage.save(payload) } ?: return
             storedContent = content
         }
     }

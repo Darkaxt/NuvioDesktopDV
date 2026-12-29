@@ -41,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import com.nuvio.app.core.sync.AccountWrites
 import com.nuvio.app.core.ui.DialogButton
 import com.nuvio.app.core.ui.DialogButtonStyle
 import com.nuvio.app.core.ui.DialogButtons
@@ -221,13 +222,14 @@ internal fun BadgePackBrowserDialog(
     fun withPack(url: String, name: String, then: (StreamBadgeImport) -> Unit) {
         val key = url.trim()
         fetched[key]?.let { return then(it) }
+        val account = AccountWrites.ticket()
         scope.launch {
             busyUrl = key
             actionError = null
             try {
                 val import = StreamBadgeSettingsRepository.fetchPack(key, name)
                 fetched[key] = import
-                then(import)
+                AccountWrites.write(account) { then(import) }
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 actionError = error.message ?: error::class.simpleName.orEmpty()
