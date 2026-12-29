@@ -1,0 +1,34 @@
+// Maven Central sometimes refuses GitHub's runners (HTTP 429), and Gradle then ends the build, even when a repository
+// further down the list has the file. The workflows pass this script to Gradle, so that Google's mirror of Maven Central
+// is asked first and Maven Central itself last, only for what no other repository has. Local builds do not use it.
+def addMirror = { repositories ->
+    repositories.maven {
+        name = 'MavenCentralMirror'
+        url = 'https://maven-central.storage-download.googleapis.com/maven2'
+        content {
+            // These come from Google's own repository.
+            excludeGroupAndSubgroups('androidx')
+            excludeGroupAndSubgroups('com.android')
+        }
+    }
+}
+
+beforeSettings { settings ->
+    // The plugins of the settings file itself are resolved before settingsEvaluated, so their whole order is set here.
+    // Gradle's plugin repository redirects to Maven Central for what it lacks: it comes after the other two.
+    settings.pluginManagement.repositories.with {
+        addMirror(it)
+        google { name = 'GoogleFirst' }
+        gradlePluginPortal { name = 'GradlePluginPortalFirst' }
+    }
+    addMirror(settings.dependencyResolutionManagement.repositories)
+}
+
+settingsEvaluated { settings ->
+    def repositories = settings.dependencyResolutionManagement.repositories
+    def central = repositories.findByName('MavenRepo')
+    if (central != null) {
+        repositories.remove(central)
+        repositories.addLast(central)
+    }
+}

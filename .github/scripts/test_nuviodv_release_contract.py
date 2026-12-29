@@ -25,6 +25,13 @@ class NuvioDvReleaseContractTest(unittest.TestCase):
                 '--get', key.removesuffix('.path') + '.url'], cwd=ROOT, text=True).strip()
         self.assertEqual(set(), gitlinks - {path for path, url in configured.items() if url})
 
+    def test_gradle_asks_the_maven_central_mirror_first(self):
+        # Maven Central sometimes refuses GitHub's runners. The macOS and Linux jobs are upstream's and not used here.
+        for path in (WORKFLOW, WORKFLOW.with_name("nuviodv-desktop-tests.yml")):
+            text = path.read_text(encoding="utf-8")
+            self.assertEqual(1, text.count("gradlew.bat"), path.name)
+            self.assertEqual(1, text.count(".github/maven-mirror.init.gradle"), path.name)
+
     def test_release_jobs_require_simkl_client_id(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")
         required_blocks = re.findall(r"required_properties=\(\s*(.*?)\s*\)", workflow, re.DOTALL)

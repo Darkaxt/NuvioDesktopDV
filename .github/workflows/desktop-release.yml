@@ -517,6 +517,7 @@ jobs:
             "-Pnuvio.webview2.dir=$env:WEBVIEW2_ROOT" `
             "-Pnuvio.desktop.versionCode=$env:RELEASE_BUILD" `
             "-Pcompose.desktop.packaging.checkJdkVendor=false" `
+            --init-script .github/maven-mirror.init.gradle `
             --no-configuration-cache `
             --no-daemon `
             --stacktrace
