@@ -126,6 +126,9 @@ internal class MdbListScoresStore(
     private val log = Logger.withTag("MdbListScores")
     private val lock = SynchronizedObject()
     private var session: Session? = null
+
+    /** A view came while there was no session, and waits for the next one. */
+    private var isSessionAwaited = false
     private val _state = MutableStateFlow(MdbListScoresState())
     private val _scores = MutableStateFlow<Map<MdbListTitleRef, MdbListTitleScores>>(emptyMap())
 
@@ -250,7 +253,7 @@ internal class MdbListScoresStore(
      * on the way back to its page. The title counts as shown while this runs; a page that stays open calls [show] too.
      */
     suspend fun answer(title: MdbListTitleRef, opened: Boolean): MdbListTitleScores? {
-        val session = session() ?: return null
+        val session = inSession {} ?: return null
         session.loaded.join()
         val shown = listOf(title)
         synchronized(lock) {
@@ -294,11 +297,17 @@ internal class MdbListScoresStore(
                 val stored = disk.load(created.account)
                 change(created) { stored.withAnswers(it, nowEpochMs()) }
             }
+            if (isSessionAwaited) {
+                isSessionAwaited = false
+                publish(MdbListScoresState(session = _state.value.session + 1))
+            }
         }
     }
 
-    /** Runs [block] in the session of this moment, or not at all without one. */
-    private fun inSession(block: (Session) -> Unit): Session? = synchronized(lock) { session()?.also(block) }
+    /** Runs [block] for a view in the session of this moment; without one, the next session calls the views again. */
+    private fun inSession(block: (Session) -> Unit): Session? = synchronized(lock) {
+        session().also { if (it == null) isSessionAwaited = true else block(it) }
+    }
 
     private fun end() {
         val ended = session ?: return

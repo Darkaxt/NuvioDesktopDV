@@ -144,7 +144,8 @@ answering from storage; it recovers by itself.
 | 401 or 403 | the settings say that the key is wrong; directly under L5a until address or key change |
 
 **One owner per title.** A session is one profile with one server and credential. In it a title is in one state, and in one question at a
-time. What may be sent is decided when it is sent, not when it was wanted.
+time. What may be sent is decided when it is sent, not when it was wanted. What is on the screen while there is no account or server
+asks as soon as there is one, as after any other change of session.
 
 | Event | Not wanted | Wanted, not sent yet | In a question (of posters, filter bar, hero or page) | Accepted (`pending`), repeat to come |
 |---|---|---|---|---|

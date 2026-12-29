@@ -8,6 +8,9 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -557,6 +560,32 @@ class MdbListScoresOwnerTest {
             show(1)
             assertEquals(1, asked.first + asked.second, "change $index")
         }
+    }
+
+    @Test
+    fun aViewThatCameWithoutAnAccountIsAskedAboutWhenThereIsOne() = world {
+        device.ownServer = null
+        device.key = null
+        fun eachSession(view: suspend () -> Unit) = backgroundLaunch {
+            device.store.state.map { it.session }.distinctUntilChanged().collectLatest { view() }
+        }
+        eachSession { device.store.show(listOf(title(1)), emptyList()) }
+        eachSession { device.request(listOf(title(2))) }
+        eachSession { device.store.answer(title(3), opened = true) }
+        pass(1_000)
+        assertNull(device.store.state.value.lists[device.bar])
+        device.ownServer = pair
+        device.store.sync()
+        pass(0)
+        assertEquals(true, device.store.state.value.lists[device.bar]?.isLoading)
+        pass(1_000)
+        assertEquals(listOf(1, 1, 1), (1..3).map(::asked))
+        // A session that nobody waited for says nothing.
+        val before = device.store.state.value.session
+        device.store.clear()
+        device.store.sync()
+        pass(1_000)
+        assertEquals(before + 1, device.store.state.value.session)
     }
 
     private fun World.backgroundShow(titles: List<MdbListTitleRef>) {

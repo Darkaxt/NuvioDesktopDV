@@ -314,11 +314,11 @@ class MdbListScoresRandomTest {
         }
 
         private fun changeAccount() {
-            steps += "${test.currentTime}: the account changes"
             change {
                 val before = device.ownServer
                 device.ownServer = if (isCalm) servers.random(random) else (servers + null).random(random)
                 device.key = listOf("key-one", "key-two", null).random(random)
+                steps += "${test.currentTime}: the account changes to server ${device.ownServer?.address} and ${device.key}"
                 device.ownServer?.takeIf { it != before }?.let(device.serverSource::release)
             }
         }
