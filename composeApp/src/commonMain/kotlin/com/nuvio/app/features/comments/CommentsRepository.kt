@@ -152,7 +152,7 @@ internal class CommentsRepositoryImpl(
         malFailures: MutableMap<MalPage, Throwable>,
     ): CombinedOutcome = coroutineScope {
         val hasDirectTraktId = TraktCommentsRepository.resolveDirectPathId(meta) != null ||
-            AnimeIdResolver.knownIds(meta).tmdb != null
+            (AnimeIdResolver.knownIds(meta).tmdb != null && TraktCommentsRepository.resolveTmdbCandidate(meta) != null)
         val traktPageToAsk = cursors.traktNextPage
         val aniListToAsk = cursors.aniListNext
         // The title's own AniList or MyAnimeList number needs no lookup.

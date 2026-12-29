@@ -4,6 +4,7 @@ import co.touchlab.kermit.Logger
 import com.nuvio.app.features.addons.RawHttpResponse
 import com.nuvio.app.features.addons.httpRequestRaw
 import com.nuvio.app.features.details.MetaDetails
+import com.nuvio.app.features.servers.ServerItemRef
 import com.nuvio.app.features.trakt.TraktPlatformClock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
@@ -148,6 +149,7 @@ object AnimeIdResolver {
             return true
         }
         if (meta.type.trim().equals("anime", ignoreCase = true)) return true
+        if (allExternalIds(meta).any { it.isDirectAnimeId }) return true
         return (meta.genres + meta.animationGenres).any { genre ->
             val g = genre.trim()
             g.equals("anime", ignoreCase = true) || g.equals("animation", ignoreCase = true)
@@ -170,16 +172,13 @@ object AnimeIdResolver {
     private val MediaExternalId.isDirectAnimeId: Boolean
         get() = this is MediaExternalId.Kitsu || this is MediaExternalId.MyAnimeList || this is MediaExternalId.AniList
 
-    /** The entry a direct AniList or MyAnimeList number stands for without any lookup. */
-    private fun directEntry(externalId: MediaExternalId): ArmEntry? = when (externalId) {
-        is MediaExternalId.AniList -> ArmEntry(anilist = externalId.id)
-        is MediaExternalId.MyAnimeList -> ArmEntry(myanimelist = externalId.id)
-        else -> null
-    }
+    /** The one entry a title's own AniList and MyAnimeList numbers stand for without any lookup. */
+    private fun directEntry(known: KnownIds): ArmEntry? =
+        ArmEntry(anilist = known.anilist, myanimelist = known.mal).takeIf { it.anilist != null || it.myanimelist != null }
 
     /** What the title's own AniList or MyAnimeList number gives without asking anybody. */
     internal fun directIds(meta: MetaDetails): ResolvedAnimeIds =
-        ResolvedAnimeIds(parseExternalIds(meta).mapNotNull(::directEntry))
+        ResolvedAnimeIds(listOfNotNull(directEntry(knownIds(meta))))
 
     internal fun knownIds(meta: MetaDetails): KnownIds {
         val all = allExternalIds(meta)
@@ -192,9 +191,11 @@ object AnimeIdResolver {
         )
     }
 
+    /** What the title's id says comes first, then the numbers a media server gave with it. */
     private fun allExternalIds(meta: MetaDetails): List<MediaExternalId> {
         val candidates = mutableListOf<MediaExternalId>()
-        val id = meta.id.trim()
+        // A media server's own id names nothing outside it, whatever it looks like.
+        val id = meta.id.trim().takeUnless { ServerItemRef.isServerId(it) }.orEmpty()
         var tmdbCandidate: MediaExternalId.Tmdb? = null
         var imdbCandidate: MediaExternalId.Imdb? = null
 
@@ -224,17 +225,26 @@ object AnimeIdResolver {
             }
         }
 
+        val given = meta.externalIds
         if (imdbCandidate == null) {
-            val imdb = meta.imdbId?.trim()
-            if (!imdb.isNullOrBlank() && imdb.startsWith("tt") && imdb.length >= 7) {
-                imdbCandidate = MediaExternalId.Imdb(imdb)
-            }
+            imdbCandidate = listOfNotNull(meta.imdbId, given?.imdb).map(String::trim)
+                .firstOrNull { it.startsWith("tt") && it.length >= 7 }
+                ?.let { MediaExternalId.Imdb(it) }
         }
+        if (tmdbCandidate == null) tmdbCandidate = given?.tmdb.toIdNumber()?.let { MediaExternalId.Tmdb(it) }
+        // Kitsu is last, as it always needs the lookup.
+        candidates += listOfNotNull(
+            given?.anilist.toIdNumber()?.let { MediaExternalId.AniList(it) },
+            given?.mal.toIdNumber()?.let { MediaExternalId.MyAnimeList(it) },
+            given?.kitsu.toIdNumber()?.let { MediaExternalId.Kitsu(it) },
+        ).filter { number -> candidates.none { it::class == number::class } }
 
         imdbCandidate?.let { candidates += it }
         tmdbCandidate?.let { candidates += it }
         return candidates
     }
+
+    private fun Long?.toIdNumber(): Int? = this?.takeIf { it in 1..Int.MAX_VALUE }?.toInt()
 
     internal fun selectArmEntries(
         entries: List<ArmEntry>,
@@ -252,12 +262,11 @@ object AnimeIdResolver {
 
         // Direct Kitsu/MAL/AniList id names one exact entry: never drop it by film/series filter.
         if (externalId.isDirectAnimeId) {
-            // The answer may leave the number out that was asked for; it still counts.
-            val direct = directEntry(externalId)
+            // The answer may leave out a number the title has itself, also the one that was asked for; it still counts.
+            val anilist = (externalId as? MediaExternalId.AniList)?.id ?: known.anilist
+            val mal = (externalId as? MediaExternalId.MyAnimeList)?.id ?: known.mal
             return deduplicateEntries(
-                valid.map {
-                    it.copy(anilist = it.anilist ?: direct?.anilist, myanimelist = it.myanimelist ?: direct?.myanimelist)
-                },
+                valid.map { it.copy(anilist = it.anilist ?: anilist, myanimelist = it.myanimelist ?: mal) },
             )
         }
 
@@ -328,7 +337,7 @@ object AnimeIdResolver {
             }
             // A direct AniList/MAL id is used without ARM too. When IMDb gives nothing, TMDB is next.
             val selected = selectArmEntries(entries, isMovie, externalId, known)
-                .ifEmpty { listOfNotNull(directEntry(externalId)) }
+                .ifEmpty { listOfNotNull(directEntry(known).takeIf { externalId.isDirectAnimeId }) }
             if (selected.isNotEmpty()) return ResolvedAnimeIds(selected, lookupError = lastError)
         }
 
