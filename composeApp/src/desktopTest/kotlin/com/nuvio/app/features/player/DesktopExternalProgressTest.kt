@@ -218,12 +218,12 @@ internal class ProgressFixture(
         WatchProgressRepository.ensureLoaded()
         WatchedRepository.ensureLoaded()
         WatchProgressRepository.syncAdapter = object : ProgressSyncAdapter by sync {
-            override suspend fun push(profileId: Int, entries: Collection<WatchProgressEntry>) {
+            override suspend fun push(account: Long, profileId: Int, entries: Collection<WatchProgressEntry>) {
                 pushes.addAll(entries)
             }
         }
         WatchedRepository.syncAdapter = object : WatchedSyncAdapter by watched {
-            override suspend fun push(profileId: Int, items: Collection<WatchedItem>) {
+            override suspend fun push(account: Long, profileId: Int, items: Collection<WatchedItem>) {
                 if (items.any { it.id == session.parentMetaId }) watchedPush.complete(Unit)
             }
         }

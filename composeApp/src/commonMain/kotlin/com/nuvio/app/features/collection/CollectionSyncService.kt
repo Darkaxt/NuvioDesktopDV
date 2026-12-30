@@ -3,7 +3,7 @@ package com.nuvio.app.features.collection
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.auth.AuthRepository
 import com.nuvio.app.core.auth.AuthState
-import com.nuvio.app.core.network.SupabaseProvider
+import com.nuvio.app.core.sync.AccountServer
 import com.nuvio.app.core.sync.AccountWrites
 import com.nuvio.app.core.sync.putSyncOriginClientId
 import com.nuvio.app.features.profiles.ProfileRepository
@@ -17,6 +17,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -52,7 +53,7 @@ object CollectionSyncService {
             val params = buildJsonObject {
                 put("p_profile_id", profileId)
             }
-            val result = SupabaseProvider.client.postgrest.rpc("sync_pull_collections", params)
+            val result = AccountServer.request(ticket) { postgrest.rpc("sync_pull_collections", params) }
             if (ProfileRepository.activeProfileId != profileId) return@runCatching
             val blobs = result.decodeList<SupabaseCollectionBlob>()
             val blob = blobs.firstOrNull()
@@ -99,6 +100,7 @@ object CollectionSyncService {
     }
 
     fun triggerPush() {
+        val account = AccountWrites.ticket()
         pushJob?.cancel()
         pushJob = scope.launch {
             val profileId = ProfileRepository.activeProfileId
@@ -107,11 +109,11 @@ object CollectionSyncService {
             if (isSyncingFromRemote) return@launch
             val authState = AuthRepository.state.value
             if (authState !is AuthState.Authenticated || authState.isAnonymous) return@launch
-            pushToRemote(profileId)
+            pushToRemote(profileId, account)
         }
     }
 
-    private suspend fun pushToRemote(profileId: Int) {
+    private suspend fun pushToRemote(profileId: Int, account: Long) {
         runCatching {
             if (ProfileRepository.activeProfileId != profileId) return@runCatching
             val collectionsJson = CollectionRepository.exportToJson()
@@ -125,7 +127,7 @@ object CollectionSyncService {
                 put("p_collections_json", jsonElement)
                 putSyncOriginClientId()
             }
-            SupabaseProvider.client.postgrest.rpc("sync_push_collections", params)
+            AccountServer.request(account) { postgrest.rpc("sync_push_collections", params) }
             log.d { "pushToRemote — success" }
         }.onFailure { e ->
             log.e(e) { "pushToRemote — FAILED" }
@@ -136,13 +138,14 @@ object CollectionSyncService {
     private fun observeLocalChangesAndPush() {
         observeJob = scope.launch {
             CollectionRepository.localChangeEvents
+                .map { AccountWrites.ticket() }
                 .debounce(PUSH_DEBOUNCE_MS)
-                .collect {
+                .collect { account ->
                     val profileId = ProfileRepository.activeProfileId
                     if (isSyncingFromRemote) return@collect
                     val authState = AuthRepository.state.value
                     if (authState !is AuthState.Authenticated || authState.isAnonymous) return@collect
-                    pushToRemote(profileId)
+                    pushToRemote(profileId, account)
                 }
         }
     }

@@ -3,6 +3,8 @@ package com.nuvio.app.features.party
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.auth.AuthRepository
 import com.nuvio.app.core.auth.AuthState
+import com.nuvio.app.core.sync.AccountGoneException
+import com.nuvio.app.core.sync.AccountWrites
 import com.nuvio.app.core.sync.SyncClientIdentity
 import com.nuvio.app.features.profiles.ProfileRepository
 import kotlinx.coroutines.CancellationException
@@ -56,6 +58,7 @@ object PartyCompanion {
     val state: StateFlow<PartyCompanionState> = _state.asStateFlow()
 
     private var profileIndex: Int? = null
+    private var account = 0L
     private var channel: PartyChannel? = null
     private var session: Job? = null
 
@@ -63,15 +66,16 @@ object PartyCompanion {
         scope.launch {
             AuthRepository.state.collect { auth ->
                 val signedIn = auth is AuthState.Authenticated && !auth.isAnonymous
-                if (!signedIn) end(null)
+                if (!signedIn || (_state.value.link != null && !AccountWrites.isCurrent(account))) end(null)
             }
         }
     }
 
     fun start() {
+        val ticket = AccountWrites.ticket()
         scope.launch {
             if (_state.value.active || session?.isActive == true) return@launch
-            session = scope.launch { link() }
+            session = scope.launch { link(ticket) }
         }
     }
 
@@ -83,11 +87,12 @@ object PartyCompanion {
         withContext(dispatcher) { end(null) }
     }
 
-    private suspend fun link() {
+    private suspend fun link(ticket: Long) {
         val index = ProfileRepository.state.value.activeProfile?.profileIndex ?: return
         if (!PartyRepository.canUse || PartyRepository.state.value.party != null) return
-        val snapshot = runRemote { PartyApi.linkProfile(deviceId(), index, null) } ?: return
-        if (snapshot.error != null) return
+        val snapshot = runRemote { PartyApi.linkProfile(ticket, deviceId(), index, null) } ?: return
+        if (snapshot.error != null || !AccountWrites.isCurrent(ticket)) return
+        account = ticket
         open(snapshot, index)
     }
 
@@ -103,10 +108,10 @@ object PartyCompanion {
                 media = info.media,
             ),
         )
-        PartyChat.start(PartyChatRoom(info.id, memberId, snapshot.members))
+        PartyChat.start(PartyChatRoom(account, info.id, memberId, snapshot.members))
         val job = SupervisorJob(scope.coroutineContext[Job])
         val sessionScope = CoroutineScope(dispatcher + job)
-        val partyChannel = PartyChannel(info.id, memberId, PartyChannel.COMPANION_EVENTS)
+        val partyChannel = PartyChannel(account, info.id, memberId, PartyChannel.COMPANION_EVENTS)
         session = job
         channel = partyChannel
         sessionScope.launch {
@@ -125,7 +130,7 @@ object PartyCompanion {
         if (!connected) return
         val link = _state.value.link ?: return
         val index = profileIndex ?: return
-        val snapshot = runRemote { PartyApi.linkProfile(deviceId(), index, link.memberId) } ?: return
+        val snapshot = runRemote { PartyApi.linkProfile(account, deviceId(), index, link.memberId) } ?: return
         when (snapshot.error) {
             null -> {
                 updateLink { it.copy(members = snapshot.members, media = snapshot.party?.media ?: it.media) }
@@ -167,6 +172,8 @@ object PartyCompanion {
     private suspend fun <T> runRemote(block: suspend () -> T): T? =
         try {
             block()
+        } catch (_: AccountGoneException) {
+            null
         } catch (error: CancellationException) {
             throw error
         } catch (error: Throwable) {

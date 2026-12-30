@@ -67,11 +67,11 @@ class MdbListEpisodeMappingTest {
         val mappings = mdbListTestEpisodeMappings(backgroundScope, addonSeasons = listOf(24, 23), tmdbSeasons = listOf(47))
         val progress = progressProvider(h, mappings)
         val watched = MdbListWatchedSyncAdapter(h.repository, MdbListHistoryService(h.http.api, h.repository), mappings, h.http.store, h.activeProfile)
-        assertEquals("tt1:1:35", watched.pull(1, 100).single().videoId)
+        assertEquals("tt1:1:35", watched.pull(0, 1, 100).single().videoId)
 
         progress.refreshEpisodeProgress("tt1", forceRefresh = false)
 
-        assertEquals("tt1:2:11", watched.pull(1, 100).single().videoId)
+        assertEquals("tt1:2:11", watched.pull(0, 1, 100).single().videoId)
         val keys = watched.pullExtraWatchedKeys(1)
         assertTrue(watchedItemKey("series", "tmdb:1", 2, 11) in keys)
         assertFalse(watchedItemKey("series", "tt1", 1, 35) in keys)
@@ -96,7 +96,7 @@ class MdbListEpisodeMappingTest {
         val entriesAfter = progress.snapshot().entries
         assertEquals(2 to 11, entriesAfter.single().let { it.seasonNumber to it.episodeNumber })
         assertSame(entriesAfter, progress.snapshot().entries)
-        assertSame(watched.pull(1, 100), watched.pull(1, 100))
+        assertSame(watched.pull(0, 1, 100), watched.pull(0, 1, 100))
         assertSame(watched.pullExtraWatchedKeys(1), watched.pullExtraWatchedKeys(1))
     }
 
@@ -110,7 +110,7 @@ class MdbListEpisodeMappingTest {
         progressProvider(h, mappings).refreshEpisodeProgress("tt1", forceRefresh = false)
 
         assertTrue(assertNotNull(mappings.cached("tt1")).remaps)
-        assertEquals("tt1:0:1", watched.pull(1, 100).single().videoId)
+        assertEquals("tt1:0:1", watched.pull(0, 1, 100).single().videoId)
     }
 
     @Test

@@ -1,6 +1,7 @@
 package com.nuvio.app.features.party
 
 import com.nuvio.app.core.network.SupabaseProvider
+import com.nuvio.app.core.sync.AccountWrites
 import io.github.jan.supabase.realtime.Presence
 import io.github.jan.supabase.realtime.RealtimeChannel
 import io.github.jan.supabase.realtime.broadcastFlow
@@ -14,6 +15,7 @@ import kotlinx.coroutines.yield
 import kotlinx.serialization.json.JsonObject
 
 internal class PartyChannel(
+    private val account: Long,
     private val partyId: String,
     private val memberId: String,
     private val events: List<String> = PARTY_EVENTS,
@@ -55,18 +57,19 @@ internal class PartyChannel(
             created.status.collect { status -> onConnected(status == RealtimeChannel.Status.SUBSCRIBED) }
         }
         yield()
+        if (!AccountWrites.isCurrent(account)) return
         created.subscribe(blockUntilSubscribed = false)
     }
 
     suspend fun send(event: String, payload: JsonObject) {
         val current = channel ?: return
-        if (current.status.value != RealtimeChannel.Status.SUBSCRIBED) return
+        if (current.status.value != RealtimeChannel.Status.SUBSCRIBED || !AccountWrites.isCurrent(account)) return
         current.broadcast(event, payload)
     }
 
     suspend fun track(payload: JsonObject) {
         val current = channel ?: return
-        if (current.status.value != RealtimeChannel.Status.SUBSCRIBED) return
+        if (current.status.value != RealtimeChannel.Status.SUBSCRIBED || !AccountWrites.isCurrent(account)) return
         current.track(payload)
     }
 

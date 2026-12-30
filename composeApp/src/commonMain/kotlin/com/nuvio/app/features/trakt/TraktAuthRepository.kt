@@ -2,6 +2,7 @@ package com.nuvio.app.features.trakt
 
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.sync.AccountWrites
+import com.nuvio.app.core.sync.checkAccountOfJob
 import com.nuvio.app.features.addons.RawHttpResponse
 import com.nuvio.app.features.addons.httpGetTextWithHeaders
 import com.nuvio.app.features.addons.httpPostJsonWithHeaders
@@ -262,6 +263,7 @@ object TraktAuthRepository : TrackingAuthProvider {
         url == TraktConfig.REDIRECT_URI || url.startsWith("${TraktConfig.REDIRECT_URI}?")
 
     suspend fun authorizedHeaders(profileId: Int = activeProfileId()): Map<String, String>? {
+        checkAccountOfJob()
         currentCoroutineContext()[TraktLogin]?.let { return authorizedHeaders(it.profileId, it.id) }
         ensureLoaded(profileId)
         val login = currentLogin()?.takeIf { it.profileId == profileId } ?: return null

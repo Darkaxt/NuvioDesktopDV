@@ -1,6 +1,6 @@
 package com.nuvio.app.features.library.sync
 
-import com.nuvio.app.core.network.SupabaseProvider
+import com.nuvio.app.core.sync.AccountServer
 import com.nuvio.app.core.sync.putSyncOriginClientId
 import com.nuvio.app.features.home.PosterShape
 import com.nuvio.app.features.library.LibraryItem
@@ -21,6 +21,7 @@ object SupabaseLibrarySyncAdapter : LibrarySyncAdapter {
     }
 
     override suspend fun pullSnapshot(
+        account: Long,
         profileId: Int,
         pageSize: Int,
     ): List<LibraryItem> =
@@ -30,22 +31,21 @@ object SupabaseLibrarySyncAdapter : LibrarySyncAdapter {
                 put("p_limit", limit)
                 put("p_offset", offset)
             }
-            SupabaseProvider.client.postgrest
-                .rpc("sync_pull_library", params)
+            AccountServer.request(account) { postgrest.rpc("sync_pull_library", params) }
                 .decodeList<LibrarySyncItem>()
                 .map(LibrarySyncItem::toLibraryItem)
         }
 
-    override suspend fun getDeltaCursor(profileId: Int): Long {
+    override suspend fun getDeltaCursor(account: Long, profileId: Int): Long {
         val params = buildJsonObject {
             put("p_profile_id", profileId)
         }
-        return SupabaseProvider.client.postgrest
-            .rpc("sync_get_library_delta_cursor", params)
+        return AccountServer.request(account) { postgrest.rpc("sync_get_library_delta_cursor", params) }
             .decodeAs<Long>()
     }
 
     override suspend fun pullDelta(
+        account: Long,
         profileId: Int,
         sinceEventId: Long,
         limit: Int,
@@ -55,8 +55,7 @@ object SupabaseLibrarySyncAdapter : LibrarySyncAdapter {
             put("p_since_event_id", sinceEventId)
             put("p_limit", limit)
         }
-        return SupabaseProvider.client.postgrest
-            .rpc("sync_pull_library_delta", params)
+        return AccountServer.request(account) { postgrest.rpc("sync_pull_library_delta", params) }
             .decodeList<LibraryDeltaSyncItem>()
             .map { event ->
                 LibraryDeltaEvent(
@@ -68,6 +67,7 @@ object SupabaseLibrarySyncAdapter : LibrarySyncAdapter {
     }
 
     override suspend fun pushItems(
+        account: Long,
         profileId: Int,
         items: Collection<LibraryItem>,
     ) {
@@ -77,11 +77,12 @@ object SupabaseLibrarySyncAdapter : LibrarySyncAdapter {
                 put("p_items", json.encodeToJsonElement(batch.map(LibraryItem::toSyncItem)))
                 putSyncOriginClientId()
             }
-            SupabaseProvider.client.postgrest.rpc("sync_push_library_items", params)
+            AccountServer.request(account) { postgrest.rpc("sync_push_library_items", params) }
         }
     }
 
     override suspend fun deleteItems(
+        account: Long,
         profileId: Int,
         keys: Collection<LibrarySyncKey>,
     ) {
@@ -91,7 +92,7 @@ object SupabaseLibrarySyncAdapter : LibrarySyncAdapter {
                 put("p_keys", json.encodeToJsonElement(batch))
                 putSyncOriginClientId()
             }
-            SupabaseProvider.client.postgrest.rpc("sync_delete_library_items", params)
+            AccountServer.request(account) { postgrest.rpc("sync_delete_library_items", params) }
         }
     }
 }

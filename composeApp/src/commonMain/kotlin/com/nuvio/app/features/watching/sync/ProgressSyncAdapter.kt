@@ -28,27 +28,32 @@ data class ProgressDeltaEvent(
     val lastWatched: Long = 0L,
 )
 
+/** `account` is the ticket from where the change was made or the pull began, see AccountServer. */
 interface ProgressSyncAdapter {
     suspend fun pull(
+        account: Long,
         profileId: Int,
         sinceLastWatched: Long? = null,
         limit: Int? = null,
     ): List<ProgressSyncRecord>
 
-    suspend fun getDeltaCursor(profileId: Int): Long? = null
+    suspend fun getDeltaCursor(account: Long, profileId: Int): Long? = null
 
     suspend fun pullDelta(
+        account: Long,
         profileId: Int,
         sinceEventId: Long,
         limit: Int,
     ): List<ProgressDeltaEvent> = emptyList()
 
     suspend fun push(
+        account: Long,
         profileId: Int,
         entries: Collection<WatchProgressEntry>,
     )
 
     suspend fun delete(
+        account: Long,
         profileId: Int,
         entries: Collection<WatchProgressEntry>,
     )

@@ -1,6 +1,6 @@
 package com.nuvio.app.features.party
 
-import com.nuvio.app.core.network.SupabaseProvider
+import com.nuvio.app.core.sync.AccountServer
 import io.github.jan.supabase.postgrest.exception.PostgrestRestException
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.rpc
@@ -21,6 +21,7 @@ internal data class PartyIdentity(
     val profileIndex: Int?,
 )
 
+/** [AccountServer.request] says what the account of each call is. */
 internal object PartyApi {
     val json = Json {
         ignoreUnknownKeys = true
@@ -28,110 +29,110 @@ internal object PartyApi {
         encodeDefaults = true
     }
 
-    suspend fun create(identity: PartyIdentity, media: PartyMedia, playback: PartyPlayback?): PartySnapshot =
-        callWithProfile("watch_party_create", identity.profileIndex, buildJsonObject {
+    suspend fun create(account: Long, identity: PartyIdentity, media: PartyMedia, playback: PartyPlayback?): PartySnapshot =
+        callWithProfile(account, "watch_party_create", identity.profileIndex, buildJsonObject {
             putIdentity(identity)
             put("p_media", json.encodeToJsonElement(media))
             put("p_playback", playback?.let { json.encodeToJsonElement(it) } ?: JsonNull)
         })
 
-    suspend fun join(code: String, identity: PartyIdentity): PartySnapshot =
-        callWithProfile("watch_party_join", identity.profileIndex, buildJsonObject {
+    suspend fun join(account: Long, code: String, identity: PartyIdentity): PartySnapshot =
+        callWithProfile(account, "watch_party_join", identity.profileIndex, buildJsonObject {
             put("p_code", code)
             putIdentity(identity)
         })
 
-    suspend fun linkProfile(deviceId: String, profileIndex: Int, memberId: String?): PartySnapshot =
-        call("watch_party_link_profile", buildJsonObject {
+    suspend fun linkProfile(account: Long, deviceId: String, profileIndex: Int, memberId: String?): PartySnapshot =
+        call(account, "watch_party_link_profile", buildJsonObject {
             put("p_device_id", deviceId)
             put("p_profile_index", profileIndex)
             memberId?.let { put("p_member_id", it) }
         })
 
-    suspend fun preview(code: String): PartyPreview {
-        val body = SupabaseProvider.client.postgrest.rpc("watch_party_preview", buildJsonObject { put("p_code", code) }).data
+    suspend fun preview(account: Long, code: String): PartyPreview {
+        val body = AccountServer.request(account) { postgrest.rpc("watch_party_preview", buildJsonObject { put("p_code", code) }) }.data
         return json.decodeFromString(PartyPreview.serializer(), body)
     }
 
-    suspend fun heartbeat(partyId: String, deviceId: String): PartySnapshot =
-        call("watch_party_heartbeat", buildJsonObject {
+    suspend fun heartbeat(account: Long, partyId: String, deviceId: String): PartySnapshot =
+        call(account, "watch_party_heartbeat", buildJsonObject {
             put("p_party_id", partyId)
             put("p_device_id", deviceId)
         })
 
-    suspend fun update(partyId: String, deviceId: String, media: PartyMedia?, playback: PartyPlayback?): PartySnapshot =
-        call("watch_party_update", buildJsonObject {
+    suspend fun update(account: Long, partyId: String, deviceId: String, media: PartyMedia?, playback: PartyPlayback?): PartySnapshot =
+        call(account, "watch_party_update", buildJsonObject {
             put("p_party_id", partyId)
             put("p_device_id", deviceId)
             media?.let { put("p_media", json.encodeToJsonElement(it)) }
             playback?.let { put("p_playback", json.encodeToJsonElement(it)) }
         })
 
-    suspend fun leave(partyId: String, deviceId: String): PartySnapshot =
-        call("watch_party_leave", buildJsonObject {
+    suspend fun leave(account: Long, partyId: String, deviceId: String): PartySnapshot =
+        call(account, "watch_party_leave", buildJsonObject {
             put("p_party_id", partyId)
             put("p_device_id", deviceId)
         })
 
-    suspend fun end(partyId: String, deviceId: String): PartySnapshot =
-        call("watch_party_end", buildJsonObject {
+    suspend fun end(account: Long, partyId: String, deviceId: String): PartySnapshot =
+        call(account, "watch_party_end", buildJsonObject {
             put("p_party_id", partyId)
             put("p_device_id", deviceId)
         })
 
-    suspend fun setHostOnly(partyId: String, deviceId: String, hostOnly: Boolean): PartySnapshot =
-        call("watch_party_set_host_only", buildJsonObject {
+    suspend fun setHostOnly(account: Long, partyId: String, deviceId: String, hostOnly: Boolean): PartySnapshot =
+        call(account, "watch_party_set_host_only", buildJsonObject {
             put("p_party_id", partyId)
             put("p_device_id", deviceId)
             put("p_host_only", hostOnly)
         })
 
-    suspend fun removeMember(partyId: String, deviceId: String, memberId: String): PartySnapshot =
-        call("watch_party_remove_member", buildJsonObject {
+    suspend fun removeMember(account: Long, partyId: String, deviceId: String, memberId: String): PartySnapshot =
+        call(account, "watch_party_remove_member", buildJsonObject {
             put("p_party_id", partyId)
             put("p_device_id", deviceId)
             put("p_member_id", memberId)
         })
 
-    suspend fun sendMessage(partyId: String, deviceId: String, body: String, clientId: String): PartyChatSendResult {
+    suspend fun sendMessage(account: Long, partyId: String, deviceId: String, body: String, clientId: String): PartyChatSendResult {
         val params = buildJsonObject {
             put("p_party_id", partyId)
             put("p_device_id", deviceId)
             put("p_body", body)
             put("p_client_id", clientId)
         }
-        val response = SupabaseProvider.client.postgrest.rpc("watch_party_send_message", params).data
+        val response = AccountServer.request(account) { postgrest.rpc("watch_party_send_message", params) }.data
         return json.decodeFromString(PartyChatSendResult.serializer(), response)
     }
 
-    suspend fun listMessages(partyId: String, deviceId: String, after: Long?): PartyChatHistory {
+    suspend fun listMessages(account: Long, partyId: String, deviceId: String, after: Long?): PartyChatHistory {
         val params = buildJsonObject {
             put("p_party_id", partyId)
             put("p_device_id", deviceId)
             after?.let { put("p_after", it) }
         }
-        val response = SupabaseProvider.client.postgrest.rpc("watch_party_list_messages", params).data
+        val response = AccountServer.request(account) { postgrest.rpc("watch_party_list_messages", params) }.data
         return json.decodeFromString(PartyChatHistory.serializer(), response)
     }
 
-    suspend fun clock(): Long =
-        SupabaseProvider.client.postgrest.rpc("watch_party_clock").data.trim().toLong()
+    suspend fun clock(account: Long): Long =
+        AccountServer.request(account) { postgrest.rpc("watch_party_clock") }.data.trim().toLong()
 
-    suspend fun enabled(): Boolean =
-        SupabaseProvider.client.postgrest.rpc("watch_party_enabled").data.trim().toBooleanStrict()
+    suspend fun enabled(account: Long): Boolean =
+        AccountServer.request(account) { postgrest.rpc("watch_party_enabled") }.data.trim().toBooleanStrict()
 
-    private suspend fun call(function: String, params: JsonObject): PartySnapshot {
-        val body = SupabaseProvider.client.postgrest.rpc(function, params).data
+    private suspend fun call(account: Long, function: String, params: JsonObject): PartySnapshot {
+        val body = AccountServer.request(account) { postgrest.rpc(function, params) }.data
         return json.decodeFromString(PartySnapshot.serializer(), body)
     }
 
-    private suspend fun callWithProfile(function: String, profileIndex: Int?, params: JsonObject): PartySnapshot {
-        if (profileIndex == null) return call(function, params)
+    private suspend fun callWithProfile(account: Long, function: String, profileIndex: Int?, params: JsonObject): PartySnapshot {
+        if (profileIndex == null) return call(account, function, params)
         return try {
-            call(function, JsonObject(params + ("p_profile_index" to JsonPrimitive(profileIndex))))
+            call(account, function, JsonObject(params + ("p_profile_index" to JsonPrimitive(profileIndex))))
         } catch (error: PostgrestRestException) {
             if (error.code != MISSING_FUNCTION) throw error
-            call(function, params)
+            call(account, function, params)
         }
     }
 

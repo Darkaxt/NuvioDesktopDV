@@ -16,26 +16,31 @@ data class LibraryDeltaEvent(
     val item: LibraryItem,
 )
 
+/** [account] is the ticket from where the change was made or the pull began, see AccountServer. */
 interface LibrarySyncAdapter {
     suspend fun pullSnapshot(
+        account: Long,
         profileId: Int,
         pageSize: Int,
     ): List<LibraryItem>
 
-    suspend fun getDeltaCursor(profileId: Int): Long
+    suspend fun getDeltaCursor(account: Long, profileId: Int): Long
 
     suspend fun pullDelta(
+        account: Long,
         profileId: Int,
         sinceEventId: Long,
         limit: Int,
     ): List<LibraryDeltaEvent>
 
     suspend fun pushItems(
+        account: Long,
         profileId: Int,
         items: Collection<LibraryItem>,
     )
 
     suspend fun deleteItems(
+        account: Long,
         profileId: Int,
         keys: Collection<LibrarySyncKey>,
     )

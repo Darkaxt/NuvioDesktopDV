@@ -30,7 +30,7 @@ import kotlinx.coroutines.launch
 object SimklWatchedSyncAdapter : TrackingWatchedProvider {
     private val log = Logger.withTag("SimklWatched")
     override val providerId: TrackingProviderId = TrackingProviderId.SIMKL
-    override suspend fun pull(profileId: Int, pageSize: Int): List<WatchedItem> {
+    override suspend fun pull(account: Long, profileId: Int, pageSize: Int): List<WatchedItem> {
         if (profileId != ProfileRepository.activeProfileId) return emptyList()
         SimklSyncRepository.refresh(
             intent = TrackingRefreshIntent.AUTOMATIC,
@@ -70,7 +70,7 @@ object SimklWatchedSyncAdapter : TrackingWatchedProvider {
             }
             .distinctUntilChanged()
 
-    override suspend fun push(profileId: Int, items: Collection<WatchedItem>) {
+    override suspend fun push(account: Long, profileId: Int, items: Collection<WatchedItem>) {
         if (profileId != ProfileRepository.activeProfileId || items.isEmpty()) return
         val pushableItems = simklHistoryPushItems(items)
         if (pushableItems.isEmpty()) {
@@ -100,7 +100,7 @@ object SimklWatchedSyncAdapter : TrackingWatchedProvider {
         }
     }
 
-    override suspend fun delete(profileId: Int, items: Collection<WatchedItem>) {
+    override suspend fun delete(account: Long, profileId: Int, items: Collection<WatchedItem>) {
         if (profileId != ProfileRepository.activeProfileId || items.isEmpty()) return
         val episodeItems = items.filter { item -> item.season != null && item.episode != null }
         if (episodeItems.isEmpty()) return

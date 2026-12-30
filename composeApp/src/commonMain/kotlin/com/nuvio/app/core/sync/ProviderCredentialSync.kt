@@ -3,7 +3,6 @@ package com.nuvio.app.core.sync
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.auth.AuthRepository
 import com.nuvio.app.core.auth.AuthState
-import com.nuvio.app.core.network.SupabaseProvider
 import com.nuvio.app.features.debrid.DebridProviders
 import com.nuvio.app.features.debrid.DebridSettings
 import com.nuvio.app.features.debrid.DebridSettingsRepository
@@ -28,6 +27,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -60,8 +60,9 @@ object ProviderCredentialSync {
         observeJob = scope.launch {
             observeCredentialSnapshots()
                 .distinctUntilChanged()
+                .map { snapshot -> snapshot to AccountWrites.ticket() }
                 .debounce(PROVIDER_CREDENTIAL_PUSH_DEBOUNCE_MS)
-                .collect(::handleLocalSnapshot)
+                .collect { (snapshot, ticket) -> handleLocalSnapshot(snapshot, ticket) }
         }
     }
 
@@ -95,7 +96,7 @@ object ProviderCredentialSync {
         val credentialScope = currentScope(profileId) ?: return@withLock false
         try {
             val localSnapshot = currentSnapshot(profileId)
-            val rows = pullRows(profileId)
+            val rows = pullRows(profileId, ticket)
             requireCurrentScope(credentialScope)
             val remoteSnapshot = localSnapshot.mergeRemote(rows)
             val applied = remoteSnapshot != localSnapshot
@@ -120,26 +121,24 @@ object ProviderCredentialSync {
         } catch (error: CancellationException) {
             throw error
         } catch (error: Throwable) {
-            AuthRepository.signOutIfSessionInvalid(error, "Provider credential sync")
+            AuthRepository.signOutIfSessionInvalid(error, "Provider credential sync", ticket)
             log.e(error) { "Provider credential sync failed for profile $profileId" }
             throw error
         }
     }
 
-    private suspend fun pushSnapshot(snapshot: ProviderCredentialSnapshot) {
-        SupabaseProvider.client.postgrest.rpc(
-            function = "sync_push_provider_credentials",
-            parameters = credentialParams(snapshot),
-        )
+    private suspend fun pushSnapshot(snapshot: ProviderCredentialSnapshot, ticket: Long) {
+        AccountServer.request(ticket) {
+            postgrest.rpc("sync_push_provider_credentials", credentialParams(snapshot))
+        }
         log.d { "Pushed ${snapshot.values.size} credentials for profile ${snapshot.profileId}" }
     }
 
-    private suspend fun pullRows(profileId: Int): List<SupabaseProviderCredential> {
+    private suspend fun pullRows(profileId: Int, ticket: Long): List<SupabaseProviderCredential> {
         val params = buildJsonObject {
             put("p_profile_id", profileId)
         }
-        return SupabaseProvider.client.postgrest
-            .rpc("sync_pull_provider_credentials", params)
+        return AccountServer.request(ticket) { postgrest.rpc("sync_pull_provider_credentials", params) }
             .decodeList()
     }
 
@@ -251,9 +250,8 @@ object ProviderCredentialSync {
         }
     }
 
-    private suspend fun handleLocalSnapshot(snapshot: ProviderCredentialSnapshot) {
+    private suspend fun handleLocalSnapshot(snapshot: ProviderCredentialSnapshot, ticket: Long) {
         if (isApplyingRemote) return
-        val ticket = AccountWrites.ticket()
         syncMutex.withLock {
             if (ProfileRepository.activeProfileId != snapshot.profileId) return@withLock
             if (snapshot != currentSnapshot(snapshot.profileId)) return@withLock
@@ -276,14 +274,14 @@ object ProviderCredentialSync {
             if (baseline == snapshot) return@withLock
 
             try {
-                pushSnapshot(snapshot)
+                pushSnapshot(snapshot, ticket)
                 AccountWrites.write(ticket) {
                     synchronized(stateLock) { baselineSnapshots[credentialScope] = snapshot }
                 }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
-                AuthRepository.signOutIfSessionInvalid(error, "Provider credential push")
+                AuthRepository.signOutIfSessionInvalid(error, "Provider credential push", ticket)
                 log.e(error) { "Failed to push provider credentials for profile ${snapshot.profileId}" }
             }
         }

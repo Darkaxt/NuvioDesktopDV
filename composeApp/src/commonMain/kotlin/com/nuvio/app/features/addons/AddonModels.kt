@@ -124,6 +124,9 @@ internal fun List<ManagedAddon>.firstEnabledManifestError(): String? =
 
 sealed interface AddAddonResult {
     data class Success(val manifest: AddonManifest) : AddAddonResult
-    data class TrackingConsentRequired(val manifest: AddonManifest) : AddAddonResult
+    data class TrackingConsentRequired(val consent: AddonTrackingConsent) : AddAddonResult
     data class Error(val message: String) : AddAddonResult
 }
+
+/** The question whether an add-on that tracks may be added. [account] is the ticket from when it was asked for. */
+data class AddonTrackingConsent(val manifest: AddonManifest, val account: Long)

@@ -2,9 +2,9 @@ package com.nuvio.app.features.addons
 
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.auth.AuthRepository
+import com.nuvio.app.core.sync.AccountServer
 import com.nuvio.app.core.sync.AccountWrites
 import com.nuvio.app.core.auth.AuthState
-import com.nuvio.app.core.network.SupabaseProvider
 import com.nuvio.app.core.sync.putSyncOriginClientId
 import com.nuvio.app.features.profiles.ProfileRepository
 import io.github.jan.supabase.postgrest.postgrest
@@ -131,6 +131,7 @@ object AddonRepository {
     }
 
     suspend fun pullFromServer(profileId: Int) {
+        val account = AccountWrites.ticket()
         val owner = resolveEffectiveProfileId(profileId)
         val generation = synchronized(profileLock) {
             if (profileId != ProfileRepository.activeProfileId) return
@@ -139,13 +140,12 @@ object AddonRepository {
         }
         log.i { "pullFromServer() — profileId=$profileId, initialized=$initialized" }
         runCatching {
-            val rows = SupabaseProvider.client.postgrest
-                .from("addons")
-                .select {
+            val rows = AccountServer.request(account) {
+                postgrest.from("addons").select {
                     filter { eq("profile_id", owner) }
                     order("sort_order", Order.ASCENDING)
                 }
-                .decodeList<AddonRow>()
+            }.decodeList<AddonRow>()
 
             val rowsByUrl = linkedMapOf<String, AddonRow>()
             rows.forEach { row ->
@@ -198,27 +198,28 @@ object AddonRepository {
         }
     }
 
-    private val _pendingTrackingConsent = MutableStateFlow<AddonManifest?>(null)
-    val pendingTrackingConsent: StateFlow<AddonManifest?> = _pendingTrackingConsent.asStateFlow()
+    private val _pendingTrackingConsent = MutableStateFlow<AddonTrackingConsent?>(null)
+    val pendingTrackingConsent: StateFlow<AddonTrackingConsent?> = _pendingTrackingConsent.asStateFlow()
 
-    fun requestTrackingConsent(manifest: AddonManifest) {
-        _pendingTrackingConsent.value = manifest
+    /** Asks nothing if the account that wanted to add it has gone. */
+    fun requestTrackingConsent(consent: AddonTrackingConsent) {
+        AccountWrites.write(consent.account) { _pendingTrackingConsent.value = consent }
     }
 
     fun dismissTrackingConsent() {
         _pendingTrackingConsent.value = null
     }
 
-    suspend fun installWithTrackingConsent(manifest: AddonManifest): AddAddonResult {
-        val account = AccountWrites.ticket()
-        _pendingTrackingConsent.value = null
+    suspend fun installWithTrackingConsent(consent: AddonTrackingConsent): AddAddonResult {
+        val manifest = consent.manifest
+        _pendingTrackingConsent.update { pending -> pending.takeIf { it != consent } }
         if (isUsingPrimaryAddonsFromSecondaryProfile()) {
             return AddAddonResult.Error(getString(Res.string.profile_primary_addons_required))
         }
         if (_uiState.value.addons.any { it.manifestUrl == manifest.transportUrl }) {
             return AddAddonResult.Error(getString(Res.string.addon_already_installed))
         }
-        return install(account, manifest.transportUrl, manifest)
+        return install(consent.account, manifest.transportUrl, manifest)
     }
 
     suspend fun addAddon(rawUrl: String): AddAddonResult {
@@ -250,7 +251,7 @@ object AddonRepository {
         }
 
         if (manifest.isTrackingAddon) {
-            return AddAddonResult.TrackingConsentRequired(manifest)
+            return AddAddonResult.TrackingConsentRequired(AddonTrackingConsent(manifest, account))
         }
         return install(account, manifestUrl, manifest)
     }
@@ -399,6 +400,7 @@ object AddonRepository {
     }
 
     private fun pushToServer() {
+        val account = AccountWrites.ticket()
         if (isUsingPrimaryAddonsFromSecondaryProfile()) return
         if (!shouldPushAddonsToServer(AuthRepository.state.value)) {
             log.d { "pushToServer() — skipped: registered authenticated session required" }
@@ -430,7 +432,7 @@ object AddonRepository {
                     put("p_addons", json.encodeToJsonElement(addons))
                     putSyncOriginClientId()
                 }
-                SupabaseProvider.client.postgrest.rpc("sync_push_addons", params)
+                AccountServer.request(account) { postgrest.rpc("sync_push_addons", params) }
                 log.d { "pushToServer() — success" }
             } catch (error: CancellationException) {
                 throw error

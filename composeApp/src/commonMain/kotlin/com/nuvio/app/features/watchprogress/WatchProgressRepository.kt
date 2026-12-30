@@ -4,6 +4,7 @@ import co.touchlab.kermit.Logger
 import com.nuvio.app.core.auth.AuthRepository
 import com.nuvio.app.core.auth.AuthState
 import com.nuvio.app.core.sync.AccountWrites
+import com.nuvio.app.core.sync.sendToTracker
 import com.nuvio.app.core.tracking.ensureTrackingProvidersRegistered
 import com.nuvio.app.features.addons.AddonManifest
 import com.nuvio.app.features.addons.AddonRepository
@@ -200,54 +201,6 @@ internal data class WatchProgressDeltaDecision(
     val updatedEntry: WatchProgressEntry? = null,
     val clearsDirtyProgress: Boolean = false,
 )
-
-private data class RemoteProgressWriteKey(
-    val profileId: Int,
-    val progressKey: String,
-)
-
-private data class RemoteProgressWrite(
-    val entry: WatchProgressEntry,
-    val sentAtEpochMs: Long,
-)
-
-internal class RemoteProgressWriteDeduplicator(
-    private val windowMs: Long = WATCH_PROGRESS_REMOTE_WRITE_DEDUP_WINDOW_MS,
-) {
-    private val lock = SynchronizedObject()
-    private val recentWrites = mutableMapOf<RemoteProgressWriteKey, RemoteProgressWrite>()
-
-    fun shouldSend(
-        profileId: Int,
-        entry: WatchProgressEntry,
-        nowEpochMs: Long,
-    ): Boolean = synchronized(lock) {
-        recentWrites.entries.removeAll { (_, write) ->
-            val elapsedMs = nowEpochMs - write.sentAtEpochMs
-            elapsedMs < 0L || elapsedMs >= windowMs
-        }
-        val key = RemoteProgressWriteKey(
-            profileId = profileId,
-            progressKey = entry.resolvedProgressKey(),
-        )
-        val normalizedEntry = entry.copy(lastUpdatedEpochMs = 0L)
-        val previous = recentWrites[key]
-        if (previous?.entry == normalizedEntry) {
-            return@synchronized false
-        }
-        recentWrites[key] = RemoteProgressWrite(
-            entry = normalizedEntry,
-            sentAtEpochMs = nowEpochMs,
-        )
-        true
-    }
-
-    fun clear() {
-        synchronized(lock) {
-            recentWrites.clear()
-        }
-    }
-}
 
 object WatchProgressRepository {
     private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -503,6 +456,7 @@ object WatchProgressRepository {
         sourceChanged: Boolean,
         force: Boolean,
     ): Boolean {
+        val account = AccountWrites.ticket()
         ensureLoaded()
         if (currentProfileId != profileId) {
             loadFromDisk(profileId)
@@ -523,6 +477,7 @@ object WatchProgressRepository {
             )
         }
         return refreshNuvioSource(
+            account = account,
             profileId = profileId,
             operationGeneration = operationGeneration,
             force = force,
@@ -592,10 +547,11 @@ object WatchProgressRepository {
         reason: String,
     ) {
         // Bound to the account here: the profile may have changed by the time it runs.
+        val account = AccountWrites.ticket()
         val removal = provider.progressRemoval(entries)
         syncScope.launch {
             try {
-                removal()
+                sendToTracker(account) { removal() }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
@@ -607,6 +563,7 @@ object WatchProgressRepository {
     }
 
     private suspend fun refreshNuvioSource(
+        account: Long,
         profileId: Int,
         operationGeneration: Long,
         force: Boolean,
@@ -623,11 +580,13 @@ object WatchProgressRepository {
             try {
                 if (force) {
                     pullNuvioSnapshotFromServer(
+                        account = account,
                         profileId = profileId,
                         operationGeneration = operationGeneration,
                     )
                 } else {
                     pullSupabaseDeltaFromServer(
+                        account = account,
                         profileId = profileId,
                         operationGeneration = operationGeneration,
                     )
@@ -643,11 +602,12 @@ object WatchProgressRepository {
     }
 
     private suspend fun pullNuvioSnapshotFromServer(
+        account: Long,
         profileId: Int,
         operationGeneration: Long,
     ) {
         val cursorBeforeSnapshot = try {
-            syncAdapter.getDeltaCursor(profileId)
+            syncAdapter.getDeltaCursor(account, profileId)
         } catch (error: CancellationException) {
             throw error
         } catch (error: Throwable) {
@@ -656,6 +616,7 @@ object WatchProgressRepository {
         }
 
         pullFullFromAdapter(
+            account = account,
             profileId = profileId,
             resetDeltaState = cursorBeforeSnapshot == null,
             operationGeneration = operationGeneration,
@@ -665,6 +626,7 @@ object WatchProgressRepository {
     }
 
     private suspend fun pullSupabaseDeltaFromServer(
+        account: Long,
         profileId: Int,
         operationGeneration: Long,
     ) {
@@ -676,7 +638,7 @@ object WatchProgressRepository {
         if (!deltaInitialized) {
             log.d { "Watch progress delta not initialized for profile $profileId; requesting cursor before snapshot" }
             val cursorBeforeSnapshot = try {
-                syncAdapter.getDeltaCursor(profileId)
+                syncAdapter.getDeltaCursor(account, profileId)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
@@ -686,6 +648,7 @@ object WatchProgressRepository {
             if (cursorBeforeSnapshot == null) {
                 log.d { "Watch progress delta cursor unavailable for profile $profileId; using snapshot fallback" }
                 pullFullFromAdapter(
+                    account = account,
                     profileId = profileId,
                     resetDeltaState = true,
                     operationGeneration = operationGeneration,
@@ -695,6 +658,7 @@ object WatchProgressRepository {
 
             log.d { "Watch progress delta cursor before snapshot for profile $profileId is $cursorBeforeSnapshot" }
             pullFullFromAdapter(
+                account = account,
                 profileId = profileId,
                 resetDeltaState = false,
                 operationGeneration = operationGeneration,
@@ -719,6 +683,7 @@ object WatchProgressRepository {
             log.d { "Pulling watch progress delta page $page for profile $profileId from cursor $cursor" }
             val events = try {
                 syncAdapter.pullDelta(
+                    account = account,
                     profileId = profileId,
                     sinceEventId = cursor,
                     limit = WATCH_PROGRESS_DELTA_PAGE_SIZE,
@@ -728,6 +693,7 @@ object WatchProgressRepository {
             } catch (error: Throwable) {
                 log.w { "Watch progress delta pull unavailable, falling back to full pull: ${error.message}" }
                 pullFullFromAdapter(
+                    account = account,
                     profileId = profileId,
                     resetDeltaState = true,
                     operationGeneration = operationGeneration,
@@ -796,12 +762,13 @@ object WatchProgressRepository {
     }
 
     private suspend fun pullFullFromAdapter(
+        account: Long,
         profileId: Int,
         resetDeltaState: Boolean,
         operationGeneration: Long,
         preserveLocalEntries: Boolean = true,
     ) {
-        val serverEntries = syncAdapter.pull(profileId = profileId)
+        val serverEntries = syncAdapter.pull(account = account, profileId = profileId)
         saveIfActive(profileId, operationGeneration) {
             applySnapshot(profileId, serverEntries, resetDeltaState, preserveLocalEntries)
         }
@@ -1556,7 +1523,7 @@ object WatchProgressRepository {
         val account = AccountWrites.ticket()
         accountScopeSnapshot().launch {
             runCatching {
-                syncAdapter.push(profileId = profileId, entries = listOf(entry))
+                syncAdapter.push(account = account, profileId = profileId, entries = listOf(entry))
                 AccountWrites.write(account) { recordSuccessfulPush(profileId, operationGeneration, listOf(entry)) }
             }.onFailure { e ->
                 log.e(e) { "Failed to push watch progress scrobble" }
@@ -1567,11 +1534,12 @@ object WatchProgressRepository {
     private fun pushDeleteToServer(entries: Collection<WatchProgressEntry>) {
         if (activeSource.providerId != null) return
         val entries = entries.filterNot { ServerItemRef.isServerId(it.parentMetaId) }
+        val account = AccountWrites.ticket()
         val profileId = currentProfileId
         accountScopeSnapshot().launch {
             runCatching {
                 if (entries.isEmpty()) return@runCatching
-                syncAdapter.delete(profileId = profileId, entries = entries)
+                syncAdapter.delete(account = account, profileId = profileId, entries = entries)
             }.onFailure { e ->
                 log.e(e) { "Failed to push watch progress delete" }
             }

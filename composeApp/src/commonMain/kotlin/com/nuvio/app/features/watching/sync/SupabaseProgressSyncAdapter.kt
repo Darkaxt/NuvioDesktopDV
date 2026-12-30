@@ -1,6 +1,6 @@
 package com.nuvio.app.features.watching.sync
 
-import com.nuvio.app.core.network.SupabaseProvider
+import com.nuvio.app.core.sync.AccountServer
 import com.nuvio.app.core.sync.putSyncOriginClientId
 import com.nuvio.app.features.watchprogress.WatchProgressEntry
 import com.nuvio.app.features.watchprogress.resolvedProgressKey
@@ -19,16 +19,16 @@ object SupabaseProgressSyncAdapter : ProgressSyncAdapter {
         encodeDefaults = true
     }
 
-    override suspend fun getDeltaCursor(profileId: Int): Long {
+    override suspend fun getDeltaCursor(account: Long, profileId: Int): Long {
         val params = buildJsonObject {
             put("p_profile_id", profileId)
         }
-        return SupabaseProvider.client.postgrest
-            .rpc("sync_get_watch_progress_delta_cursor", params)
+        return AccountServer.request(account) { postgrest.rpc("sync_get_watch_progress_delta_cursor", params) }
             .decodeAs<Long>()
     }
 
     override suspend fun pullDelta(
+        account: Long,
         profileId: Int,
         sinceEventId: Long,
         limit: Int,
@@ -38,7 +38,7 @@ object SupabaseProgressSyncAdapter : ProgressSyncAdapter {
             put("p_since_event_id", sinceEventId)
             put("p_limit", limit)
         }
-        val result = SupabaseProvider.client.postgrest.rpc("sync_pull_watch_progress_delta", params)
+        val result = AccountServer.request(account) { postgrest.rpc("sync_pull_watch_progress_delta", params) }
         return result.decodeList<WatchProgressDeltaSyncEntry>().map { event ->
             ProgressDeltaEvent(
                 eventId = event.eventId,
@@ -57,6 +57,7 @@ object SupabaseProgressSyncAdapter : ProgressSyncAdapter {
     }
 
     override suspend fun pull(
+        account: Long,
         profileId: Int,
         sinceLastWatched: Long?,
         limit: Int?,
@@ -70,7 +71,7 @@ object SupabaseProgressSyncAdapter : ProgressSyncAdapter {
                 put("p_limit", limit)
             }
         }
-        val result = SupabaseProvider.client.postgrest.rpc("sync_pull_watch_progress", params)
+        val result = AccountServer.request(account) { postgrest.rpc("sync_pull_watch_progress", params) }
         val serverEntries = result.decodeList<WatchProgressSyncEntry>()
         return serverEntries.map { entry ->
             ProgressSyncRecord(
@@ -88,6 +89,7 @@ object SupabaseProgressSyncAdapter : ProgressSyncAdapter {
     }
 
     override suspend fun push(
+        account: Long,
         profileId: Int,
         entries: Collection<WatchProgressEntry>,
     ) {
@@ -109,10 +111,11 @@ object SupabaseProgressSyncAdapter : ProgressSyncAdapter {
             put("p_entries", json.encodeToJsonElement(syncEntries))
             putSyncOriginClientId()
         }
-        SupabaseProvider.client.postgrest.rpc("sync_push_watch_progress", params)
+        AccountServer.request(account) { postgrest.rpc("sync_push_watch_progress", params) }
     }
 
     override suspend fun delete(
+        account: Long,
         profileId: Int,
         entries: Collection<WatchProgressEntry>,
     ) {
@@ -122,7 +125,7 @@ object SupabaseProgressSyncAdapter : ProgressSyncAdapter {
             put("p_keys", json.encodeToJsonElement(progressKeys))
             putSyncOriginClientId()
         }
-        SupabaseProvider.client.postgrest.rpc("sync_delete_watch_progress", params)
+        AccountServer.request(account) { postgrest.rpc("sync_delete_watch_progress", params) }
     }
 
 }

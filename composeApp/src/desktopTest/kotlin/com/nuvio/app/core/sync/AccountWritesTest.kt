@@ -8,6 +8,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
 
 class AccountWritesTest {
     @Test
@@ -111,5 +112,21 @@ class AccountWritesTest {
         save.join()
         assertEquals(listOf("wiped"), order)
         assertEquals("saved", AccountWrites.write { "saved" })
+    }
+
+    @Test
+    fun anAccountIsEndedOnceAndOnlyWhileItIsThere() = runBlocking {
+        val account = AccountWrites.ticket()
+        val ended = AccountWrites.endAccount(account) {
+            assertFalse(AccountWrites.isCurrent(account))
+            assertNull(AccountWrites.write(account) { "saved" })
+            assertNull(AccountWrites.endAccount(account) { "ended twice" })
+            AccountWrites.cleanUp { }
+            assertNull(AccountWrites.write { "saved" }, "the end of the clean-up is not the end of the sign-out")
+            "ended"
+        }
+        assertEquals("ended", ended)
+        assertNull(AccountWrites.endAccount(account) { "ended late" })
+        assertEquals("saved", AccountWrites.write(AccountWrites.awaitTicket()) { "saved" })
     }
 }

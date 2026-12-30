@@ -1,6 +1,9 @@
 package com.nuvio.app.features.tracking
 
 import co.touchlab.kermit.Logger
+import com.nuvio.app.core.sync.AccountGoneException
+import com.nuvio.app.core.sync.AccountWrites
+import com.nuvio.app.core.sync.sendToTracker
 import com.nuvio.app.features.profiles.ProfileRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
@@ -20,6 +23,7 @@ object TrackingScrobbleCoordinator {
         action: TrackingScrobbleAction,
         event: TrackingScrobbleEvent,
     ): List<TrackingScrobbleFailure> {
+        val account = AccountWrites.ticket()
         if (profileId != ProfileRepository.activeProfileId) return emptyList()
         TrackingProviderRegistry.ensureLoaded()
         val failures = dispatchTrackingScrobble(
@@ -27,6 +31,7 @@ object TrackingScrobbleCoordinator {
             profileId = profileId,
             action = action,
             event = event,
+            account = account,
         )
         failures.forEach { failure ->
             log.w(failure.cause) {
@@ -41,6 +46,7 @@ object TrackingScrobbleCoordinator {
         action: TrackingScrobbleAction,
         event: TrackingScrobbleEvent,
     ): List<TrackingScrobbleFailure> {
+        val account = AccountWrites.ticket()
         if (profileId != ProfileRepository.activeProfileId) return emptyList()
         TrackingProviderRegistry.ensureLoaded()
         val failures = dispatchTrackingSeekScrobble(
@@ -48,6 +54,7 @@ object TrackingScrobbleCoordinator {
             profileId = profileId,
             action = action,
             event = event,
+            account = account,
         )
         failures.forEach { failure ->
             log.w(failure.cause) {
@@ -58,10 +65,11 @@ object TrackingScrobbleCoordinator {
     }
 
     suspend fun preparePlayback(media: TrackingMediaReference, progressPercent: Double = 0.0) {
+        val account = AccountWrites.ticket()
         TrackingProviderRegistry.ensureLoaded()
         for (scrobbler in TrackingProviderRegistry.connectedScrobblers()) {
             try {
-                scrobbler.preparePlayback(media, progressPercent)
+                sendToTracker(account) { scrobbler.preparePlayback(media, progressPercent) }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
@@ -76,6 +84,7 @@ internal suspend fun dispatchTrackingSeekScrobble(
     profileId: Int,
     action: TrackingScrobbleAction,
     event: TrackingScrobbleEvent,
+    account: Long = AccountWrites.ticket(),
 ): List<TrackingScrobbleFailure> = dispatchTrackingScrobble(
     scrobblers = scrobblers.filter { scrobbler ->
         scrobbler.seekScrobblePolicy == TrackingSeekScrobblePolicy.STOP_AND_RESTART
@@ -83,6 +92,7 @@ internal suspend fun dispatchTrackingSeekScrobble(
     profileId = profileId,
     action = action,
     event = event,
+    account = account,
 )
 
 internal suspend fun dispatchTrackingScrobble(
@@ -90,6 +100,7 @@ internal suspend fun dispatchTrackingScrobble(
     profileId: Int,
     action: TrackingScrobbleAction,
     event: TrackingScrobbleEvent,
+    account: Long = AccountWrites.ticket(),
 ): List<TrackingScrobbleFailure> = supervisorScope {
     scrobblers
         // A playback no session owns goes only to the trackers that keep a watching state of their
@@ -99,7 +110,9 @@ internal suspend fun dispatchTrackingScrobble(
         .map { scrobbler ->
         async {
             try {
-                scrobbler.scrobble(profileId = profileId, action = action, event = event)
+                sendToTracker(account) { scrobbler.scrobble(profileId = profileId, action = action, event = event) }
+                null
+            } catch (_: AccountGoneException) {
                 null
             } catch (error: CancellationException) {
                 throw error

@@ -1,13 +1,12 @@
 package com.nuvio.app.features.membership
 
-import com.nuvio.app.core.network.SupabaseProvider
+import com.nuvio.app.core.sync.AccountServer
 import io.github.jan.supabase.postgrest.postgrest
 import kotlinx.serialization.Serializable
 
 internal object MemberAccessRemoteDataSource {
-    suspend fun getMemberAccess(): MemberAccess {
-        val remote = SupabaseProvider.client.postgrest
-            .rpc("get_my_member_access")
+    suspend fun getMemberAccess(account: Long): MemberAccess {
+        val remote = AccountServer.request(account) { postgrest.rpc("get_my_member_access") }
             .decodeList<MemberAccessResponse>()
             .firstOrNull()
             ?: return MemberAccess.None

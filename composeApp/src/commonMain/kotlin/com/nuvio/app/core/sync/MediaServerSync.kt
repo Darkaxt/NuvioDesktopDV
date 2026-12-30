@@ -3,7 +3,6 @@ package com.nuvio.app.core.sync
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.auth.AuthRepository
 import com.nuvio.app.core.auth.AuthState
-import com.nuvio.app.core.network.SupabaseProvider
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.servers.RefusedServerTypes
 import com.nuvio.app.features.servers.ServerRepository
@@ -20,6 +19,7 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -49,15 +49,15 @@ object MediaServerSync {
         if (observeJob?.isActive == true) return
         observeJob = scope.launch {
             ServerRepository.localChanges
+                .map { profileId -> profileId to AccountWrites.ticket() }
                 .debounce(MEDIA_SERVER_PUSH_DEBOUNCE_MS)
-                .collect { profileId ->
-                    val ticket = AccountWrites.ticket()
+                .collect { (profileId, ticket) ->
                     try {
                         syncMutex.withLock { sync(profileId, ticket, pushOnly = true) }
                     } catch (error: CancellationException) {
                         throw error
                     } catch (error: Throwable) {
-                        AuthRepository.signOutIfSessionInvalid(error, "Media server push")
+                        AuthRepository.signOutIfSessionInvalid(error, "Media server push", ticket)
                         log.e(error) { "Failed to push media servers for profile $profileId" }
                     }
                 }
@@ -77,7 +77,7 @@ object MediaServerSync {
         } catch (error: CancellationException) {
             throw error
         } catch (error: Throwable) {
-            AuthRepository.signOutIfSessionInvalid(error, "Media server sync")
+            AuthRepository.signOutIfSessionInvalid(error, "Media server sync", ticket)
             log.e(error) { "Media server sync failed for profile $profileId" }
             throw error
         }
@@ -90,7 +90,7 @@ object MediaServerSync {
             if (local.pendingPush) push(local, ticket)
             return false
         }
-        val remote = pull(profileId)
+        val remote = pull(profileId, ticket)
         if (!canSync(profileId)) return false
         if (remote == null) {
             if (local.servers.isNotEmpty() || local.pendingPush) push(local, ticket)
@@ -107,10 +107,9 @@ object MediaServerSync {
         return merged != local.servers
     }
 
-    private suspend fun pull(profileId: Int): List<SyncedServer>? {
+    private suspend fun pull(profileId: Int, ticket: Long): List<SyncedServer>? {
         val params = buildJsonObject { put("p_profile_id", profileId) }
-        return SupabaseProvider.client.postgrest
-            .rpc("sync_pull_media_servers", params)
+        return AccountServer.request(ticket) { postgrest.rpc("sync_pull_media_servers", params) }
             .decodeList<SupabaseMediaServers>()
             .firstOrNull()
             ?.servers
@@ -118,14 +117,12 @@ object MediaServerSync {
 
     private suspend fun push(snapshot: ServerSyncSnapshot, ticket: Long) {
         val uploaded = refusedTypes.upload(snapshot) { allowed ->
-            SupabaseProvider.client.postgrest.rpc(
-                function = "sync_push_media_servers",
-                parameters = buildJsonObject {
-                    put("p_profile_id", allowed.profileId)
-                    put("p_servers", allowed.servers.toSyncPayload())
-                    putSyncOriginClientId()
-                },
-            )
+            val params = buildJsonObject {
+                put("p_profile_id", allowed.profileId)
+                put("p_servers", allowed.servers.toSyncPayload())
+                putSyncOriginClientId()
+            }
+            AccountServer.request(ticket) { postgrest.rpc("sync_push_media_servers", params) }
         }
         AccountWrites.write(ticket) { ServerRepository.markPushed(uploaded) } ?: return
         if (uploaded.servers.size < snapshot.servers.size) {

@@ -38,6 +38,8 @@ data class PartyChatMessage(
 )
 
 internal data class PartyChatRoom(
+    /** The ticket the party belongs to. */
+    val account: Long,
     val partyId: String,
     val memberId: String,
     val members: List<PartyMember>,
@@ -95,13 +97,13 @@ object PartyChat {
                 status = PartyChatStatus.Sending,
             )
             _messages.update { it + message }
-            deliver(current.partyId, message)
+            deliver(current, message)
         }
     }
 
     fun retry(key: String) {
         scope.launch {
-            val target = room?.partyId ?: return@launch
+            val target = room ?: return@launch
             val message = _messages.value.firstOrNull { it.key == key && it.status == PartyChatStatus.Failed } ?: return@launch
             setStatus(key, PartyChatStatus.Sending)
             deliver(target, message)
@@ -124,7 +126,7 @@ object PartyChat {
     internal fun refresh() {
         scope.launch {
             sync()
-            val target = room?.partyId ?: return@launch
+            val target = room ?: return@launch
             _messages.value.filter { it.status == PartyChatStatus.Failed }.forEach { message ->
                 setStatus(message.key, PartyChatStatus.Sending)
                 deliver(target, message)
@@ -143,10 +145,11 @@ object PartyChat {
 
     private suspend fun sync() {
         syncLock.withLock {
-            val target = room?.partyId ?: return
+            val current = room ?: return
+            val target = current.partyId
             val after = if (loaded) _messages.value.lastOrNull { it.id != null }?.id else null
             val history = try {
-                PartyApi.listMessages(target, SyncClientIdentity.currentClientId(), after)
+                PartyApi.listMessages(current.account, target, SyncClientIdentity.currentClientId(), after)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
@@ -164,9 +167,10 @@ object PartyChat {
         }
     }
 
-    private suspend fun deliver(target: String, message: PartyChatMessage) {
+    private suspend fun deliver(current: PartyChatRoom, message: PartyChatMessage) {
+        val target = current.partyId
         val result = try {
-            PartyApi.sendMessage(target, SyncClientIdentity.currentClientId(), message.body, message.key)
+            PartyApi.sendMessage(current.account, target, SyncClientIdentity.currentClientId(), message.body, message.key)
         } catch (error: CancellationException) {
             throw error
         } catch (error: Throwable) {

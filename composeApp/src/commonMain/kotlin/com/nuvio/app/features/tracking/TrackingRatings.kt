@@ -1,5 +1,7 @@
 package com.nuvio.app.features.tracking
 
+import com.nuvio.app.core.sync.AccountWrites
+import com.nuvio.app.core.sync.sendToTracker
 import com.nuvio.app.features.profiles.ProfileRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -58,9 +60,10 @@ object TrackingRatings {
 
     suspend fun rate(media: TrackingMediaReference, rating: Int?): Boolean = withContext(NonCancellable) {
         require(rating == null || rating in 1..MAX)
+        val account = AccountWrites.ticket()
         val provider = provider(media) ?: return@withContext false
         val saved = try {
-            provider.rate(ProfileRepository.activeProfileId, media, rating).isComplete
+            sendToTracker(account) { provider.rate(ProfileRepository.activeProfileId, media, rating) }.isComplete
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {

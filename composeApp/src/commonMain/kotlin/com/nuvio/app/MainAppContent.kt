@@ -845,7 +845,7 @@ internal fun MainAppContent(
                             }
 
                             is AddAddonResult.TrackingConsentRequired -> {
-                                AddonRepository.requestTrackingConsent(result.manifest)
+                                AddonRepository.requestTrackingConsent(result.consent)
                             }
 
                             is AddAddonResult.Error -> {

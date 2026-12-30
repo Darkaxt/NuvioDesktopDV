@@ -26,7 +26,7 @@ class MdbListWatchedSyncAdapter(
 
     // Episodes of shows with a known mapping are listed in the addon's numbering. A newly resolved
     // mapping changes the extra keys, which makes the watched repository pull the items again.
-    override suspend fun pull(profileId: Int, pageSize: Int): List<WatchedItem> {
+    override suspend fun pull(account: Long, profileId: Int, pageSize: Int): List<WatchedItem> {
         val scope = scope(profileId)
         sync.refresh(TrackingRefreshIntent.AUTOMATIC)
         if (sync.currentScope() != scope) throw CancellationException("MDBList account changed")
@@ -54,13 +54,13 @@ class MdbListWatchedSyncAdapter(
         return watchedKeys.get(projection, mappings) { projection.watchedKeys(mappings::get) }
     }
 
-    override suspend fun push(profileId: Int, items: Collection<WatchedItem>) {
+    override suspend fun push(account: Long, profileId: Int, items: Collection<WatchedItem>) {
         val scope = scope(profileId)
         val result = history.add(scope, items.map { TrackingHistoryItem(it.reference().inMdbListNumbering(), it.markedAtEpochMs) })
         check(result.isComplete) { "MDBList could not match ${result.notFoundCount} watched items" }
     }
 
-    override suspend fun delete(profileId: Int, items: Collection<WatchedItem>) {
+    override suspend fun delete(account: Long, profileId: Int, items: Collection<WatchedItem>) {
         val scope = scope(profileId)
         val result = history.remove(scope, items.map { it.reference().inMdbListNumbering() })
         check(result.isComplete) { "MDBList could not match ${result.notFoundCount} watched items" }

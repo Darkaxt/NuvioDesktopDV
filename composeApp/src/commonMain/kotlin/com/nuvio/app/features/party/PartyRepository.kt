@@ -4,6 +4,8 @@ import co.touchlab.kermit.Logger
 import com.nuvio.app.core.auth.AuthRepository
 import com.nuvio.app.core.auth.AuthState
 import com.nuvio.app.core.network.ServerConfigurationRepository
+import com.nuvio.app.core.sync.AccountGoneException
+import com.nuvio.app.core.sync.AccountWrites
 import com.nuvio.app.core.sync.AppForegroundMonitor
 import com.nuvio.app.core.sync.AppVisibility
 import com.nuvio.app.core.sync.SyncClientIdentity
@@ -79,6 +81,9 @@ object PartyRepository {
     private var channel: PartyChannel? = null
     private var sessionScope: CoroutineScope? = null
     private var sessionJob: Job? = null
+
+    /** The ticket the party was joined with. Another account does nothing with it. */
+    private var account = 0L
     private var persistJob: Job? = null
     private var presenceJob: Job? = null
     private var localPresence: PartyPresence? = null
@@ -91,7 +96,7 @@ object PartyRepository {
         scope.launch {
             AuthRepository.state.collect { auth ->
                 val signedIn = auth is AuthState.Authenticated && !auth.isAnonymous
-                if (!signedIn && _state.value.party != null) {
+                if (_state.value.party != null && (!signedIn || !AccountWrites.isCurrent(account))) {
                     mutex.withLock { stopSession() }
                 }
             }
@@ -114,15 +119,16 @@ object PartyRepository {
     fun nowMs(): Long = clock.nowMs()
 
     suspend fun create(media: PartyMedia): PartyError? =
-        start { identity -> PartyApi.create(identity, media, null) }
+        start { ticket, identity -> PartyApi.create(ticket, identity, media, null) }
 
     suspend fun join(code: String): PartyError? =
-        start { identity -> PartyApi.join(normalizePartyCode(code), identity) }
+        start { ticket, identity -> PartyApi.join(ticket, normalizePartyCode(code), identity) }
 
-    suspend fun preview(code: String): PartyPreview =
-        withContext(dispatcher) {
+    suspend fun preview(code: String): PartyPreview {
+        val ticket = AccountWrites.ticket()
+        return withContext(dispatcher) {
             try {
-                PartyApi.preview(normalizePartyCode(code))
+                PartyApi.preview(ticket, normalizePartyCode(code))
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
@@ -130,13 +136,14 @@ object PartyRepository {
                 PartyPreview(error = "network")
             }
         }
+    }
 
     fun leave() {
         scope.launch {
             mutex.withLock {
                 val party = _state.value.party ?: return@withLock
                 stopSession()
-                runRemote { PartyApi.leave(party.id, deviceId()) }
+                runRemote { PartyApi.leave(account, party.id, deviceId()) }
             }
         }
     }
@@ -145,7 +152,7 @@ object PartyRepository {
         scope.launch {
             mutex.withLock {
                 val party = _state.value.party ?: return@withLock
-                val result = runRemote { PartyApi.end(party.id, deviceId()) } ?: return@withLock
+                val result = runRemote { PartyApi.end(account, party.id, deviceId()) } ?: return@withLock
                 if (result.error == null) stopSession()
             }
         }
@@ -154,7 +161,7 @@ object PartyRepository {
     fun removeMember(memberId: String) {
         scope.launch {
             val party = _state.value.party ?: return@launch
-            val snapshot = runRemote { PartyApi.removeMember(party.id, deviceId(), memberId) } ?: return@launch
+            val snapshot = runRemote { PartyApi.removeMember(account, party.id, deviceId(), memberId) } ?: return@launch
             applySnapshot(snapshot)
         }
     }
@@ -164,7 +171,7 @@ object PartyRepository {
             val party = _state.value.party ?: return@launch
             if (!party.isHost || party.hostOnly == enabled) return@launch
             updateParty { it.copy(hostOnly = enabled) }
-            val snapshot = runRemote { PartyApi.setHostOnly(party.id, deviceId(), enabled) }
+            val snapshot = runRemote { PartyApi.setHostOnly(account, party.id, deviceId(), enabled) }
             if (snapshot?.party == null) updateParty { it.copy(hostOnly = party.hostOnly) }
             snapshot?.let(::applySnapshot)
         }
@@ -205,7 +212,7 @@ object PartyRepository {
                     .also { _playback.value = it }
             }
             persistJob?.cancel()
-            val snapshot = runRemote { PartyApi.update(party.id, deviceId(), media, next) }
+            val snapshot = runRemote { PartyApi.update(account, party.id, deviceId(), media, next) }
             snapshot?.let(::applySnapshot)
         }
     }
@@ -226,7 +233,8 @@ object PartyRepository {
         }
     }
 
-    private suspend fun start(request: suspend (PartyIdentity) -> PartySnapshot): PartyError? {
+    private suspend fun start(request: suspend (Long, PartyIdentity) -> PartySnapshot): PartyError? {
+        val ticket = AccountWrites.ticket()
         if (!isSupported) return PartyError.Unavailable
         if (!canUse) return PartyError.SignInRequired
         return withContext(dispatcher) {
@@ -234,18 +242,22 @@ object PartyRepository {
                 _state.update { it.copy(busy = true) }
                 try {
                     val sentAt = clock.mark()
-                    val snapshot = request(identity())
+                    val snapshot = request(ticket, identity(ticket))
                     partyErrorOf(snapshot.error)?.let { error ->
                         if (error == PartyError.Unavailable) _enabled.value = false
                         return@withLock error
                     }
                     val party = snapshot.toActiveParty() ?: return@withLock PartyError.Network
+                    if (!AccountWrites.isCurrent(ticket)) return@withLock PartyError.SignInRequired
                     PartyCompanion.stop()
                     stopSession()
                     clock.reset()
                     snapshot.serverTimeMs?.let { clock.addSample(it, sentAt) }
+                    account = ticket
                     startSession(party, snapshot.party?.playback)
                     null
+                } catch (_: AccountGoneException) {
+                    PartyError.SignInRequired
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Throwable) {
@@ -261,7 +273,7 @@ object PartyRepository {
     private fun startSession(party: ActiveParty, playback: PartyPlayback?) {
         val job = SupervisorJob(scope.coroutineContext[Job])
         val session = CoroutineScope(dispatcher + job)
-        val partyChannel = PartyChannel(party.id, party.memberId)
+        val partyChannel = PartyChannel(account, party.id, party.memberId)
         sessionJob = job
         sessionScope = session
         channel = partyChannel
@@ -284,7 +296,7 @@ object PartyRepository {
         session.launch { heartbeatLoop() }
         session.launch { refineClock() }
         session.launch { coordinatorLoop() }
-        PartyChat.start(PartyChatRoom(party.id, party.memberId, party.members))
+        PartyChat.start(PartyChatRoom(account, party.id, party.memberId, party.members))
     }
 
     private suspend fun stopSession() {
@@ -425,7 +437,7 @@ object PartyRepository {
 
     private suspend fun refreshMembers(announceMemberId: String?) {
         val party = _state.value.party ?: return
-        val snapshot = runRemote { PartyApi.heartbeat(party.id, deviceId()) } ?: return
+        val snapshot = runRemote { PartyApi.heartbeat(account, party.id, deviceId()) } ?: return
         applySnapshot(snapshot)
         val name = _state.value.party?.member(announceMemberId)?.displayName
         if (announceMemberId != null && announceMemberId != party.memberId && name != null) {
@@ -538,7 +550,7 @@ object PartyRepository {
             delay(PERSIST_DELAY)
             val party = _state.value.party ?: return@launch
             val playback = _playback.value ?: return@launch
-            runRemote { PartyApi.update(party.id, deviceId(), null, playback) }?.let { applySnapshot(it) }
+            runRemote { PartyApi.update(account, party.id, deviceId(), null, playback) }?.let { applySnapshot(it) }
         }
     }
 
@@ -546,14 +558,15 @@ object PartyRepository {
         while (currentScopeActive()) {
             delay(HEARTBEAT_INTERVAL)
             val party = _state.value.party ?: return
-            val snapshot = runRemote { PartyApi.heartbeat(party.id, deviceId()) } ?: continue
+            val snapshot = runRemote { PartyApi.heartbeat(account, party.id, deviceId()) } ?: continue
             applySnapshot(snapshot)
         }
     }
 
     private suspend fun refreshEnabled() {
         if (!ServerConfigurationRepository.active.value.capabilities.watchParty) return
-        val enabled = runRemote { PartyApi.enabled() } ?: return
+        val ticket = AccountWrites.ticket()
+        val enabled = runRemote { PartyApi.enabled(ticket) } ?: return
         _enabled.value = enabled
         if (!enabled) finish(PartyEvent.Ended)
     }
@@ -562,7 +575,7 @@ object PartyRepository {
         repeat(CLOCK_SAMPLES) {
             delay(CLOCK_SAMPLE_GAP)
             val sentAt = clock.mark()
-            runCatching { PartyApi.clock() }.getOrNull()?.let { clock.addSample(it, sentAt) }
+            runCatching { PartyApi.clock(account) }.getOrNull()?.let { clock.addSample(it, sentAt) }
         }
     }
 
@@ -603,7 +616,7 @@ object PartyRepository {
             try {
                 mutex.withLock {
                     if (_state.value.party?.id != party.id) return@withLock
-                    val snapshot = runRemote { PartyApi.join(party.code, identity()) }
+                    val snapshot = runRemote { PartyApi.join(account, party.code, identity(account)) }
                     val rejoined = snapshot?.takeIf { it.error == null }?.toActiveParty()
                     if (rejoined == null) {
                         stopSession()
@@ -633,6 +646,8 @@ object PartyRepository {
     private suspend fun <T> runRemote(block: suspend () -> T): T? =
         try {
             block()
+        } catch (_: AccountGoneException) {
+            null
         } catch (error: CancellationException) {
             throw error
         } catch (error: Throwable) {
@@ -640,12 +655,12 @@ object PartyRepository {
             null
         }
 
-    private suspend fun identity(): PartyIdentity {
+    private suspend fun identity(account: Long): PartyIdentity {
         val profile = ProfileRepository.state.value.activeProfile
         return PartyIdentity(
             deviceId = deviceId(),
             displayName = profile?.name?.trim()?.takeIf { it.isNotEmpty() }?.take(40) ?: DEFAULT_NAME,
-            avatarUrl = profile?.let { AvatarRepository.shareableImageUrl(it) }?.takeIf { it.startsWith("https://") && it.length <= 512 },
+            avatarUrl = profile?.let { AvatarRepository.shareableImageUrl(it, account) }?.takeIf { it.startsWith("https://") && it.length <= 512 },
             avatarColor = profile?.avatarColorHex?.takeIf { COLOR_PATTERN.matches(it) },
             profileIndex = profile?.profileIndex,
         )

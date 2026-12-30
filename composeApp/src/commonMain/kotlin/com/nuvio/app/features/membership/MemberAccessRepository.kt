@@ -89,10 +89,11 @@ object MemberAccessRepository {
         }
         val account = auth as AuthState.Authenticated
         val ticket = AccountWrites.ticket()
+        if (AuthRepository.state.value != auth) return
         val cached = loadCached(account.userId)
         _access.value = cached ?: MemberAccess.None
         warmMemberAssets(_access.value)
-        val remote = fetchWithRetry() ?: return
+        val remote = fetchWithRetry(ticket) ?: return
         AccountWrites.write(ticket) {
             val effective = saveRemote(account.userId, remote)
             _access.value = effective
@@ -103,10 +104,10 @@ object MemberAccessRepository {
         }
     }
 
-    private suspend fun fetchWithRetry(): MemberAccess? {
+    private suspend fun fetchWithRetry(ticket: Long): MemberAccess? {
         repeat(RetryDelaysMs.size + 1) { attempt ->
             try {
-                return MemberAccessRemoteDataSource.getMemberAccess()
+                return MemberAccessRemoteDataSource.getMemberAccess(ticket)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {

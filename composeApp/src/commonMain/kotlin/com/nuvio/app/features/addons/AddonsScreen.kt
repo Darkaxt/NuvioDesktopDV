@@ -151,7 +151,7 @@ private fun AddonsPageHeader(
                         }
 
                         is AddAddonResult.TrackingConsentRequired -> {
-                            AddonRepository.requestTrackingConsent(result.manifest)
+                            AddonRepository.requestTrackingConsent(result.consent)
                             null
                         }
 
@@ -169,14 +169,14 @@ private fun AddonsPageHeader(
         }
     }
 
-    val trackingConsentManifest = pendingTrackingConsent
-    if (trackingConsentManifest != null) {
+    val trackingConsent = pendingTrackingConsent
+    if (trackingConsent != null) {
         TrackingAddonConsentDialog(
-            manifest = trackingConsentManifest,
+            manifest = trackingConsent.manifest,
             onInstall = {
                 installModalState = AddonInstallModalState.Checking
                 coroutineScope.launch {
-                    installModalState = when (val result = AddonRepository.installWithTrackingConsent(trackingConsentManifest)) {
+                    installModalState = when (val result = AddonRepository.installWithTrackingConsent(trackingConsent)) {
                         is AddAddonResult.Success -> {
                             addonUrl = ""
                             AddonInstallModalState.Success(result.manifest.name)

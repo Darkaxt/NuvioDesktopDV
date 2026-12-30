@@ -3,7 +3,7 @@ package com.nuvio.app.features.home
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.auth.AuthRepository
 import com.nuvio.app.core.auth.AuthState
-import com.nuvio.app.core.network.SupabaseProvider
+import com.nuvio.app.core.sync.AccountServer
 import com.nuvio.app.core.sync.AccountWrites
 import com.nuvio.app.core.sync.HOME_CATALOG_SHARED_SYNC_PLATFORM
 import com.nuvio.app.core.sync.putSyncOriginClientId
@@ -96,7 +96,7 @@ object HomeCatalogSettingsSyncService {
         runCatching {
             val pullToken = currentPullToken(profileId) ?: return
             val localPayload = HomeCatalogSettingsRepository.exportToSyncPayload()
-            val remoteBlob = fetchRemoteBlob(profileId)
+            val remoteBlob = fetchRemoteBlob(profileId, ticket)
             AccountWrites.write(ticket) {
                 cachedSharedSettings = CachedSharedSettings(
                     token = pullToken,
@@ -136,6 +136,7 @@ object HomeCatalogSettingsSyncService {
     }
 
     fun triggerPush() {
+        val account = AccountWrites.ticket()
         val requestedToken = currentPullToken()
         if (requestedToken == null || !hasCompletedInitialPull(requestedToken)) {
             log.d { "triggerPush — skipped before initial home catalog pull completed" }
@@ -146,11 +147,11 @@ object HomeCatalogSettingsSyncService {
             delay(500)
             if (isSyncingFromRemote) return@launch
             if (currentPullToken() != requestedToken) return@launch
-            pushToRemote(requestedToken)
+            pushToRemote(requestedToken, account)
         }
     }
 
-    private suspend fun pushToRemote(token: PullToken) {
+    private suspend fun pushToRemote(token: PullToken, account: Long) {
         runCatching {
             val payload = HomeCatalogSettingsRepository.exportToSyncPayload()
             val jsonElement = mergedSharedPayloadJson(token, payload)
@@ -161,8 +162,10 @@ object HomeCatalogSettingsSyncService {
                 put("p_settings_json", jsonElement)
                 putSyncOriginClientId()
             }
-            SupabaseProvider.client.postgrest.rpc("sync_push_home_catalog_settings", params)
-            cachedSharedSettings = CachedSharedSettings(token = token, settingsJson = jsonElement)
+            AccountServer.request(account) { postgrest.rpc("sync_push_home_catalog_settings", params) }
+            AccountWrites.write(account) {
+                cachedSharedSettings = CachedSharedSettings(token = token, settingsJson = jsonElement)
+            }
             log.d { "pushToRemote — success" }
         }.onFailure { e ->
             log.e(e) { "pushToRemote — FAILED" }
@@ -198,12 +201,13 @@ object HomeCatalogSettingsSyncService {
 
     private suspend fun fetchRemoteBlob(
         profileId: Int,
+        ticket: Long,
     ): SupabaseHomeCatalogSettingsBlob? {
         val params = buildJsonObject {
             put("p_profile_id", profileId)
             put("p_platform", HOME_CATALOG_SHARED_SYNC_PLATFORM)
         }
-        val result = SupabaseProvider.client.postgrest.rpc("sync_pull_home_catalog_settings", params)
+        val result = AccountServer.request(ticket) { postgrest.rpc("sync_pull_home_catalog_settings", params) }
         return result.decodeList<SupabaseHomeCatalogSettingsBlob>().firstOrNull()
     }
 

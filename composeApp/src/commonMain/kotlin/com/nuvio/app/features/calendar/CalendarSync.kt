@@ -1,6 +1,6 @@
 package com.nuvio.app.features.calendar
 
-import com.nuvio.app.core.network.SupabaseProvider
+import com.nuvio.app.core.sync.AccountServer
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.rpc
 import kotlinx.serialization.SerialName
@@ -48,22 +48,22 @@ internal fun encodeCalendarPush(series: List<CalendarSeries>): JsonElement =
     pushJson.encodeToJsonElement(ListSerializer(CalendarSeries.serializer()), series)
 
 internal object CalendarSync {
-    suspend fun pull(profileId: Int, since: String?): List<CalendarRemoteSeries> {
+    suspend fun pull(account: Long, profileId: Int, since: String?): List<CalendarRemoteSeries> {
         val params = buildJsonObject {
             put("p_profile_id", profileId)
             if (since != null) put("p_since", since)
         }
-        return SupabaseProvider.client.postgrest.rpc("sync_pull_calendar_series", params)
+        return AccountServer.request(account) { postgrest.rpc("sync_pull_calendar_series", params) }
             .decodeList<CalendarRemoteSeries>()
     }
 
-    suspend fun push(profileId: Int, series: List<CalendarSeries>) {
+    suspend fun push(account: Long, profileId: Int, series: List<CalendarSeries>) {
         series.chunked(CALENDAR_PUSH_BATCH_SIZE).forEach { batch ->
             val params = buildJsonObject {
                 put("p_series", encodeCalendarPush(batch))
                 put("p_profile_id", profileId)
             }
-            SupabaseProvider.client.postgrest.rpc("sync_push_calendar_series", params)
+            AccountServer.request(account) { postgrest.rpc("sync_push_calendar_series", params) }
         }
     }
 }

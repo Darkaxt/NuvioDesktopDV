@@ -82,6 +82,26 @@ internal object AccountWrites {
         }
     }
 
+    /**
+     * Runs [end], which signs out the account of [ticket] with a [cleanUp] in it. That account counts as gone from the
+     * check on. Gives null without running [end] if it has gone already or something else is ending it just now.
+     */
+    suspend fun <T : Any> endAccount(ticket: Long, end: suspend () -> T): T? {
+        while (true) {
+            val now = state.value
+            if (now.cleanUps > 0 || ticket != now.account) return null
+            if (state.compareAndSet(now, now.copy(account = now.account + 1L, cleanUps = 1))) break
+        }
+        try {
+            return end()
+        } finally {
+            state.update { it.copy(cleanUps = it.cleanUps - 1) }
+        }
+    }
+
+    /** The ticket of the account there is once no clean-up runs. */
+    suspend fun awaitTicket(): Long = state.first { it.cleanUps == 0 }.account
+
     private const val NO_ACCOUNT = -1L
 }
 

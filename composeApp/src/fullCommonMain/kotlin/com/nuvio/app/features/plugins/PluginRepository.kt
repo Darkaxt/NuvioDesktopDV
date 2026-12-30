@@ -1,7 +1,7 @@
 package com.nuvio.app.features.plugins
 
 import co.touchlab.kermit.Logger
-import com.nuvio.app.core.network.SupabaseProvider
+import com.nuvio.app.core.sync.AccountServer
 import com.nuvio.app.core.sync.AccountWrites
 import com.nuvio.app.features.addons.encodeUnsafeHttpUrlCharacters
 import com.nuvio.app.features.addons.httpGetText
@@ -136,18 +136,18 @@ actual object PluginRepository {
     }
 
     actual suspend fun pullFromServer(profileId: Int) {
+        val account = AccountWrites.ticket()
         if (profileId != ProfileRepository.activeProfileId) return
         val effectiveProfileId = resolveEffectiveProfileId(profileId)
         ensureStateLoadedForProfile(effectiveProfileId)
         val session = synchronized(refreshLock) { refreshSession }
         runCatching {
-            val rows = SupabaseProvider.client.postgrest
-                .from("plugins")
-                .select {
+            val rows = AccountServer.request(account) {
+                postgrest.from("plugins").select {
                     filter { eq("profile_id", effectiveProfileId) }
                     order("sort_order", Order.ASCENDING)
                 }
-                .decodeList<PluginRow>()
+            }.decodeList<PluginRow>()
 
             val urls = dedupeManifestUrls(rows.map { it.url })
             val existingState = _uiState.value
@@ -536,6 +536,7 @@ actual object PluginRepository {
     }
 
     private fun pushToServer() {
+        val account = AccountWrites.ticket()
         // Read before the launch: a profile switch could pair one profile's list with another's id.
         val profileId = currentProfileId
         val repositories = _uiState.value.repositories
@@ -554,7 +555,7 @@ actual object PluginRepository {
                     put("p_profile_id", profileId)
                     put("p_plugins", json.encodeToJsonElement(repos))
                 }
-                SupabaseProvider.client.postgrest.rpc("sync_push_plugins", params)
+                AccountServer.request(account) { postgrest.rpc("sync_push_plugins", params) }
             }.onFailure { error ->
                 log.e(error) { "pushToServer failed" }
             }

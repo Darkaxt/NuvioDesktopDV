@@ -26,11 +26,11 @@ class MdbListTrackingAdaptersTest {
         assertTrue(progress.snapshot().entries.single().isCompleted)
         assertTrue(progress.ownsCompletedHistoryProjection)
         assertEquals(setOf("tt1", "imdb:tt1", "tmdb:1"), progress.showIdSiblings()["tt1"])
-        assertEquals("tt1:1:1", watched.pull(1, 100).single().videoId)
+        assertEquals("tt1:1:1", watched.pull(0, 1, 100).single().videoId)
         assertTrue(watchedItemKey("series", "tmdb:1", 1, 1) in watched.pullExtraWatchedKeys(1))
         h.switch(2, 99)
         assertTrue(progress.snapshot().entries.isEmpty())
-        expectMdbListFailure<CancellationException> { watched.pull(1, 100) }
+        expectMdbListFailure<CancellationException> { watched.pull(0, 1, 100) }
     }
 
     @Test

@@ -75,7 +75,7 @@ class WatchStateSignOutTest {
             }
         }
         progressAdapter = object : ProgressSyncAdapter by NoProgress {
-            override suspend fun pull(profileId: Int, sinceLastWatched: Long?, limit: Int?) = answer
+            override suspend fun pull(account: Long, profileId: Int, sinceLastWatched: Long?, limit: Int?) = answer
         }
         val pull = launch(Dispatchers.Default) { WatchProgressRepository.forceSnapshotRefreshFromServer(1) }
         assertTrue(checked.await(30, TimeUnit.SECONDS), "the pull brought nothing")
@@ -91,7 +91,7 @@ class WatchStateSignOutTest {
         val asked = CountDownLatch(1)
         val answered = CompletableDeferred<Unit>()
         watchedAdapter = object : WatchedSyncAdapter by NoWatched {
-            override suspend fun pull(profileId: Int, pageSize: Int): List<WatchedItem> {
+            override suspend fun pull(account: Long, profileId: Int, pageSize: Int): List<WatchedItem> {
                 asked.countDown()
                 answered.await()
                 return listOf(watchedItem())
@@ -159,19 +159,19 @@ class WatchStateSignOutTest {
         .apply { isAccessible = true }.get(AuthRepository) as MutableStateFlow<AuthState>
 
     private object NoProgress : ProgressSyncAdapter {
-        override suspend fun pull(profileId: Int, sinceLastWatched: Long?, limit: Int?) = emptyList<ProgressSyncRecord>()
+        override suspend fun pull(account: Long, profileId: Int, sinceLastWatched: Long?, limit: Int?) = emptyList<ProgressSyncRecord>()
 
-        override suspend fun push(profileId: Int, entries: Collection<WatchProgressEntry>) = Unit
+        override suspend fun push(account: Long, profileId: Int, entries: Collection<WatchProgressEntry>) = Unit
 
-        override suspend fun delete(profileId: Int, entries: Collection<WatchProgressEntry>) = Unit
+        override suspend fun delete(account: Long, profileId: Int, entries: Collection<WatchProgressEntry>) = Unit
     }
 
     private object NoWatched : WatchedSyncAdapter {
-        override suspend fun pull(profileId: Int, pageSize: Int) = emptyList<WatchedItem>()
+        override suspend fun pull(account: Long, profileId: Int, pageSize: Int) = emptyList<WatchedItem>()
 
-        override suspend fun push(profileId: Int, items: Collection<WatchedItem>) = Unit
+        override suspend fun push(account: Long, profileId: Int, items: Collection<WatchedItem>) = Unit
 
-        override suspend fun delete(profileId: Int, items: Collection<WatchedItem>) = Unit
+        override suspend fun delete(account: Long, profileId: Int, items: Collection<WatchedItem>) = Unit
     }
 
     private companion object {

@@ -5,6 +5,7 @@ import com.nuvio.app.core.auth.AuthRepository
 import com.nuvio.app.core.auth.AuthState
 import com.nuvio.app.core.media.isEpisodicType
 import com.nuvio.app.core.sync.AccountWrites
+import com.nuvio.app.core.sync.sendToTracker
 import com.nuvio.app.core.tracking.ensureTrackingProvidersRegistered
 import com.nuvio.app.features.addons.ADDON_LIBRARY_RESOURCE
 import com.nuvio.app.features.addons.AddonEventDispatcher
@@ -120,6 +121,7 @@ internal fun shouldRestoreWatchedPayload(payloadLength: Int): Boolean =
 
 object WatchedRepository {
     private data class WatchedRefreshOperation(
+        val account: Long,
         val profileId: Int,
         val profileGeneration: Long,
         val sourceOperation: WatchedSourceOperation,
@@ -166,6 +168,7 @@ object WatchedRepository {
     private var deltaInitialized: Boolean = false
     internal var syncAdapter: WatchedSyncAdapter = SupabaseWatchedSyncAdapter
     private var extraKeysObserverJob: Job? = null
+    private val tooLargePayload = StoredWatchedPayload()
 
     fun ensureLoaded() {
         ensureTrackingProvidersRegistered()
@@ -186,6 +189,7 @@ object WatchedRepository {
     suspend fun preload(profileId: Int) {
         val account = AccountWrites.ticket()
         val payload = withContext(Dispatchers.Default) { readStoredPayload(profileId) } ?: return
+        if (payload === tooLargePayload) return
         payloadPreload.put(account, profileId, payload)
     }
 
@@ -230,13 +234,11 @@ object WatchedRepository {
         _uiState.value = WatchedUiState()
     }
 
+    /** Only reads, as a preload does it for a profile and an account that may be gone. [install] empties [tooLargePayload]. */
     private fun readStoredPayload(profileId: Int): StoredWatchedPayload? {
         val payload = WatchedStorage.loadPayload(profileId).orEmpty().trim()
         if (payload.isEmpty()) return null
-        if (!shouldRestoreWatchedPayload(payload.length)) {
-            WatchedStorage.savePayload(profileId, "")
-            return StoredWatchedPayload()
-        }
+        if (!shouldRestoreWatchedPayload(payload.length)) return tooLargePayload
         return runCatching {
             json.decodeFromString<StoredWatchedPayload>(payload)
         }.getOrDefault(StoredWatchedPayload())
@@ -268,6 +270,7 @@ object WatchedRepository {
         providersLoadedFromRemote.clear()
 
         val storedPayload = preloaded ?: readStoredPayload(profileId)
+        if (storedPayload === tooLargePayload) WatchedStorage.savePayload(profileId, "")
         if (storedPayload != null) {
             lastSuccessfulPushEpochMs = storedPayload.lastSuccessfulPushEpochMs
             deltaCursorEventId = storedPayload.deltaCursorEventId
@@ -337,9 +340,11 @@ object WatchedRepository {
     }
 
     private fun newRefreshOperation(profileId: Int): WatchedRefreshOperation? {
+        val account = AccountWrites.ticket()
         if (ProfileRepository.activeProfileId != profileId) return null
         if (!hasLoaded || currentProfileId != profileId) return null
         return WatchedRefreshOperation(
+            account = account,
             profileId = profileId,
             profileGeneration = profileGeneration,
             sourceOperation = WatchedSourceOperation(
@@ -467,7 +472,7 @@ object WatchedRepository {
         profileId: Int,
     ): Boolean {
         val cursorBeforeSnapshot = try {
-            syncAdapter.getDeltaCursor(profileId)
+            syncAdapter.getDeltaCursor(operation.account, profileId)
         } catch (error: CancellationException) {
             throw error
         } catch (_: Throwable) {
@@ -491,6 +496,7 @@ object WatchedRepository {
         resetDeltaState: Boolean,
     ): Boolean {
         val serverItems = adapter.pull(
+            account = operation.account,
             profileId = profileId,
             pageSize = watchedItemsPageSize,
         )
@@ -576,7 +582,7 @@ object WatchedRepository {
         if (!isActiveOperation(operation)) return false
         if (!deltaInitialized) {
             val cursorBeforeSnapshot = try {
-                syncAdapter.getDeltaCursor(profileId)
+                syncAdapter.getDeltaCursor(operation.account, profileId)
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Throwable) {
@@ -605,6 +611,7 @@ object WatchedRepository {
 
         while (true) {
             val events = syncAdapter.pullDelta(
+                account = operation.account,
                 profileId = profileId,
                 sinceEventId = cursor,
                 limit = watchedItemsDeltaPageSize,
@@ -1129,6 +1136,7 @@ object WatchedRepository {
         trackerHistorySync: WatchedTrackerHistorySync,
         source: WatchProgressSource,
     ) {
+        val account = AccountWrites.ticket()
         val profileId = currentProfileId
         val operationGeneration = profileGeneration
         if (trackerHistorySync == WatchedTrackerHistorySync.Mirror) ServerWatched.mirror(items, played = true)
@@ -1136,6 +1144,7 @@ object WatchedRepository {
             runCatching {
                 if (items.isEmpty()) return@runCatching
                 val outcome = pushToTargetsForSource(
+                    account = account,
                     profileId = profileId,
                     items = items,
                     trackerHistorySync = trackerHistorySync,
@@ -1143,6 +1152,7 @@ object WatchedRepository {
                 )
                 if (shouldAcknowledgeNuvioWatchedPush(source = source, outcome = outcome)) {
                     recordSuccessfulPush(
+                        account = account,
                         profileId = profileId,
                         operationGeneration = operationGeneration,
                         items = items,
@@ -1158,12 +1168,14 @@ object WatchedRepository {
         items: Collection<WatchedItem>,
         source: WatchProgressSource,
     ) {
+        val account = AccountWrites.ticket()
         val profileId = currentProfileId
         ServerWatched.mirror(items, played = false)
         accountScopeSnapshot().launch {
             runCatching {
                 if (items.isEmpty()) return@runCatching
                 deleteFromTargetsForSource(
+                    account = account,
                     profileId = profileId,
                     items = items,
                     source = source,
@@ -1248,6 +1260,7 @@ object WatchedRepository {
                         val freshItems = watchedProviderRefreshOrNull(
                             refresh = {
                                 adapter.pull(
+                                    account = account,
                                     profileId = currentProfileId,
                                     pageSize = watchedItemsPageSize,
                                 )
@@ -1331,11 +1344,12 @@ object WatchedRepository {
     }
 
     private fun recordSuccessfulPush(
+        account: Long,
         profileId: Int,
         operationGeneration: Long,
         items: Collection<WatchedItem>,
     ) {
-        val changed = AccountWrites.write { acknowledgePush(profileId, operationGeneration, items) }
+        val changed = AccountWrites.write(account) { acknowledgePush(profileId, operationGeneration, items) }
         if (changed == true) persist()
     }
 
@@ -1368,6 +1382,7 @@ object WatchedRepository {
     }
 
     private suspend fun pushToTargetsForSource(
+        account: Long,
         profileId: Int,
         items: Collection<WatchedItem>,
         trackerHistorySync: WatchedTrackerHistorySync,
@@ -1380,7 +1395,7 @@ object WatchedRepository {
         val succeededTrackerProviderIds = linkedSetOf<TrackingProviderId>()
         if (source.providerId == null) {
             try {
-                syncAdapter.push(profileId = profileId, items = items)
+                syncAdapter.push(account = account, profileId = profileId, items = items)
                 nuvioSyncSucceeded = true
             } catch (error: CancellationException) {
                 throw error
@@ -1392,7 +1407,7 @@ object WatchedRepository {
         if (trackerHistorySync == WatchedTrackerHistorySync.Mirror) {
             TrackingProviderRegistry.connectedWatchedProviders().forEach { provider ->
                 try {
-                    provider.push(profileId = profileId, items = items)
+                    sendToTracker(account) { provider.push(account = account, profileId = profileId, items = items) }
                     succeededTrackerProviderIds += provider.providerId
                 } catch (error: CancellationException) {
                     throw error
@@ -1408,6 +1423,7 @@ object WatchedRepository {
     }
 
     private suspend fun deleteFromTargetsForSource(
+        account: Long,
         profileId: Int,
         items: Collection<WatchedItem>,
         source: WatchProgressSource,
@@ -1417,7 +1433,7 @@ object WatchedRepository {
         if (items.isEmpty()) return
         if (source.providerId == null) {
             try {
-                syncAdapter.delete(profileId = profileId, items = items)
+                syncAdapter.delete(account = account, profileId = profileId, items = items)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
@@ -1427,7 +1443,7 @@ object WatchedRepository {
 
         TrackingProviderRegistry.connectedWatchedProviders().forEach { provider ->
             try {
-                provider.delete(profileId = profileId, items = items)
+                sendToTracker(account) { provider.delete(account = account, profileId = profileId, items = items) }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {

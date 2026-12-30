@@ -3,6 +3,8 @@ package com.nuvio.app.features.library
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.auth.AuthRepository
 import com.nuvio.app.core.auth.AuthState
+import com.nuvio.app.core.sync.AccountWrites
+import com.nuvio.app.core.sync.sendToTracker
 import com.nuvio.app.core.tracking.ensureTrackingProvidersRegistered
 import com.nuvio.app.features.addons.ADDON_LIBRARY_RESOURCE
 import com.nuvio.app.features.addons.AddonEventDispatcher
@@ -207,6 +209,7 @@ object LibraryRepository {
         profileId: Int,
         refreshIntent: TrackingRefreshIntent = TrackingRefreshIntent.AUTOMATIC,
     ) {
+        val account = AccountWrites.ticket()
         val operationToken = activeOperationToken(profileId) ?: run {
             log.d { "Skipping library pull for inactive profile $profileId" }
             return
@@ -229,8 +232,9 @@ object LibraryRepository {
 
             try {
                 if (pullSnapshot.needsSnapshot) {
-                    val cursorBeforeSnapshot = syncAdapter.getDeltaCursor(profileId)
+                    val cursorBeforeSnapshot = syncAdapter.getDeltaCursor(account, profileId)
                     val serverItems = syncAdapter.pullSnapshot(
+                        account = account,
                         profileId = profileId,
                         pageSize = librarySnapshotPageSize,
                     )
@@ -248,7 +252,7 @@ object LibraryRepository {
                         }
                     }
                 }
-                pullLibraryDelta(serializedToken, profileId)
+                pullLibraryDelta(account, serializedToken, profileId)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
@@ -258,6 +262,7 @@ object LibraryRepository {
     }
 
     private suspend fun pullLibraryDelta(
+        account: Long,
         token: LibraryProfileToken,
         profileId: Int,
     ) {
@@ -269,6 +274,7 @@ object LibraryRepository {
             fetchPage = { cursor, limit ->
                 if (isActiveOperation(token)) {
                     syncAdapter.pullDelta(
+                        account = account,
                         profileId = profileId,
                         sinceEventId = cursor,
                         limit = limit,
@@ -555,14 +561,17 @@ object LibraryRepository {
         var firstFailure: Throwable? = null
         val resolutions = mutableListOf<TrackingMembershipResolution>()
         providerChanges.forEach { (provider, providerMembership) ->
+            val account = AccountWrites.ticket()
             checkActive(token)
             try {
-                provider.applyMembership(
-                    profileId = profileId,
-                    item = item,
-                    desiredMembership = providerMembership,
-                    destructiveRemovalConfirmed = provider.providerId in confirmedRemovalProviders,
-                )?.let(resolutions::add)
+                sendToTracker(account) {
+                    provider.applyMembership(
+                        profileId = profileId,
+                        item = item,
+                        desiredMembership = providerMembership,
+                        destructiveRemovalConfirmed = provider.providerId in confirmedRemovalProviders,
+                    )
+                }?.let(resolutions::add)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
@@ -658,6 +667,8 @@ object LibraryRepository {
         delayMs: Long = pushDebounceMs,
     ) {
         if (!snapshot.hasPendingPush) return
+        // Before the snapshot is checked below: one of the account before is refused there.
+        val account = AccountWrites.ticket()
         val authState = AuthRepository.state.value
         val profileId = snapshot.token.profileId
         if (authState !is AuthState.Authenticated) {
@@ -691,8 +702,8 @@ object LibraryRepository {
                     val upsertItems = snapshot.pendingUpsertKeys.mapNotNull { key ->
                         itemsByKey[libraryItemKey(key.contentId, key.contentType)]
                     }.filterNot { ServerItemRef.isServerId(it.id) }
-                    syncAdapter.pushItems(profileId, upsertItems)
-                    syncAdapter.deleteItems(profileId, snapshot.pendingDeleteKeys.filterNot { ServerItemRef.isServerId(it.contentId) })
+                    syncAdapter.pushItems(account, profileId, upsertItems)
+                    syncAdapter.deleteItems(account, profileId, snapshot.pendingDeleteKeys.filterNot { ServerItemRef.isServerId(it.contentId) })
                     localState.markPushCompleted(snapshot)?.let(::persist)
                     log.i {
                         "Library delta push completed profile=$profileId " +

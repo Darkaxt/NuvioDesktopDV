@@ -1,5 +1,6 @@
 package com.nuvio.app.features.mdblist
 
+import com.nuvio.app.core.sync.checkAccountOfJob
 import kotlinx.serialization.json.Json
 
 class MdbListApiClient(
@@ -55,6 +56,7 @@ class MdbListApiClient(
         scope: MdbListAuthScope,
         acceptedStatuses: Set<Int> = emptySet()
     ): MdbListHttpResponse {
+        checkAccountOfJob()
         var authorization = auth.authorization(scope)
         repeat(2) { attempt ->
             val response = http.execute(

@@ -19,6 +19,7 @@ object TraktWatchedSyncAdapter : TrackingWatchedProvider {
     override val providerId: TrackingProviderId = TrackingProviderId.TRAKT
 
     override suspend fun pull(
+        account: Long,
         profileId: Int,
         pageSize: Int,
     ): List<WatchedItem> {
@@ -56,6 +57,7 @@ object TraktWatchedSyncAdapter : TrackingWatchedProvider {
     }
 
     override suspend fun push(
+        account: Long,
         profileId: Int,
         items: Collection<WatchedItem>,
     ) {
@@ -64,6 +66,7 @@ object TraktWatchedSyncAdapter : TrackingWatchedProvider {
     }
 
     override suspend fun delete(
+        account: Long,
         profileId: Int,
         items: Collection<WatchedItem>,
     ) {

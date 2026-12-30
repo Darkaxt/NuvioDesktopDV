@@ -1,7 +1,8 @@
 package com.nuvio.app.features.membership
 
 import co.touchlab.kermit.Logger
-import com.nuvio.app.core.network.SupabaseProvider
+import com.nuvio.app.core.sync.AccountServer
+import com.nuvio.app.core.sync.AccountWrites
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.storage.storage
 import kotlinx.coroutines.CancellationException
@@ -47,15 +48,17 @@ object ProfileBackgroundRepository {
     fun ensureLoaded() {
         hydrateFromCacheIfNeeded()
         if (remoteLoaded || loadJob?.isActive == true) return
+        val account = AccountWrites.ticket()
         loadJob = scope.launch {
             try {
-                val items = SupabaseProvider.client.postgrest
-                    .rpc("get_member_profile_background_catalog")
+                val items = AccountServer.request(account) { postgrest.rpc("get_member_profile_background_catalog") }
                     .decodeList<SupabaseProfileBackgroundCatalogItem>()
-                remoteCatalog = items
-                publishMetadata(items)
-                saveCachedCatalog(items)
-                remoteLoaded = true
+                AccountWrites.write(account) {
+                    remoteCatalog = items
+                    publishMetadata(items)
+                    saveCachedCatalog(items)
+                    remoteLoaded = true
+                }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -70,18 +73,19 @@ object ProfileBackgroundRepository {
             loadCachedAndPublish(item, portrait)
         }
         assetLoadJob?.cancel()
+        val account = AccountWrites.ticket()
         assetLoadJob = scope.launch {
             val initialSelected = remoteCatalog.firstOrNull { it.id == id }
-            initialSelected?.let { loadAndPublish(it, portrait) }
+            initialSelected?.let { loadAndPublish(it, portrait, account) }
             loadJob?.join()
             val selected = remoteCatalog.firstOrNull { it.id == id } ?: return@launch
             if (selected.assetVersion != initialSelected?.assetVersion) {
-                loadAndPublish(selected, portrait)
+                loadAndPublish(selected, portrait, account)
             }
             coroutineScope {
                 remoteCatalog
                     .filterNot { it.id == id }
-                    .map { item -> launch { loadAndPublish(item, portrait) } }
+                    .map { item -> launch { loadAndPublish(item, portrait, account) } }
                     .joinAll()
             }
         }
@@ -90,13 +94,15 @@ object ProfileBackgroundRepository {
     fun preloadLandscapeImages() {
         ensureLoaded()
         assetLoadJob?.cancel()
+        val account = AccountWrites.ticket()
         assetLoadJob = scope.launch {
             val initialVersions = remoteCatalog.associate { it.id to it.assetVersion }
-            preload(remoteCatalog, portrait = false)
+            preload(remoteCatalog, portrait = false, account = account)
             loadJob?.join()
             preload(
                 items = remoteCatalog.filter { initialVersions[it.id] != it.assetVersion },
                 portrait = false,
+                account = account,
             )
         }
     }
@@ -158,15 +164,15 @@ object ProfileBackgroundRepository {
         publishImage(item, portrait, bytes)
     }
 
-    private suspend fun preload(items: List<SupabaseProfileBackgroundCatalogItem>, portrait: Boolean) {
+    private suspend fun preload(items: List<SupabaseProfileBackgroundCatalogItem>, portrait: Boolean, account: Long) {
         coroutineScope {
-            items.map { item -> launch { loadAndPublish(item, portrait) } }.joinAll()
+            items.map { item -> launch { loadAndPublish(item, portrait, account) } }.joinAll()
         }
     }
 
-    private suspend fun loadAndPublish(item: SupabaseProfileBackgroundCatalogItem, portrait: Boolean) {
+    private suspend fun loadAndPublish(item: SupabaseProfileBackgroundCatalogItem, portrait: Boolean, account: Long) {
         try {
-            val bytes = if (portrait) loadPortraitImage(item) else loadLandscapeImage(item)
+            val bytes = if (portrait) loadPortraitImage(item, account) else loadLandscapeImage(item, account)
             publishImage(item, portrait, bytes)
         } catch (error: CancellationException) {
             throw error
@@ -193,32 +199,33 @@ object ProfileBackgroundRepository {
         }
     }
 
-    private suspend fun loadPortraitImage(item: SupabaseProfileBackgroundCatalogItem): ByteArray {
-        val portraitPath = item.portraitStoragePath ?: return loadLandscapeImage(item)
+    private suspend fun loadPortraitImage(item: SupabaseProfileBackgroundCatalogItem, account: Long): ByteArray {
+        val portraitPath = item.portraitStoragePath ?: return loadLandscapeImage(item, account)
         return try {
             loadImage(
                 cacheKey = "${item.id}-portrait-v${item.assetVersion}",
                 storagePath = portraitPath,
+                account = account,
             )
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
             log.w(error) { "Unable to load portrait background ${item.id}" }
-            loadLandscapeImage(item)
+            loadLandscapeImage(item, account)
         }
     }
 
-    private suspend fun loadLandscapeImage(item: SupabaseProfileBackgroundCatalogItem): ByteArray =
+    private suspend fun loadLandscapeImage(item: SupabaseProfileBackgroundCatalogItem, account: Long): ByteArray =
         loadImage(
             cacheKey = "${item.id}-v${item.assetVersion}",
             storagePath = item.storagePath,
+            account = account,
         )
 
-    private suspend fun loadImage(cacheKey: String, storagePath: String): ByteArray =
+    private suspend fun loadImage(cacheKey: String, storagePath: String, account: Long): ByteArray =
         MemberAssetStorage.loadProfileBackground(cacheKey)
-            ?: SupabaseProvider.client.storage[ProfileBackgroundBucket]
-                .downloadAuthenticated(storagePath)
-                .also { MemberAssetStorage.saveProfileBackground(cacheKey, it) }
+            ?: AccountServer.request(account) { storage[ProfileBackgroundBucket].downloadAuthenticated(storagePath) }
+                .also { AccountWrites.write(account) { MemberAssetStorage.saveProfileBackground(cacheKey, it) } }
 }
 
 @Serializable

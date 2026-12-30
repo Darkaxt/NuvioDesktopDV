@@ -2,7 +2,8 @@ package com.nuvio.app.core.auth
 
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.build.AppVersionConfig
-import com.nuvio.app.core.network.SupabaseProvider
+import com.nuvio.app.core.sync.AccountServer
+import com.nuvio.app.core.sync.AccountWrites
 import com.nuvio.app.core.sync.SyncClientIdentity
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.rpc
@@ -32,6 +33,7 @@ object DeviceSessionRegistration {
     private var lastRegistration: TimeMark? = null
 
     suspend fun registerIfAuthenticated(force: Boolean = false): Boolean {
+        val account = AccountWrites.ticket()
         val authState = AuthRepository.state.value as? AuthState.Authenticated ?: return false
         if (authState.isAnonymous) return false
 
@@ -48,7 +50,7 @@ object DeviceSessionRegistration {
             )
 
             try {
-                SupabaseProvider.client.postgrest.rpc("register_current_device", params)
+                AccountServer.request(account) { postgrest.rpc("register_current_device", params) }
                 lastRegistration = TimeSource.Monotonic.markNow()
                 true
             } catch (error: CancellationException) {

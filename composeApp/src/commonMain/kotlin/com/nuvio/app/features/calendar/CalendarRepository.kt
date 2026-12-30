@@ -321,7 +321,7 @@ object CalendarRepository {
         }
 
         for (batch in due.chunked(CALENDAR_FETCH_BATCH_SIZE)) {
-            if (syncScope.first() != current) return
+            if (!AccountWrites.isCurrent(account) || syncScope.first() != current) return
             val results = coroutineScope {
                 batch.map { target ->
                     async { fetchPermits.withPermit { target to fetchEpisodeSchedule(target) } }
@@ -338,11 +338,11 @@ object CalendarRepository {
 
     private suspend fun pullRemote(account: Long, current: SyncScope, snapshot: CalendarSnapshot): CalendarSnapshot {
         val rows = try {
-            CalendarSync.pull(current.profileId, calendarPullSince(snapshot.cursor))
+            CalendarSync.pull(account, current.profileId, calendarPullSince(snapshot.cursor))
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            onSyncFailure("pull", error)
+            onSyncFailure("pull", error, account)
             return snapshot
         }
         val merged = snapshot.withRemote(rows)
@@ -353,19 +353,19 @@ object CalendarRepository {
     private suspend fun pushPending(account: Long, current: SyncScope, snapshot: CalendarSnapshot): CalendarSnapshot {
         val rows = snapshot.series.filter { it.contentId in snapshot.pending }
         return try {
-            CalendarSync.push(current.profileId, rows)
+            CalendarSync.push(account, current.profileId, rows)
             snapshot.copy(pending = emptySet()).also { save(account, current.profileId, it) }
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            onSyncFailure("push", error)
+            onSyncFailure("push", error, account)
             snapshot
         }
     }
 
-    private suspend fun onSyncFailure(action: String, error: Exception) {
+    private suspend fun onSyncFailure(action: String, error: Exception, account: Long) {
         log.w { "Calendar $action failed: ${error.message}" }
-        AuthRepository.signOutIfSessionInvalid(error, "Calendar")
+        AuthRepository.signOutIfSessionInvalid(error, "Calendar", account)
     }
 
     private suspend fun ensureLoaded(profileId: Int): CalendarSnapshot = loadMutex.withLock {

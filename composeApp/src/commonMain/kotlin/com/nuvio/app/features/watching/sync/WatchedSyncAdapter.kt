@@ -15,8 +15,10 @@ data class WatchedDeltaEvent(
     val watchedAt: Long,
 )
 
+/** `account` is the ticket from where the change was made or the pull began, see AccountServer. */
 interface WatchedSyncAdapter {
     suspend fun pull(
+        account: Long,
         profileId: Int,
         pageSize: Int,
     ): List<WatchedItem>
@@ -37,20 +39,23 @@ interface WatchedSyncAdapter {
      */
     fun observeExtraWatchedKeys(profileId: Int): Flow<Set<String>> = flowOf(emptySet())
 
-    suspend fun getDeltaCursor(profileId: Int): Long? = null
+    suspend fun getDeltaCursor(account: Long, profileId: Int): Long? = null
 
     suspend fun pullDelta(
+        account: Long,
         profileId: Int,
         sinceEventId: Long,
         limit: Int,
     ): List<WatchedDeltaEvent> = emptyList()
 
     suspend fun push(
+        account: Long,
         profileId: Int,
         items: Collection<WatchedItem>,
     )
 
     suspend fun delete(
+        account: Long,
         profileId: Int,
         items: Collection<WatchedItem>,
     )

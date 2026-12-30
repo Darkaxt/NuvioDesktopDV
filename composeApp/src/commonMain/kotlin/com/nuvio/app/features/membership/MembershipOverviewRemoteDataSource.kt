@@ -1,14 +1,13 @@
 package com.nuvio.app.features.membership
 
-import com.nuvio.app.core.network.SupabaseProvider
+import com.nuvio.app.core.sync.AccountServer
 import io.github.jan.supabase.postgrest.postgrest
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 internal object MembershipOverviewRemoteDataSource {
-    suspend fun getMembershipOverview(): MembershipOverview {
-        val response = SupabaseProvider.client.postgrest
-            .rpc("get_my_membership_overview")
+    suspend fun getMembershipOverview(account: Long): MembershipOverview {
+        val response = AccountServer.request(account) { postgrest.rpc("get_my_membership_overview") }
             .decodeList<MembershipOverviewResponse>()
             .firstOrNull()
             ?: return MembershipOverview()

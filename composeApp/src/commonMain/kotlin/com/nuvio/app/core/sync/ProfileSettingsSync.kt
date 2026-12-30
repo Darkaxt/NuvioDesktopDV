@@ -4,7 +4,6 @@ import co.touchlab.kermit.Logger
 import com.nuvio.app.isDesktop
 import com.nuvio.app.core.auth.AuthRepository
 import com.nuvio.app.core.auth.AuthState
-import com.nuvio.app.core.network.SupabaseProvider
 import com.nuvio.app.features.collection.CollectionMobileSettingsRepository
 import com.nuvio.app.features.collection.CollectionMobileSettingsStorage
 import com.nuvio.app.features.debrid.DebridSettingsRepository
@@ -128,7 +127,7 @@ object ProfileSettingsSync {
                     put("p_profile_id", profileId)
                     put("p_platform", profileSettingsPlatform)
                 }
-                val result = SupabaseProvider.client.postgrest.rpc("sync_pull_profile_settings_blob", params)
+                val result = AccountServer.request(ticket) { postgrest.rpc("sync_pull_profile_settings_blob", params) }
                 if (ProfileRepository.activeProfileId != profileId) return@withLock false
                 val response = result.decodeList<SettingsBlobResponse>().firstOrNull()
                 val remoteJson = response?.settingsJson
@@ -172,14 +171,16 @@ object ProfileSettingsSync {
         }
     }
 
-    suspend fun pushCurrentProfileToRemote(): Boolean {
+    suspend fun pushCurrentProfileToRemote(): Boolean = pushCurrentProfileToRemote(AccountWrites.ticket())
+
+    private suspend fun pushCurrentProfileToRemote(ticket: Long): Boolean {
         ensureRepositoriesLoaded()
         return syncMutex.withLock {
             runCatching {
                 val profileId = ProfileRepository.activeProfileId
                 val blob = exportSettingsBlob()
                 if (ProfileRepository.activeProfileId != profileId) return@runCatching false
-                pushToRemoteLocked(profileId, blob)
+                pushToRemoteLocked(profileId, blob, ticket)
                 true
             }.onFailure { error ->
                 log.e(error) { "pushCurrentProfileToRemote() — FAILED" }
@@ -216,10 +217,10 @@ object ProfileSettingsSync {
 
         observeJob = scope.launch {
             var lastSyncedSignature = currentObservedStateSignature()
-            combine(signatureFlows) { }
+            combine(signatureFlows) { AccountWrites.ticket() }
                 .drop(1)
                 .debounce(PUSH_DEBOUNCE_MS)
-                .collect {
+                .collect { ticket ->
                     val signature = currentObservedStateSignature()
                     if (signature == lastSyncedSignature) return@collect
                     if (signature == skipNextPushSignature) {
@@ -230,19 +231,19 @@ object ProfileSettingsSync {
                     val authState = AuthRepository.state.value
                     if (authState !is AuthState.Authenticated || authState.isAnonymous) return@collect
                     if (isApplyingRemoteBlob || isServerSyncInFlight) return@collect
-                    if (pushCurrentProfileToRemote()) lastSyncedSignature = signature
+                    if (pushCurrentProfileToRemote(ticket)) lastSyncedSignature = signature
                 }
         }
     }
 
-    private suspend fun pushToRemoteLocked(profileId: Int, blob: MobileProfileSettingsBlob) {
+    private suspend fun pushToRemoteLocked(profileId: Int, blob: MobileProfileSettingsBlob, ticket: Long) {
         val params = buildJsonObject {
             put("p_profile_id", profileId)
             put("p_platform", profileSettingsPlatform)
             put("p_settings_json", json.encodeToJsonElement(MobileProfileSettingsBlob.serializer(), blob))
             putSyncOriginClientId()
         }
-        SupabaseProvider.client.postgrest.rpc("sync_push_profile_settings_blob", params)
+        AccountServer.request(ticket) { postgrest.rpc("sync_push_profile_settings_blob", params) }
         log.d { "pushToRemoteLocked(profileId=$profileId) — success" }
     }
 

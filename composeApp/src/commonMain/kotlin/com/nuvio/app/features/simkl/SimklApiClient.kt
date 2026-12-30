@@ -1,6 +1,9 @@
 package com.nuvio.app.features.simkl
 
 import co.touchlab.kermit.Logger
+import com.nuvio.app.core.sync.AccountGoneException
+import com.nuvio.app.core.sync.AccountWrites
+import com.nuvio.app.core.sync.checkAccountOfJob
 import com.nuvio.app.features.addons.RawHttpResponse
 import com.nuvio.app.features.addons.httpRequestRaw
 import kotlinx.coroutines.CancellationException
@@ -37,6 +40,8 @@ internal data class SimklApiRequest(
     val requiresAuthentication: Boolean = true,
     val retryPolicy: SimklRetryPolicy = SimklRetryPolicy.TRANSIENT_FAILURES,
     val scrobbleStopConflictIsSuccess: Boolean = false,
+    /** The ticket from where the request was made, before it waits for its turn. */
+    val account: Long = AccountWrites.ticket(),
 )
 
 internal data class SimklApiResponse(
@@ -76,6 +81,9 @@ internal class SimklApiClient(
     private var nextPostAtEpochMs = 0L
 
     suspend fun execute(request: SimklApiRequest): SimklApiResponse = requestMutex.withLock {
+        // Waiting for its turn here can take longer than the account is there; the token read below is of now.
+        if (request.requiresAuthentication && !AccountWrites.isCurrent(request.account)) throw AccountGoneException()
+        checkAccountOfJob()
         val token = if (request.requiresAuthentication) {
             accessToken()?.takeIf(String::isNotBlank)
                 ?: throw SimklApiException(

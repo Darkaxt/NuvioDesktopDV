@@ -3,6 +3,7 @@ package com.nuvio.app.features.membership
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.auth.AuthRepository
 import com.nuvio.app.core.auth.AuthState
+import com.nuvio.app.core.sync.AccountWrites
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -53,6 +54,8 @@ object MembershipOverviewRepository {
             return
         }
 
+        val ticket = AccountWrites.ticket()
+        if (AuthRepository.state.value != auth) return
         val previous = _state.value.overview.takeIf { currentUserId == account.userId }
         currentUserId = account.userId
         _state.value = MembershipOverviewState(
@@ -62,20 +65,24 @@ object MembershipOverviewRepository {
         )
 
         try {
-            val overview = MembershipOverviewRemoteDataSource.getMembershipOverview()
-            _state.value = MembershipOverviewState(
-                overview = overview,
-                isLoading = false,
-            )
+            val overview = MembershipOverviewRemoteDataSource.getMembershipOverview(ticket)
+            AccountWrites.write(ticket) {
+                _state.value = MembershipOverviewState(
+                    overview = overview,
+                    isLoading = false,
+                )
+            }
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
             log.w(error) { "Unable to load membership overview" }
-            _state.value = MembershipOverviewState(
-                overview = previous,
-                isLoading = false,
-                errorMessage = error.message,
-            )
+            AccountWrites.write(ticket) {
+                _state.value = MembershipOverviewState(
+                    overview = previous,
+                    isLoading = false,
+                    errorMessage = error.message,
+                )
+            }
         }
     }
 }

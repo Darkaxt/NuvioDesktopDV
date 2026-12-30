@@ -3,10 +3,12 @@ package com.nuvio.app.core.auth
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.network.SupabaseProvider
 import com.nuvio.app.core.storage.LocalAccountDataCleaner
+import com.nuvio.app.core.sync.AccountServer
 import com.nuvio.app.core.sync.AccountWrites
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.exception.AuthRestException
 import io.github.jan.supabase.auth.providers.builtin.Email
+import io.github.jan.supabase.auth.status.SessionSource
 import io.github.jan.supabase.auth.status.SessionStatus
 import io.github.jan.supabase.exceptions.RestException
 import io.github.jan.supabase.functions.functions
@@ -16,6 +18,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -23,6 +26,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.getString
 
@@ -74,14 +78,18 @@ object AuthRepository {
             if (AuthStorage.loadFlag(KEY_SIGNED_OUT_NOTICE)) {
                 _error.value = getString(Res.string.auth_notice_signed_out)
             }
-            SupabaseProvider.client.auth.sessionStatus.collect { status ->
+            val auth = SupabaseProvider.client.auth
+            var account = AccountWrites.ticket()
+            auth.sessionStatus.collect { status ->
                 if (AuthStorage.loadAnonymousUserId() != null) return@collect
                 when (status) {
                     is SessionStatus.Authenticated -> {
                         val user = status.session.user
                         val userId = user?.id.orEmpty()
-                        val account = AccountWrites.ticket()
-                        if (!validateRemoteSession(userId)) return@collect
+                        account = AccountWrites.awaitTicket()
+                        // This session may have ended with the account before; the ticket is of the one after it.
+                        if (auth.sessionStatus.value != status) return@collect
+                        if (!validateRemoteSession(userId, account)) return@collect
                         AccountWrites.write(account) {
                             AuthStorage.saveFlag(KEY_HAD_ACCOUNT_SESSION, true)
                             AuthStorage.saveFlag(KEY_SIGNED_OUT_NOTICE, false)
@@ -94,9 +102,10 @@ object AuthRepository {
                     }
                     is SessionStatus.NotAuthenticated -> {
                         if (AuthStorage.loadFlag(KEY_HAD_ACCOUNT_SESSION)) {
-                            resetAfterLostSession()
+                            AccountWrites.endAccount(account) { resetAfterLostSession() }
                         } else {
-                            _state.value = AuthState.Unauthenticated
+                            // A clean-up that runs says so itself when it is done.
+                            AccountWrites.write { _state.value = AuthState.Unauthenticated }
                         }
                     }
                     is SessionStatus.Initializing -> {
@@ -110,18 +119,18 @@ object AuthRepository {
         }
     }
 
-    private suspend fun validateRemoteSession(userId: String): Boolean {
+    private suspend fun validateRemoteSession(userId: String, account: Long): Boolean {
         if (userId.isBlank() || validatedRemoteUserId == userId) return true
+        if (!AccountWrites.isCurrent(account)) return false
 
         return runCatching {
             SupabaseProvider.client.auth.retrieveUserForCurrentSession(false)
-            validatedRemoteUserId = userId
-            true
+            AccountWrites.write(account) { validatedRemoteUserId = userId } != null
         }.getOrElse { e ->
-            val invalid = if (e.isJwtExpiredError()) refreshRejected() else e.isInvalidSessionError()
+            val invalid = if (e.isJwtExpiredError()) refreshRejected(account) else e.isInvalidSessionError()
             if (invalid) {
                 log.w(e) { "Stored Supabase session no longer belongs to an active account; clearing local auth" }
-                clearLocalSessionAfterRemoteInvalidation()
+                clearLocalSessionAfterRemoteInvalidation(account)
                 false
             } else {
                 log.w(e) { "Unable to validate stored Supabase session; keeping cached auth state" }
@@ -168,6 +177,13 @@ object AuthRepository {
     }
 
     suspend fun signOut(): Result<Unit> {
+        AccountWrites.endAccount(AccountWrites.ticket()) { endSession() }?.let { return it }
+        // Something else is signing the account out just now.
+        AccountWrites.awaitTicket()
+        return Result.success(Unit)
+    }
+
+    private suspend fun endSession(): Result<Unit> {
         _error.value = null
         val anonymousRead = runCatching { AuthStorage.loadAnonymousUserId() }
         val wasAnonymous = anonymousRead.getOrNull() != null
@@ -210,6 +226,13 @@ object AuthRepository {
     }
 
     suspend fun prepareForServerSwitch(): Result<Unit> {
+        // What is still under way belongs to the server before. What is saved here stays.
+        AccountWrites.endAccount(AccountWrites.ticket()) { endSessionForServerSwitch() }?.let { return it }
+        AccountWrites.awaitTicket()
+        return Result.success(Unit)
+    }
+
+    private suspend fun endSessionForServerSwitch(): Result<Unit> {
         _error.value = null
         val anonymousClear = runCatching { AuthStorage.clearAnonymousUserId() }
         AuthStorage.saveFlag(KEY_HAD_ACCOUNT_SESSION, false)
@@ -231,18 +254,27 @@ object AuthRepository {
         initialize()
     }
 
-    suspend fun signOutIfSessionInvalid(error: Throwable, source: String): Boolean {
-        val invalid = if (error.isJwtExpiredError()) refreshRejected() else error.isDeletedAccountError()
+    /**
+     * [account] is the ticket from before the request that failed. An error that comes after its account has gone says
+     * nothing about the account of now. Of several errors of one account the first signs it out.
+     */
+    internal suspend fun signOutIfSessionInvalid(error: Throwable, source: String, account: Long): Boolean {
+        if (!AccountWrites.isCurrent(account)) return false
+        val invalid = if (error.isJwtExpiredError()) refreshRejected(account) else error.isDeletedAccountError()
         if (!invalid) return false
 
         log.w(error) { "$source failed because the current Supabase account/session is no longer valid; clearing local auth" }
-        clearLocalSessionAfterRemoteInvalidation()
-        return true
+        return clearLocalSessionAfterRemoteInvalidation(account)
     }
 
-    private suspend fun refreshRejected(): Boolean = refreshMutex.withLock {
+    private suspend fun refreshRejected(account: Long): Boolean = refreshMutex.withLock {
+        if (!AccountWrites.isCurrent(account)) return@withLock false
         try {
-            SupabaseProvider.client.auth.refreshCurrentSession()
+            val auth = SupabaseProvider.client.auth
+            val session = auth.currentSessionOrNull() ?: error("No session to refresh")
+            val renewed = auth.refreshSession(session.refreshToken)
+            // Not refreshCurrentSession: it would put this session in the place of the one signed in since.
+            if (AccountWrites.isCurrent(account)) auth.importSession(renewed, source = SessionSource.Refresh(session))
             false
         } catch (e: CancellationException) {
             throw e
@@ -252,7 +284,11 @@ object AuthRepository {
         }
     }
 
-    private suspend fun clearLocalSessionAfterRemoteInvalidation() {
+    /** The clean-up cancels the jobs of the account, and one of them may be the caller. */
+    private suspend fun clearLocalSessionAfterRemoteInvalidation(account: Long): Boolean =
+        withContext(NonCancellable) { AccountWrites.endAccount(account) { endInvalidSession() } } != null
+
+    private suspend fun endInvalidSession() {
         AuthStorage.saveFlag(KEY_HAD_ACCOUNT_SESSION, false)
         runCatching {
             SupabaseProvider.client.auth.clearSession()
@@ -278,18 +314,25 @@ object AuthRepository {
 
     suspend fun deleteAccount(): Result<Unit> = runCatching {
         _error.value = null
-        SupabaseProvider.client.functions.invoke("delete-account")
+        val account = AccountWrites.ticket()
+        AccountServer.request(account) { functions.invoke("delete-account") }
+        withContext(NonCancellable) { AccountWrites.endAccount(account) { endDeletedAccount() } }
+        Unit
+    }.onFailure { e ->
+        log.e(e) { "Account deletion failed" }
+        _error.value = e.message ?: getString(Res.string.auth_account_deletion_failed)
+    }
+
+    private suspend fun endDeletedAccount() {
         AuthStorage.saveFlag(KEY_HAD_ACCOUNT_SESSION, false)
-        SupabaseProvider.client.auth.signOut()
+        val auth = SupabaseProvider.client.auth
+        runCatching { auth.signOut() }.onFailure { runCatching { auth.clearSession() } }
         validatedRemoteUserId = null
         try {
             LocalAccountDataCleaner.wipe()
         } finally {
             _state.value = AuthState.Unauthenticated
         }
-    }.onFailure { e ->
-        log.e(e) { "Account deletion failed" }
-        _error.value = e.message ?: getString(Res.string.auth_account_deletion_failed)
     }
 
     fun clearError() {

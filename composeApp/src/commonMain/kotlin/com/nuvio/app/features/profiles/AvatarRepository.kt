@@ -2,7 +2,8 @@ package com.nuvio.app.features.profiles
 
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.network.ServerConfigurationRepository
-import com.nuvio.app.core.network.SupabaseProvider
+import com.nuvio.app.core.sync.AccountServer
+import com.nuvio.app.core.sync.AccountWrites
 import com.nuvio.app.features.membership.CosmeticEntitlement
 import com.nuvio.app.features.membership.MemberAccessRepository
 import com.nuvio.app.features.membership.MemberAssetStorage
@@ -77,13 +78,13 @@ object AvatarRepository {
     private var lastStandardRefresh: TimeMark? = null
     private var lastMemberRefresh: TimeMark? = null
 
-    suspend fun shareableImageUrl(profile: NuvioProfile): String? {
+    suspend fun shareableImageUrl(profile: NuvioProfile, account: Long): String? {
         val storage = "${ServerConfigurationRepository.active.value.backendUrl}/storage/v1/object/"
         normalizedAvatarUrl(profile.avatarUrl)?.let { url -> return url.takeIf { it.startsWith(storage) } }
         val avatar = profile.avatarId?.let { id -> avatars.value.firstOrNull { it.id == id } } ?: return null
         if (!avatar.memberOnly) return avatar.storagePath.takeIf { it.isNotBlank() }?.let(::avatarStorageUrl)
         return try {
-            SupabaseProvider.client.storage[MemberAvatarBucket].createSignedUrl(avatar.storagePath, 1.days)
+            AccountServer.request(account) { storage[MemberAvatarBucket].createSignedUrl(avatar.storagePath, 1.days) }
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -163,8 +164,9 @@ object AvatarRepository {
     private suspend fun fetchStandardCatalog() {
         if (standardFetchInFlight) return
         standardFetchInFlight = true
+        val account = AccountWrites.ticket()
         try {
-            val result = SupabaseProvider.client.postgrest.rpc("get_avatar_catalog")
+            val result = AccountServer.request(account) { postgrest.rpc("get_avatar_catalog") }
             val items = result.decodeList<AvatarCatalogItem>()
             standardCatalog = items.filter { it.isActive }.sortedWith(
                 compareBy({ it.category }, { it.sortOrder }),
@@ -185,19 +187,24 @@ object AvatarRepository {
     private suspend fun fetchMemberCatalog() {
         if (memberFetchInFlight) return
         memberFetchInFlight = true
+        val account = AccountWrites.ticket()
         try {
-            val remote = SupabaseProvider.client.postgrest
-                .rpc("get_member_profile_avatar_catalog")
+            val remote = AccountServer.request(account) { postgrest.rpc("get_member_profile_avatar_catalog") }
                 .decodeList<MemberAvatarCatalogItem>()
-            lastMemberRefresh = TimeSource.Monotonic.markNow()
-            memberCatalogMetadata = remote
-            saveCachedCatalog()
-            memberCatalog = coroutineScope {
+            AccountWrites.write(account) {
+                lastMemberRefresh = TimeSource.Monotonic.markNow()
+                memberCatalogMetadata = remote
+                saveCachedCatalog()
+            } ?: return
+            val loaded = coroutineScope {
                 remote.map { item ->
-                    async { loadMemberAvatar(item) }
+                    async { loadMemberAvatar(item, account) }
                 }.awaitAll().filterNotNull()
             }.sortedWith(compareBy({ it.category }, { it.sortOrder }))
-            publishCatalog()
+            AccountWrites.write(account) {
+                memberCatalog = loaded
+                publishCatalog()
+            }
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -207,13 +214,12 @@ object AvatarRepository {
         }
     }
 
-    private suspend fun loadMemberAvatar(item: MemberAvatarCatalogItem): AvatarCatalogItem? {
+    private suspend fun loadMemberAvatar(item: MemberAvatarCatalogItem, account: Long): AvatarCatalogItem? {
         return try {
             val cacheKey = memberAvatarCacheKey(item)
             val localImageUrl = MemberAssetStorage.loadProfileAvatar(cacheKey)
-                ?: SupabaseProvider.client.storage[MemberAvatarBucket]
-                    .downloadAuthenticated(item.storagePath)
-                    .let { bytes -> MemberAssetStorage.saveProfileAvatar(cacheKey, bytes) }
+                ?: AccountServer.request(account) { storage[MemberAvatarBucket].downloadAuthenticated(item.storagePath) }
+                    .let { bytes -> AccountWrites.write(account) { MemberAssetStorage.saveProfileAvatar(cacheKey, bytes) } }
                 ?: return null
             item.toAvatarCatalogItem(localImageUrl)
         } catch (error: CancellationException) {
