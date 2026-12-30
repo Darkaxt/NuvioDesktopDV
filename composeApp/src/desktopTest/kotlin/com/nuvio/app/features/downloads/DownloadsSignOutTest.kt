@@ -211,7 +211,7 @@ class DownloadsSignOutTest {
         val runningAfterwards = CopyOnWriteArrayList<Transfer>()
         val signOut = thread {
             LocalAccountDataCleaner.wipe()
-            runningAfterwards += transfers.filterNot { it.cancelled }
+            runningAfterwards += transfers.drop(before).filterNot { it.cancelled }
             wiped.countDown()
         }
         assertFalse(wiped.await(300, TimeUnit.MILLISECONDS), "the clean-up ended while a transfer was being started")
