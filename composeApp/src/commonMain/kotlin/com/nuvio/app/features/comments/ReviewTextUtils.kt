@@ -9,7 +9,7 @@ internal const val CUT_BODY_MARK = "\n...[truncated]"
 internal val REAL_HTML_TAG_REGEX = Regex("</?[a-zA-Z][^>]*>")
 private val NUMERIC_ENTITY_REGEX = Regex("&#(\\d+);")
 private val HEX_ENTITY_REGEX = Regex("(?i)&#x([0-9a-f]+);")
-private val WORD_TOKEN_REGEX = Regex("[\\p{L}]+")
+private val LETTER_REGEX = Regex("\\p{L}")
 
 private val NAMED_ENTITIES = mapOf(
     "&nbsp;" to " ",
@@ -149,7 +149,7 @@ private val LANG_WORDS: Map<String, Set<String>> = mapOf(
  */
 internal fun guessReviewLanguage(text: String): String? {
     if (text.isBlank()) return null
-    val tokens = WORD_TOKEN_REGEX.findAll(text.lowercase()).map { it.value }.toList()
+    val tokens = letterRuns(text.lowercase())
     if (tokens.size < 6) return null
 
     val scores = LANG_WORDS.mapValues { (_, vocab) ->
@@ -162,6 +162,30 @@ internal fun guessReviewLanguage(text: String): String? {
     if (best.value < 4) return null
     if (best.value * 2 < second.value * 3) return null
     return best.key
+}
+
+/**
+ * The words of a text, as the regex \p{L}+ finds them. Not with Regex.findAll: on Android that makes a matcher for every word,
+ * each with a native copy of the whole text that only the garbage collector frees.
+ */
+private fun letterRuns(text: String): List<String> {
+    val runs = mutableListOf<String>()
+    var start = -1
+    var index = 0
+    while (index < text.length) {
+        val isPair = text[index].isHighSurrogate() && text.getOrNull(index + 1)?.isLowSurrogate() == true
+        val end = if (isPair) index + 2 else index + 1
+        // Kotlin tells no category for characters that take two places (𝓐); those are rare enough for a regex.
+        val isLetter = if (isPair) LETTER_REGEX.matches(text.substring(index, end)) else text[index].isLetter()
+        if (isLetter && start < 0) start = index
+        if (!isLetter && start >= 0) {
+            runs += text.substring(start, index)
+            start = -1
+        }
+        index = end
+    }
+    if (start >= 0) runs += text.substring(start)
+    return runs
 }
 
 /** Pure commonMain conversion from Unix epoch seconds to YYYY-MM-DD (UTC). */

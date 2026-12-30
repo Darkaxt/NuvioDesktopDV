@@ -41,8 +41,9 @@ private val MD_IMAGE_REGEX = Regex("!\\[[^\\]]*]\\([^)]*\\)")
 private val MD_LINK_REGEX = Regex("\\[([^\\]]+)]\\([^)]*\\)")
 private val HTML_LINE_BREAK_REGEX = Regex("(?i)<br\\s*/?>")
 private val HTML_BLOCK_END_REGEX = Regex("(?i)</(?:p|div|h[1-6]|li|blockquote|tr)>")
-private val MD_HEADING_SPACE_REGEX = Regex("(?m)^[ \\t]*#{1,6}[ \\t]+")
-private val MD_HEADING_TIGHT_REGEX = Regex("(?m)^[ \\t]*#{1,6}(?=[\\p{L}*_~(\\[])")
+// Group 1 keeps the quote marks in front of a heading for MD_BLOCKQUOTE_REGEX.
+private val MD_HEADING_SPACE_REGEX = Regex("(?m)^([> \\t]*)#{1,6}[ \\t]+")
+private val MD_HEADING_TIGHT_REGEX = Regex("(?m)^([> \\t]*)#{1,6}(?=[\\p{L}*_~(\\[])")
 private val MD_BLOCKQUOTE_REGEX = Regex("(?m)^[ \\t]*>\\s?")
 private val MD_HR_REGEX = Regex("(?m)^\\s*(?:[-*_]\\s*){3,}$")
 private val MD_ITALIC_STAR_REGEX = Regex("(?<![\\p{L}\\p{N}*])\\*([^\\s*](?:[^*]{0,4000}?[^\\s*])?)\\*(?![\\p{L}\\p{N}*])")
@@ -282,8 +283,8 @@ internal object AniListReviewsSource {
         text = text.replace(REAL_HTML_TAG_REGEX, "")
         text = decodeHtmlEntities(text)
         text = text.replace(MD_HR_REGEX, "")
-        text = text.replace(MD_HEADING_SPACE_REGEX, "")
-        text = text.replace(MD_HEADING_TIGHT_REGEX, "")
+        text = text.replace(MD_HEADING_SPACE_REGEX, "$1")
+        text = text.replace(MD_HEADING_TIGHT_REGEX, "$1")
         text = text.replace(MD_BLOCKQUOTE_REGEX, "")
         val paragraphs = PARAGRAPH_SPLIT_REGEX.split(text).map(::cleanInlineMarkdownParagraph)
         val normalized = paragraphs
@@ -297,14 +298,14 @@ internal object AniListReviewsSource {
 
     private fun cleanInlineMarkdownParagraph(paragraph: String): String {
         var current = paragraph
-        repeat(4) {
+        for (round in 1..4) {
             var next = unwrapDelimited(current, "**", "**").first
             next = unwrapDelimited(next, "__", "__").first
             next = unwrapDelimited(next, "~~", "~~").first
             next = next
                 .replace(MD_ITALIC_STAR_REGEX, "$1")
                 .replace(MD_ITALIC_UNDER_REGEX, "$1")
-            if (next == current) return@repeat
+            if (next == current) break
             current = next
         }
         return current
