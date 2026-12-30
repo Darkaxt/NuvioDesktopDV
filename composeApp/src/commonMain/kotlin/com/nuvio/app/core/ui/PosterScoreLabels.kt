@@ -50,26 +50,33 @@ internal fun BoxScope.PosterScoreLabels(labels: List<PosterScoreLabel>, bottomIn
                 // Follows an enlarged text as far as one label still fits on a narrow poster. The enlargement
                 // every desktop text has is left out: it would cost a label on most posters.
                 val textScale = (fontScale / NuvioDesktopFontScale).coerceIn(1f, MAX_TEXT_SCALE)
-                val textPx = posterScoreTextSize(size.width.toDp()).toPx() * textScale
-                val style = TextStyle(color = Color.White, fontSize = textPx.toSp(), fontWeight = FontWeight.Bold)
-                val gap = textPx * 0.3f
                 val margin = 4.dp.toPx()
-                val drawn = labels.map { label ->
-                    DrawnLabel(
-                        logo = label.logo,
-                        tint = if (label.isMonochrome) ColorFilter.tint(Color.White) else null,
-                        logoSize = label.logo?.sizeAtHeight(textPx * 1.1f) ?: Size.Zero,
-                        text = measurer.measure(
-                            if (label.logo == null) "${label.site} ${label.percent}%" else "${label.percent}%",
-                            style,
-                            softWrap = false,
-                            maxLines = 1,
-                        ),
-                        padding = textPx * 0.35f,
-                        gap = gap,
-                    )
+                val available = size.width - 2 * margin
+                fun labelsAt(textPx: Float): List<DrawnLabel> {
+                    val style = TextStyle(color = Color.White, fontSize = textPx.toSp(), fontWeight = FontWeight.Bold)
+                    return labels.map { label ->
+                        DrawnLabel(
+                            logo = label.logo,
+                            tint = if (label.isMonochrome) ColorFilter.tint(Color.White) else null,
+                            logoSize = label.logo?.sizeAtHeight(textPx * 1.1f) ?: Size.Zero,
+                            text = measurer.measure(
+                                if (label.logo == null) "${label.site} ${label.percent}%" else "${label.percent}%",
+                                style,
+                                softWrap = false,
+                                maxLines = 1,
+                            ),
+                            padding = textPx * 0.35f,
+                            gap = textPx * 0.3f,
+                        )
+                    }
                 }
-                val fitting = drawn.take(countFitting(drawn.map { it.width }, gap, size.width - 2 * margin))
+                val normalPx = posterScoreTextSize(size.width.toDp()).toPx() * textScale
+                val normal = labelsAt(normalPx)
+                val shrinks = textScale == 1f && fitsTwoWhenSmaller(normal.map { it.width }, normalPx * 0.3f, available)
+                val textPx = if (shrinks) normalPx * NARROW_TEXT_SCALE else normalPx
+                val gap = textPx * 0.3f
+                val drawn = if (shrinks) labelsAt(textPx) else normal
+                val fitting = drawn.take(countFitting(drawn.map { it.width }, gap, available))
                 val height = fitting.maxOfOrNull { it.text.size.height.toFloat() }?.plus(textPx * 0.2f) ?: 0f
                 val top = size.height - margin - bottomInset.toPx() - height
                 val left = (size.width - fitting.sumOf { it.width.toDouble() }.toFloat() - gap * (fitting.size - 1)) / 2
@@ -117,6 +124,11 @@ internal fun countFitting(widths: List<Float>, gap: Float, available: Float): In
     return widths.size
 }
 
+/** Whether the second label misses its place on a narrow poster by so little that slightly smaller ones both fit. */
+internal fun fitsTwoWhenSmaller(widths: List<Float>, gap: Float, available: Float): Boolean =
+    widths.size > 1 && countFitting(widths, gap, available) == 1 &&
+        countFitting(widths.map { it * NARROW_TEXT_SCALE }, gap * NARROW_TEXT_SCALE, available) > 1
+
 private fun posterScoreTextSize(posterWidth: Dp): Dp = when {
     posterWidth < 120.dp -> 10.dp
     posterWidth < 160.dp -> 11.dp
@@ -131,5 +143,6 @@ private fun Painter.sizeAtHeight(height: Float): Size {
 }
 
 private const val MAX_TEXT_SCALE = 1.5f
+private const val NARROW_TEXT_SCALE = 0.88f
 private val LabelGround = Color(0xE60B0D12)
 private val LabelEdge = Color(0x38FFFFFF)

@@ -1,6 +1,7 @@
 package com.nuvio.app.features.mdblist
 
 import com.nuvio.app.core.ui.countFitting
+import com.nuvio.app.core.ui.fitsTwoWhenSmaller
 import com.nuvio.app.features.catalog.CatalogFilter
 import com.nuvio.app.features.catalog.CatalogSort
 import com.nuvio.app.features.catalog.CatalogSortedFacts
@@ -54,6 +55,15 @@ class PosterScoresTest {
         assertNull(posterScoreSites(RpdbSettings(choice = PosterScoresChoice.OFF), active))
         assertNull(posterScoreSites(RpdbSettings(choice = PosterScoresChoice.OWN_LABELS), active.copy(enabled = false)))
         assertNull(posterScoreSites(RpdbSettings(choice = PosterScoresChoice.OWN_LABELS), active.copy(apiKey = "")))
+    }
+
+    @Test
+    fun labelsGetSmallerOnlyWhereThatMakesRoomForTheSecondOne() {
+        assertEquals(true, fitsTwoWhenSmaller(listOf(50f, 45f, 40f), gap = 3f, available = 93f))
+        // Both fit already, both still would not, or there is only one.
+        assertEquals(false, fitsTwoWhenSmaller(listOf(50f, 45f, 40f), gap = 3f, available = 98f))
+        assertEquals(false, fitsTwoWhenSmaller(listOf(50f, 45f), gap = 3f, available = 72f))
+        assertEquals(false, fitsTwoWhenSmaller(listOf(100f), gap = 3f, available = 93f))
     }
 
     @Test
