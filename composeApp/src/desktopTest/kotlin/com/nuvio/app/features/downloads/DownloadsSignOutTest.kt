@@ -7,13 +7,16 @@ import com.nuvio.app.features.streams.StreamItem
 import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
@@ -175,6 +178,65 @@ class DownloadsSignOutTest {
         }
         resume.join()
         assertEquals(1, transfers.size, "started again")
+        assertEquals(emptyList(), DownloadsRepository.uiState.value.items)
+    }
+
+    @Test
+    fun theCleanUpWaitsForATransferThatIsJustStarted() {
+        save(listOf("a"), "https://one.example/a.mkv")
+        assertStoppedByTheCleanUp { DownloadsRepository.resumeDownload("a") }
+    }
+
+    @Test
+    fun theCleanUpWaitsForATransferThatIsStartedAgain() {
+        start("a")
+        val lost = transfers.single()
+        assertStoppedByTheCleanUp { lost.onFailure("lost") }
+    }
+
+    /** [begin] starts a transfer, during which the sign-out comes. */
+    private fun assertStoppedByTheCleanUp(begin: () -> Unit) {
+        val before = transfers.size
+        val starting = CountDownLatch(1)
+        val go = CountDownLatch(1)
+        val starter = DownloadsRepository.starter
+        DownloadsRepository.starter = DownloadStarter { request, onProgress, onSuccess, onFailure, onPaused ->
+            starting.countDown()
+            go.await(30, TimeUnit.SECONDS)
+            starter.start(request, onProgress, onSuccess, onFailure, onPaused)
+        }
+        val beginning = thread { begin() }
+        assertTrue(starting.await(30, TimeUnit.SECONDS), "nothing was started")
+        val wiped = CountDownLatch(1)
+        val runningAfterwards = CopyOnWriteArrayList<Transfer>()
+        val signOut = thread {
+            LocalAccountDataCleaner.wipe()
+            runningAfterwards += transfers.filterNot { it.cancelled }
+            wiped.countDown()
+        }
+        assertFalse(wiped.await(300, TimeUnit.MILLISECONDS), "the clean-up ended while a transfer was being started")
+        go.countDown()
+        listOf(beginning, signOut).forEach(Thread::join)
+        assertEquals(before + 1, transfers.size)
+        assertEquals(emptyList(), runningAfterwards.toList(), "still running after the clean-up")
+        assertEquals(emptyList(), DownloadsRepository.uiState.value.items)
+    }
+
+    @Test
+    fun aDownloadThatIsOnlyRegisteredIsNotStartedAfterTheCleanUp() {
+        save(listOf("a"), "https://one.example/a.mkv")
+        val liveStatus = DownloadsRepository.javaClass.getDeclaredField("liveStatusLock").apply { isAccessible = true }.get(DownloadsRepository)
+        val resume = thread(start = false) { DownloadsRepository.resumeDownload("a") }
+        val signOut = thread(start = false) { LocalAccountDataCleaner.wipe() }
+        synchronized(liveStatus) {
+            resume.start()
+            // It is on the list and tells the platform about it before it starts.
+            while (resume.state != Thread.State.BLOCKED) Thread.sleep(5)
+            signOut.start()
+            while (signOut.state != Thread.State.BLOCKED) Thread.sleep(5)
+        }
+        listOf(resume, signOut).forEach(Thread::join)
+        assertEquals(0, transfers.size, "started")
         assertEquals(emptyList(), DownloadsRepository.uiState.value.items)
     }
 

@@ -1,7 +1,10 @@
 package com.nuvio.app.features.downloads
 
-/** One transfer that was started. What it reports counts only as long as it is the current one of its download. */
-internal class DownloadTask(val downloadId: String, val attempt: Int) {
+/**
+ * One transfer that was started. What it reports counts only as long as it is the current one of its download.
+ * [account] is the ticket of who asked for it, which a retry keeps.
+ */
+internal class DownloadTask(val downloadId: String, val account: Long, val attempt: Int) {
     var handle: DownloadsTaskHandle? = null
     var retired = false
 }
@@ -15,8 +18,8 @@ internal class DownloadTasks {
     fun isCurrent(task: DownloadTask): Boolean = current[task.downloadId] === task
 
     /** Takes the place of a task that has ended. One that still runs has to be [retire]d first. */
-    fun begin(downloadId: String, attempt: Int = 1): DownloadTask =
-        DownloadTask(downloadId, attempt).also { current[downloadId] = it }
+    fun begin(downloadId: String, account: Long, attempt: Int = 1): DownloadTask =
+        DownloadTask(downloadId, account, attempt).also { current[downloadId] = it }
 
     /** False if the task was retired before, so that it has nothing more to say. */
     fun finish(task: DownloadTask): Boolean = isCurrent(task).also { if (it) current.remove(task.downloadId) }

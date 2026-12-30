@@ -351,6 +351,7 @@ object DownloadsRepository {
     }
 
     private fun loadFromDisk() {
+        val account = ticket()
         val started = synchronized(lock) {
             if (isWiping) return
             _hasUnseenCompleted.value = false
@@ -364,7 +365,7 @@ object DownloadsRepository {
             _uiState.value = DownloadsUiState(items)
             if (items != stored) persist()
             items.filter { it.status == DownloadStatus.Downloading && it.id !in tasks }
-                .map { it to tasks.begin(it.id) }
+                .map { it to tasks.begin(it.id, account) }
         }
         notifyLiveStatusPlatform()
         started.forEach { (item, task) -> startTransfer(item, task) }
@@ -382,7 +383,7 @@ object DownloadsRepository {
         val register = {
             synchronized(lock) {
                 val items = place(_uiState.value.items)
-                if (item !in items || !publish(items)) null else tasks.begin(item.id)
+                if (item !in items || !publish(items)) null else tasks.begin(item.id, account)
             }
         }
         val task = (if (keepsDownloads) register() else AccountWrites.write(account, register)) ?: return false
@@ -391,7 +392,16 @@ object DownloadsRepository {
         return true
     }
 
+    /**
+     * Where the list goes at a sign-out, its clean-up waits until a transfer that is just being started has its
+     * handle, by which it is then cancelled. Once the clean-up has begun, nothing is started.
+     */
     private fun startTransfer(item: DownloadItem, task: DownloadTask) {
+        if (keepsDownloads) startPlatformTransfer(item, task) else AccountWrites.write(task.account) { startPlatformTransfer(item, task) }
+    }
+
+    private fun startPlatformTransfer(item: DownloadItem, task: DownloadTask) {
+        if (!synchronized(lock) { tasks.isCurrent(task) }) return
         val handle = starter.start(
             request = DownloadPlatformRequest(item),
             onProgress = { downloadedBytes, totalBytes ->
@@ -438,7 +448,7 @@ object DownloadsRepository {
             if (!tasks.isCurrent(task) || task.attempt >= MaxDownloadAttempts) return false
             val item = _uiState.value.items
                 .firstOrNull { it.id == task.downloadId && it.status == DownloadStatus.Downloading } ?: return false
-            item to tasks.begin(item.id, task.attempt + 1)
+            item to tasks.begin(item.id, task.account, task.attempt + 1)
         }
         startTransfer(item, next)
         return true
