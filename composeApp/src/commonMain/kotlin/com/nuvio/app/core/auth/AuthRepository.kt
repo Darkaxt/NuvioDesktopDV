@@ -268,10 +268,11 @@ object AuthRepository {
     }
 
     private suspend fun refreshRejected(account: Long): Boolean = refreshMutex.withLock {
-        if (!AccountWrites.isCurrent(account)) return@withLock false
         try {
             val auth = SupabaseProvider.client.auth
             val session = auth.currentSessionOrNull() ?: error("No session to refresh")
+            // After the session was read, so it is the one of this account.
+            if (!AccountWrites.isCurrent(account)) return@withLock false
             val renewed = auth.refreshSession(session.refreshToken)
             // Not refreshCurrentSession: it would put this session in the place of the one signed in since.
             if (AccountWrites.isCurrent(account)) auth.importSession(renewed, source = SessionSource.Refresh(session))

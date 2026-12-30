@@ -3,6 +3,8 @@ package com.nuvio.app.features.watchprogress
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 
+private const val WATCH_PROGRESS_REMOTE_WRITE_DEDUP_WINDOW_MS = 5_000L
+
 private data class RemoteProgressWriteKey(
     val profileId: Int,
     val progressKey: String,

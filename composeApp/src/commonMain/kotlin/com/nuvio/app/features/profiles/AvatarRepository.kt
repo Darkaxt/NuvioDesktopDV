@@ -84,7 +84,7 @@ object AvatarRepository {
         val avatar = profile.avatarId?.let { id -> avatars.value.firstOrNull { it.id == id } } ?: return null
         if (!avatar.memberOnly) return avatar.storagePath.takeIf { it.isNotBlank() }?.let(::avatarStorageUrl)
         return try {
-            AccountServer.request(account) { storage[MemberAvatarBucket].createSignedUrl(avatar.storagePath, 1.days) }
+            AccountServer.request(account) { this.storage[MemberAvatarBucket].createSignedUrl(avatar.storagePath, 1.days) }
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
