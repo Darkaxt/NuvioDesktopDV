@@ -34,3 +34,9 @@ not only against the request that started it. Collected on 29 December 2026 from
 **Versions**
 - 29 December 2026: "I don't need any extra word in the version. I want to reflect upstream version and append a single id for our
   updates layered on top"
+
+**His features first**
+- 30 December 2026: "I cannot see a single request from my side. If I remember properly, I only requested more comments support and
+  autotranslation."
+- 30 December 2026: "As far as I can tell, your sign-out issues fall directly under the deferral category. I don't see at any point that
+  they are blockers of any type."
