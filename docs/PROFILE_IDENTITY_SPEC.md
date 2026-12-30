@@ -67,7 +67,8 @@ late work (I5 to I7). TV has its own code and follows the same rules. Each app n
 Checks: a table test over the rule (same id, other id, missing, empty list, empty id, first id, another account); delete
 and reuse with and without a pull in between, and with an empty pull and a restart in between; a crash between recording
 and clearing; an inventory test that fails when a store keyed by a profile number is not covered by I3; one late job each
-for media servers, credentials, PIN, MDBList snapshot and a prepared selection; playback in another profile keeps saving.
+for media servers, credentials, PIN, MDBList snapshot and a prepared selection; playback in another profile keeps saving;
+two profile lists that arrive in the wrong order: the newer one first, then the older one, which must not retire the new owner.
 
 **Review focus:** no live profile is ever cleared (first run after the update, renames, offline start, sign-in to another
 account, an old server answer after a newer one); a replaced profile 1; the active profile replaced during playback.
