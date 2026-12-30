@@ -63,8 +63,8 @@ data class LedgerReplay(
 
 /** Profile-scoped append-only decision ledger. */
 interface AnimationDecisionLedger {
-    /** Durably commits [event] (flushed + synced) before returning; throws on failure. */
-    suspend fun append(event: AnimationDecisionEvent)
+    /** Durably commits [event] (flushed + synced) before returning; throws on failure, also if [account] has gone. */
+    suspend fun append(event: AnimationDecisionEvent, account: Long)
 
     suspend fun replay(profileId: String): LedgerReplay
 }

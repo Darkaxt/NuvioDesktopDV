@@ -1,5 +1,6 @@
 package com.nuvio.app.features.settings
 
+import com.nuvio.app.core.sync.AccountWrites
 import com.nuvio.app.features.servers.ServerConnection
 import com.nuvio.app.features.servers.ServerException
 import com.nuvio.app.features.servers.ServerFailure
@@ -64,6 +65,7 @@ internal class SiloSignInFlow(
 
     private var job: Job? = null
     private var codeJob: Job? = null
+    private val account = AccountWrites.ticket()
     private var tokens: SiloTokens? = null
 
     /** Picks up a code that was still waiting for approval when the app was closed. */
@@ -168,7 +170,7 @@ internal class SiloSignInFlow(
                 return
             }
             next = null
-            pending.save(server.address, code)
+            AccountWrites.write(account) { pending.save(server.address, code) }
             mutableState.update { it.copy(code = code, codePhase = SiloCodePhase.WAITING, error = null, problem = null) }
             var opened = false
             val end = awaitCode(server, code) { opened = true }
@@ -324,7 +326,7 @@ internal class SiloSignInFlow(
         val signedIn = tokens ?: return
         mutableState.update { it.copy(step = SiloSignInStep.SIGNING_IN, busy = true, error = null) }
         val connection = try {
-            ServerRepository.connect(provider) { provider.signIn(server, signedIn, profile, profileToken, state.profiles.size) }
+            ServerRepository.connect(provider, account) { provider.signIn(server, signedIn, profile, profileToken, state.profiles.size) }
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {

@@ -1,5 +1,6 @@
 package com.nuvio.app.features.debrid
 
+import com.nuvio.app.core.sync.AccountWrites
 import com.nuvio.app.features.streams.StreamBehaviorHints
 import com.nuvio.app.features.streams.StreamClientResolve
 import com.nuvio.app.features.streams.StreamDebridCacheState
@@ -27,6 +28,7 @@ object DirectDebridPlaybackResolver {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val mutex = Mutex()
     private val resolvedCache = mutableMapOf<String, CachedDirectDebridResolve>()
+    private var cacheAccount = AccountWrites.ticket()
     private val inFlightResolves = mutableMapOf<String, Deferred<DirectDebridResolveResult>>()
 
     /** [forceRefresh] drops the in-memory resolved link first, so a new one is requested from the provider. */
@@ -39,6 +41,7 @@ object DirectDebridPlaybackResolver {
         if (!shouldResolveToPlayableStream(stream)) {
             return DirectDebridResolveResult.Stale
         }
+        val account = AccountWrites.ticket()
         val cacheKey = stream.debridResolveCacheKey(season, episode)
         if (cacheKey == null) {
             return resolveUncached(stream, season, episode)
@@ -79,7 +82,8 @@ object DirectDebridPlaybackResolver {
             val result = deferred.await()
             if (ownsResolve && result is DirectDebridResolveResult.Success) {
                 mutex.withLock {
-                    resolvedCache[cacheKey] = CachedDirectDebridResolve(
+                    dropLinksOfFormerAccount()
+                    if (AccountWrites.isCurrent(account)) resolvedCache[cacheKey] = CachedDirectDebridResolve(
                         result = result,
                         cachedAtMs = epochMs(),
                     )
@@ -104,10 +108,18 @@ object DirectDebridPlaybackResolver {
             ?.let { result -> stream.withResolvedDebridUrl(result) }
     }
 
+    /** The links are bound to the account of the debrid service that resolved them. */
+    private fun dropLinksOfFormerAccount() {
+        if (AccountWrites.isCurrent(cacheAccount)) return
+        resolvedCache.clear()
+        cacheAccount = AccountWrites.ticket()
+    }
+
     private suspend fun getCachedResult(cacheKey: String): DirectDebridResolveResult.Success? =
         mutex.withLock { getCachedResultLocked(cacheKey) }
 
     private fun getCachedResultLocked(cacheKey: String): DirectDebridResolveResult.Success? {
+        dropLinksOfFormerAccount()
         val cached = resolvedCache[cacheKey] ?: return null
         val age = epochMs() - cached.cachedAtMs
         return if (age in 0..DEBRID_RESOLVE_CACHE_TTL_MS) {

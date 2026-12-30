@@ -3,6 +3,7 @@ package com.nuvio.app.core.auth
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.network.SupabaseProvider
 import com.nuvio.app.core.storage.LocalAccountDataCleaner
+import com.nuvio.app.core.sync.AccountWrites
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.exception.AuthRestException
 import io.github.jan.supabase.auth.providers.builtin.Email
@@ -79,14 +80,17 @@ object AuthRepository {
                     is SessionStatus.Authenticated -> {
                         val user = status.session.user
                         val userId = user?.id.orEmpty()
+                        val account = AccountWrites.ticket()
                         if (!validateRemoteSession(userId)) return@collect
-                        AuthStorage.saveFlag(KEY_HAD_ACCOUNT_SESSION, true)
-                        AuthStorage.saveFlag(KEY_SIGNED_OUT_NOTICE, false)
-                        _state.value = AuthState.Authenticated(
-                            userId = userId,
-                            email = user?.email,
-                            isAnonymous = false,
-                        )
+                        AccountWrites.write(account) {
+                            AuthStorage.saveFlag(KEY_HAD_ACCOUNT_SESSION, true)
+                            AuthStorage.saveFlag(KEY_SIGNED_OUT_NOTICE, false)
+                            _state.value = AuthState.Authenticated(
+                                userId = userId,
+                                email = user?.email,
+                                isAnonymous = false,
+                            )
+                        }
                     }
                     is SessionStatus.NotAuthenticated -> {
                         if (AuthStorage.loadFlag(KEY_HAD_ACCOUNT_SESSION)) {

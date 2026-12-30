@@ -216,9 +216,10 @@ object ProfileRepository {
     }
 
     suspend fun switchToProfile(profileIndex: Int) {
+        val account = AccountWrites.ticket()
         profileSwitchMutex.withLock {
             withContext(Dispatchers.Default) {
-                selectProfile(profileIndex)
+                AccountWrites.write(account) { selectProfile(profileIndex) }
             }
         }
     }
@@ -428,6 +429,7 @@ object ProfileRepository {
             return verifyPinLocally(profileIndex, pin)
         }
 
+        val account = AccountWrites.ticket()
         return runCatching {
             val params = buildJsonObject {
                 put("p_profile_id", profileIndex)
@@ -437,7 +439,7 @@ object ProfileRepository {
             result.decodeSingle<PinVerifyResult>().also { verifyResult ->
                 if (verifyResult.unlocked) {
                     pullProfiles()
-                    rememberVerifiedPin(profileIndex = profileIndex, pin = pin)
+                    AccountWrites.write(account) { rememberVerifiedPin(profileIndex = profileIndex, pin = pin) }
                 }
             }
         }.getOrElse { e ->
@@ -457,9 +459,10 @@ object ProfileRepository {
                 put("p_pin", pin)
                 currentPin?.let { put("p_current_pin", it) }
             }
+            val account = AccountWrites.ticket()
             SupabaseProvider.client.postgrest.rpc("set_profile_pin", params)
             pullProfiles()
-            rememberVerifiedPin(profileIndex = profileIndex, pin = pin)
+            AccountWrites.write(account) { rememberVerifiedPin(profileIndex = profileIndex, pin = pin) }
             PinVerifyResult(unlocked = true)
         }.onFailure { e ->
             log.e(e) { "Failed to set pin" }

@@ -1,5 +1,6 @@
 package com.nuvio.app.features.mdblist
 
+import com.nuvio.app.core.sync.AccountWrites
 import com.nuvio.app.core.storage.DesktopStorage
 import com.nuvio.app.core.storage.ProfileScopedKey
 import com.nuvio.app.features.profiles.MAX_PROFILES
@@ -12,8 +13,10 @@ internal actual object PlatformMdbListSyncStorage : MdbListSyncStorage {
         store.getString(ProfileScopedKey.of(payloadKey, profileId))
 
     actual override suspend fun save(profileId: Int, payload: String, checkScope: () -> Unit) {
-        checkScope()
-        store.putString(ProfileScopedKey.of(payloadKey, profileId), payload)
+        AccountWrites.write {
+            checkScope()
+            store.putString(ProfileScopedKey.of(payloadKey, profileId), payload)
+        }
     }
 
     actual override suspend fun remove(profileId: Int, checkScope: () -> Unit) {

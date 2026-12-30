@@ -1,6 +1,7 @@
 package com.nuvio.app.features.simkl
 
 import co.touchlab.kermit.Logger
+import com.nuvio.app.core.sync.AccountWrites
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.tracking.TrackingEpisode
 import com.nuvio.app.features.tracking.TrackingExternalIds
@@ -34,7 +35,8 @@ import kotlin.math.round
 
 internal class SimklMutationService(
     private val client: SimklApiClient,
-    private val onMutationCommitted: suspend (SimklMutationReceipt) -> Unit = {},
+    /** With the ticket of the account from before the request. */
+    private val onMutationCommitted: suspend (SimklMutationReceipt, Long) -> Unit = { _, _ -> },
 ) {
     private val json = Json {
         ignoreUnknownKeys = true
@@ -48,6 +50,7 @@ internal class SimklMutationService(
     ): TrackingMutationResult {
         val candidates = items.validated()
         if (candidates.isEmpty()) return TrackingMutationResult(attemptedCount = 0)
+        val account = AccountWrites.ticket()
         val response = client.execute(
             SimklApiRequest(
                 method = SimklHttpMethod.POST,
@@ -57,7 +60,7 @@ internal class SimklMutationService(
             ),
         )
         val receipt = response.toListMutationReceipt(candidates, json)
-        onMutationCommitted(receipt)
+        onMutationCommitted(receipt, account)
         return receipt.result
     }
 
@@ -79,6 +82,7 @@ internal class SimklMutationService(
         // mark of something already watched is answered as a plain add and recorded as nothing at all.
         val recordRewatch = allowRewatch || candidates.any(TrackingHistoryItem::isRewatch)
         val body = buildSimklHistoryMutationBody(candidates, isRewatch = allowRewatch, json = json)
+        val account = AccountWrites.ticket()
         val response = client.execute(
             SimklApiRequest(
                 method = SimklHttpMethod.POST,
@@ -93,13 +97,14 @@ internal class SimklMutationService(
             ),
         )
         val receipt = response.toHistoryMutationReceipt(candidates, json)
-        onMutationCommitted(receipt)
+        onMutationCommitted(receipt, account)
         return receipt.result
     }
 
     suspend fun removeFromHistory(items: Collection<TrackingMediaReference>): TrackingMutationResult {
         val candidates = items.validated()
         if (candidates.isEmpty()) return TrackingMutationResult(attemptedCount = 0)
+        val account = AccountWrites.ticket()
         val response = client.execute(
             SimklApiRequest(
                 method = SimklHttpMethod.POST,
@@ -109,7 +114,7 @@ internal class SimklMutationService(
             ),
         )
         val receipt = response.toHistoryRemovalReceipt(candidates, json)
-        onMutationCommitted(receipt)
+        onMutationCommitted(receipt, account)
         return receipt.result
     }
 
@@ -127,6 +132,7 @@ internal class SimklMutationService(
     ): TrackingMutationResult {
         val candidates = items.validated()
         if (candidates.isEmpty()) return TrackingMutationResult(attemptedCount = 0)
+        val account = AccountWrites.ticket()
         val response = client.execute(
             SimklApiRequest(
                 method = SimklHttpMethod.POST,
@@ -136,7 +142,7 @@ internal class SimklMutationService(
             ),
         )
         val receipt = response.toHistoryRemovalReceipt(candidates, json, rewatchId)
-        onMutationCommitted(receipt)
+        onMutationCommitted(receipt, account)
         return receipt.result
     }
 
@@ -218,8 +224,8 @@ object SimklMutationRepository : TrackingListWriter, TrackingHistoryWriter, Trac
     private val service by lazy {
         SimklMutationService(
             client = SimklApi.client,
-            onMutationCommitted = { receipt ->
-                SimklSyncRepository.commitMutation(receipt)
+            onMutationCommitted = { receipt, account ->
+                SimklSyncRepository.commitMutation(receipt, account)
                 if (receipt.requiresReconciliation) {
                     SimklSyncRepository.refreshAsync(
                         intent = TrackingRefreshIntent.INVALIDATED,
@@ -411,6 +417,7 @@ object SimklMutationRepository : TrackingListWriter, TrackingHistoryWriter, Trac
      * caller can leave the card alone instead of hiding something that is still on the account.
      */
     suspend fun closeRunningRewatchSession(media: TrackingMediaReference): Boolean {
+        val account = AccountWrites.ticket()
         val snapshot = SimklSyncRepository.state.value.snapshot
         val sessionId = snapshot.rewatchSessions.activeRewatchSessionId(media) ?: return false
         val closed = runCatching {
@@ -424,7 +431,7 @@ object SimklMutationRepository : TrackingListWriter, TrackingHistoryWriter, Trac
             // so waiting for that read would keep the card up for the whole settle window (the
             // reads sit 3, 10 and 25 seconds apart). The read below still runs and replaces this
             // with whatever the account reports.
-            SimklSyncRepository.dropRewatchSession(sessionId)
+            SimklSyncRepository.dropRewatchSession(sessionId, account)
         }
         // The sessions are read back in the background: Continue Watching follows the session list,
         // so the run leaves the row once the read sees the new state.
@@ -442,6 +449,7 @@ object SimklMutationRepository : TrackingListWriter, TrackingHistoryWriter, Trac
         event: TrackingScrobbleEvent,
     ) {
         if (!isActiveProfile(profileId)) return
+        val account = AccountWrites.ticket()
         SimklSyncRepository.ensureLoaded()
         TrackingSettingsRepository.ensureLoaded()
         val snapshot = SimklSyncRepository.state.value.snapshot
@@ -489,7 +497,7 @@ object SimklMutationRepository : TrackingListWriter, TrackingHistoryWriter, Trac
             completionThresholdPercent = completionThresholdPercent,
         )
         if (action != TrackingScrobbleAction.START) {
-            SimklSyncRepository.commitScrobble(result)
+            SimklSyncRepository.commitScrobble(result, account)
         }
         if (recordRewatch || result.rewatchStatus != null) {
             log.i {
@@ -532,6 +540,7 @@ object SimklMutationRepository : TrackingListWriter, TrackingHistoryWriter, Trac
      * snapshot carries the freshest state the account offered.
      */
     private fun refreshRewatchSessions(settled: (List<SimklLibraryEntry>) -> Boolean) {
+        val account = AccountWrites.ticket()
         scope.launch {
             val result = readRewatchSessionsUntilSettled(
                 dateFrom = SimklSyncRepository.state.value.snapshot.watermark,
@@ -548,7 +557,7 @@ object SimklMutationRepository : TrackingListWriter, TrackingHistoryWriter, Trac
             if (!result.settled && result.sessions != null) {
                 log.w { "The account did not report the session change the write asked for" }
             }
-            result.sessions?.let { sessions -> SimklSyncRepository.adoptRewatchSessions(sessions) }
+            result.sessions?.let { sessions -> SimklSyncRepository.adoptRewatchSessions(sessions, account) }
         }
     }
 

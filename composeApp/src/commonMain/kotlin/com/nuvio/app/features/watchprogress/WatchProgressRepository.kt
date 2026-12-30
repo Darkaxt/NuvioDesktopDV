@@ -377,6 +377,10 @@ object WatchProgressRepository {
             ?.let(WatchProgressCodec::decodePayload)
 
     private fun loadFromDisk(profileId: Int, preloaded: StoredWatchProgressPayload? = null) {
+        AccountWrites.write { install(profileId, preloaded) }
+    }
+
+    private fun install(profileId: Int, preloaded: StoredWatchProgressPayload?) {
         cancelMetadataResolution(resetProviderHistory = true)
         currentProfileId = profileId
         profileGeneration += 1L
@@ -1575,15 +1579,22 @@ object WatchProgressRepository {
     }
 
     private fun publish() {
+        val account = AccountWrites.ticket()
+        val generation = profileGeneration
+        val source = activeSource
         val entries = currentEntries()
         val sortedEntries = entries.sortedByDescending { it.lastUpdatedEpochMs }
         val providerSnapshot = activeProgressProvider()?.snapshot()
-        _uiState.value = projectWatchProgressUiState(
-            source = activeSource,
+        val projected = projectWatchProgressUiState(
+            source = source,
             entries = sortedEntries,
             providerSnapshot = providerSnapshot,
             hasLoadedNuvioRemoteProgress = hasLoadedNuvioRemoteProgress,
         )
+        // Sorting takes a while: a sign-out or a switch meanwhile has published for itself.
+        AccountWrites.write(account) {
+            if (generation == profileGeneration && source == activeSource) _uiState.value = projected
+        }
     }
 
     private fun persist() {

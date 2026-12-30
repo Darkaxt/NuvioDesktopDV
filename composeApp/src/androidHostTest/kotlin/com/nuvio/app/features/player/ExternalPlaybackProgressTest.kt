@@ -12,7 +12,11 @@ import com.nuvio.app.features.watchprogress.WatchProgressRepository
 import com.nuvio.app.features.watchprogress.WatchProgressStorage
 import io.ktor.http.Url
 import io.ktor.http.encodeURLParameter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -58,6 +62,7 @@ class ExternalPlaybackProgressTest {
     fun infuseReturnWithoutDurationPersistsResumeWithoutMarkingWatched() = runBlocking {
         val result = infuseResult(positionSeconds = 1800, durationMs = null)
         recordExternalPlaybackProgress(result, fallbackSession = null)
+        awaitSavedPosition(1_800_000L)
         WatchProgressRepository.clearLocalState()
         val entry = assertNotNull(WatchProgressRepository.progressForVideo("tt123"))
         assertEquals(1_800_000L, entry.lastPositionMs)
@@ -134,6 +139,16 @@ class ExternalPlaybackProgressTest {
     fun mxPlayerCompletionWithoutPositionIsDroppedOnErrorResult() {
         val returned = Intent().apply { putExtra("end_by", "playback_completion") }
         assertNull(ExternalPlayerActivityContract().parseResult(Activity.RESULT_FIRST_USER, returned))
+    }
+
+    /** The save runs in the background, and clearing the state drops one that has not run yet. */
+    private suspend fun awaitSavedPosition(positionMs: Long) = withContext(Dispatchers.Default) {
+        withTimeout(10_000L) {
+            while (WatchProgressStorage.loadPayload(ProfileRepository.activeProfileId)
+                    ?.let(WatchProgressCodec::decodeEntries)
+                    ?.any { it.lastPositionMs == positionMs } != true
+            ) delay(10L)
+        }
     }
 
     private fun infuseResult(

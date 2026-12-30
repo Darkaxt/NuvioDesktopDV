@@ -1,6 +1,7 @@
 package com.nuvio.app.features.playback.classification
 
 import com.nuvio.app.core.storage.DesktopStorage
+import com.nuvio.app.core.sync.AccountWrites
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -27,20 +28,24 @@ class DesktopAnimationDecisionLedger(
         return directory.resolve("profile-$profileId.jsonl")
     }
 
-    override suspend fun append(event: AnimationDecisionEvent) = mutex.withLock {
+    override suspend fun append(event: AnimationDecisionEvent, account: Long) = mutex.withLock {
         withContext(Dispatchers.IO) {
-            val file = fileFor(event.profileId)
-            Files.createDirectories(directory)
-            FileChannel.open(file, StandardOpenOption.CREATE, StandardOpenOption.READ, StandardOpenOption.WRITE).use { channel ->
-                // An unterminated tail is an interrupted, never-acknowledged write: drop it so the new
-                // record starts on its own line and earlier history stays intact.
-                channel.truncate(lastNewlineEnd(channel))
-                channel.position(channel.size())
-                val bytes = (AnimationDecisionLedgerCodec.encode(event) + "\n").toByteArray(Charsets.UTF_8)
-                val buffer = ByteBuffer.wrap(bytes)
-                while (buffer.hasRemaining()) channel.write(buffer)
-                channel.force(true)
-            }
+            AccountWrites.write(account) { commit(event) } ?: error("The account was signed out")
+        }
+    }
+
+    private fun commit(event: AnimationDecisionEvent) {
+        val file = fileFor(event.profileId)
+        Files.createDirectories(directory)
+        FileChannel.open(file, StandardOpenOption.CREATE, StandardOpenOption.READ, StandardOpenOption.WRITE).use { channel ->
+            // An unterminated tail is an interrupted, never-acknowledged write: drop it so the new
+            // record starts on its own line and earlier history stays intact.
+            channel.truncate(lastNewlineEnd(channel))
+            channel.position(channel.size())
+            val bytes = (AnimationDecisionLedgerCodec.encode(event) + "\n").toByteArray(Charsets.UTF_8)
+            val buffer = ByteBuffer.wrap(bytes)
+            while (buffer.hasRemaining()) channel.write(buffer)
+            channel.force(true)
         }
     }
 

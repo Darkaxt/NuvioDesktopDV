@@ -16,6 +16,9 @@ internal data class DownloadPlatformRequest(
 
 internal interface DownloadsTaskHandle {
     fun cancel()
+
+    /** After [cancel]: waits a moment for the download to let go of its file, which could otherwise not be deleted. */
+    fun awaitStopped() = Unit
 }
 
 /** [DownloadsPlatformDownloader.start]; the callbacks come on any thread. */

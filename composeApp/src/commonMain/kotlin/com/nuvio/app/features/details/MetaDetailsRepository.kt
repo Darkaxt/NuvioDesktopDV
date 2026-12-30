@@ -1,6 +1,7 @@
 package com.nuvio.app.features.details
 
 import co.touchlab.kermit.Logger
+import com.nuvio.app.core.sync.AccountWrites
 import com.nuvio.app.features.addons.AddonManifest
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.addons.buildAddonResourceUrl
@@ -102,6 +103,7 @@ object MetaDetailsRepository {
                 meta = cachedBaseMeta,
             )
 
+            val account = AccountWrites.ticket()
             scope.launch {
                 val enrichedMeta = withContext(Dispatchers.Default) {
                     enrichForMetaScreen(
@@ -113,8 +115,10 @@ object MetaDetailsRepository {
                         settingsFingerprint = metaScreenSettingsFingerprint,
                     )
                 }
-                _uiState.value = MetaDetailsUiState(meta = enrichedMeta.withUnreleasedFilter())
-                activeRequestKey = requestKey
+                AccountWrites.write(account) {
+                    _uiState.value = MetaDetailsUiState(meta = enrichedMeta.withUnreleasedFilter())
+                    activeRequestKey = requestKey
+                }
             }
             return
         }
@@ -133,6 +137,7 @@ object MetaDetailsRepository {
         activeRequestKey = requestKey
         _uiState.value = MetaDetailsUiState(isLoading = true)
 
+        val account = AccountWrites.ticket()
         scope.launch {
             val metaLookupId = resolveMetaLookupId(itemId = id, itemType = type)
             val manifests = findReadyMetaManifests(type = type, id = metaLookupId)
@@ -141,6 +146,7 @@ object MetaDetailsRepository {
                 val tmdbMeta = tryFetchTmdbFallbackMeta(type = type, id = id)
                 if (tmdbMeta != null) {
                     publishLoadedMeta(
+                        account = account,
                         requestKey = requestKey,
                         meta = tmdbMeta,
                         fallbackItemId = id,
@@ -166,6 +172,7 @@ object MetaDetailsRepository {
             }
             if (result != null) {
                 publishLoadedMeta(
+                    account = account,
                     requestKey = requestKey,
                     meta = result,
                     fallbackItemId = metaLookupId,
@@ -179,6 +186,7 @@ object MetaDetailsRepository {
             val tmdbMeta = tryFetchTmdbFallbackMeta(type = type, id = id)
             if (tmdbMeta != null) {
                 publishLoadedMeta(
+                    account = account,
                     requestKey = requestKey,
                     meta = tmdbMeta,
                     fallbackItemId = id,
@@ -246,11 +254,12 @@ object MetaDetailsRepository {
         requestKey: String,
         cacheResult: Boolean,
     ): MetaDetails? {
+        val account = AccountWrites.ticket()
         ServerItemRef.parse(id)?.let { ref ->
             return runCatching { ServerCatalog.details(ref).meta }
                 .onFailure { if (it is CancellationException) throw it }
                 .getOrNull()
-                ?.also { if (cacheResult) putCachedMetaEntry(requestKey, CachedMetaEntry(baseMeta = it)) }
+                ?.also { if (cacheResult) AccountWrites.write(account) { putCachedMetaEntry(requestKey, CachedMetaEntry(baseMeta = it)) } }
         }
 
         val metaLookupId = resolveMetaLookupId(itemId = id, itemType = type)
@@ -268,7 +277,7 @@ object MetaDetailsRepository {
 
         return (meta ?: tryFetchTmdbFallbackMeta(type = type, id = id))?.also { result ->
             if (cacheResult) {
-                putCachedMetaEntry(requestKey, CachedMetaEntry(baseMeta = result))
+                AccountWrites.write(account) { putCachedMetaEntry(requestKey, CachedMetaEntry(baseMeta = result)) }
             }
         }
     }
@@ -280,6 +289,7 @@ object MetaDetailsRepository {
             isLoading = true,
             meta = cachedMetaEntry(requestKey)?.baseMeta,
         )
+        val account = AccountWrites.ticket()
         scope.launch {
             val result = runCatching { ServerCatalog.details(ref) }
             if (activeRequestKey != requestKey) return@launch
@@ -287,8 +297,10 @@ object MetaDetailsRepository {
                 onSuccess = { details ->
                     val meta = details.meta
                     ServerUserStateProjection.apply(details)
-                    putCachedMetaEntry(requestKey, CachedMetaEntry(baseMeta = meta))
-                    _uiState.value = MetaDetailsUiState(meta = meta)
+                    AccountWrites.write(account) {
+                        putCachedMetaEntry(requestKey, CachedMetaEntry(baseMeta = meta))
+                        _uiState.value = MetaDetailsUiState(meta = meta)
+                    }
                 },
                 onFailure = { error ->
                     if (error is CancellationException) throw error
@@ -431,6 +443,7 @@ object MetaDetailsRepository {
         }
 
     private suspend fun publishLoadedMeta(
+        account: Long,
         requestKey: String,
         meta: MetaDetails,
         fallbackItemId: String,
@@ -439,18 +452,18 @@ object MetaDetailsRepository {
         metaScreenSettingsFingerprint: String,
     ) {
         val cachedEntry = CachedMetaEntry(baseMeta = meta)
-        putCachedMetaEntry(requestKey, cachedEntry)
-
-        if (!shouldEnrichForMetaScreen(meta, fallbackItemId, mdbListSettings)) {
-            _uiState.value = MetaDetailsUiState(meta = meta.withUnreleasedFilter())
-            activeRequestKey = requestKey
-            return
+        val enriches = shouldEnrichForMetaScreen(meta, fallbackItemId, mdbListSettings)
+        AccountWrites.write(account) {
+            putCachedMetaEntry(requestKey, cachedEntry)
+            if (enriches) {
+                _uiState.value = MetaDetailsUiState(isLoading = true, meta = meta)
+            } else {
+                _uiState.value = MetaDetailsUiState(meta = meta.withUnreleasedFilter())
+                activeRequestKey = requestKey
+            }
         }
+        if (!enriches) return
 
-        _uiState.value = MetaDetailsUiState(
-            isLoading = true,
-            meta = meta,
-        )
         val enrichedMeta = withContext(Dispatchers.Default) {
             enrichForMetaScreen(
                 requestKey = requestKey,
@@ -461,15 +474,17 @@ object MetaDetailsRepository {
                 settingsFingerprint = metaScreenSettingsFingerprint,
             )
         }
-        putCachedMetaEntry(
-            requestKey,
-            cachedEntry.copy(
-                metaScreenMeta = enrichedMeta,
-                metaScreenSettingsFingerprint = metaScreenSettingsFingerprint,
-            ),
-        )
-        _uiState.value = MetaDetailsUiState(meta = enrichedMeta.withUnreleasedFilter())
-        activeRequestKey = requestKey
+        AccountWrites.write(account) {
+            putCachedMetaEntry(
+                requestKey,
+                cachedEntry.copy(
+                    metaScreenMeta = enrichedMeta,
+                    metaScreenSettingsFingerprint = metaScreenSettingsFingerprint,
+                ),
+            )
+            _uiState.value = MetaDetailsUiState(meta = enrichedMeta.withUnreleasedFilter())
+            activeRequestKey = requestKey
+        }
     }
 
     private suspend fun enrichForMetaScreen(

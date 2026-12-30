@@ -14,6 +14,6 @@ internal class ProfilePreload<T : Any> {
     }
 
     fun take(profileId: Int): T? = entry.getAndSet(null)
-        ?.takeIf { it.profileId == profileId && it.account == AccountWrites.ticket() }
+        ?.takeIf { it.profileId == profileId && AccountWrites.isCurrent(it.account) }
         ?.value
 }

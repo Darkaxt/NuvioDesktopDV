@@ -2,6 +2,7 @@ package com.nuvio.app.features.player
 
 import com.nuvio.app.core.i18n.localizedNoSubtitleLinesFound
 import com.nuvio.app.core.i18n.localizedSubtitleLinesLoadError
+import com.nuvio.app.core.sync.AccountWrites
 import com.nuvio.app.features.addons.httpGetTextWithHeaders
 import com.nuvio.app.features.autosync.AutoSyncPlayerController
 import com.nuvio.app.features.streams.StreamLinkCacheRepository
@@ -57,7 +58,9 @@ private fun PlayerScreenRuntime.persistComputedVideoHash(enriched: SubtitleReque
         season = activeSeasonNumber,
         episode = activeEpisodeNumber,
     )
-    StreamLinkCacheRepository.updateVideoHash(cacheKey, enriched.videoHash, enriched.videoSize)
+    AccountWrites.write(account) {
+        StreamLinkCacheRepository.updateVideoHash(cacheKey, enriched.videoHash, enriched.videoSize)
+    }
 }
 
 internal fun PlayerScreenRuntime.setSubtitleDelay(delayMs: Int) {

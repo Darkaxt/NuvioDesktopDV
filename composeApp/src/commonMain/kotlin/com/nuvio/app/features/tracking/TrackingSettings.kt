@@ -1,5 +1,6 @@
 package com.nuvio.app.features.tracking
 
+import com.nuvio.app.core.sync.AccountWrites
 import com.nuvio.app.features.library.LibrarySourceMode
 import com.nuvio.app.features.simkl.SimklAnimeIdPreference
 import com.nuvio.app.features.simkl.SimklRewatchMode
@@ -50,8 +51,8 @@ object TrackingSettingsRepository {
      * once in the background, because a snapshot that holds no sessions yet has nothing to re-derive
      * and the row would otherwise wait for the next changed watermark.
      */
-    suspend fun setSimklRewatchMode(mode: SimklRewatchMode) {
-        TraktSettingsRepository.setSimklRewatchMode(mode)
+    suspend fun setSimklRewatchMode(mode: SimklRewatchMode, account: Long = AccountWrites.ticket()) {
+        AccountWrites.write(account) { TraktSettingsRepository.setSimklRewatchMode(mode) } ?: return
         SimklSyncRepository.refreshRewatchRuns()
         if (mode != SimklRewatchMode.OFF) {
             // The same read the Sync now button forces, so the switch never needs one by hand.

@@ -6,6 +6,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import co.touchlab.kermit.Logger
+import com.nuvio.app.core.sync.AccountWrites
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.playback.enhancements.platformEnhancementChoices
 import com.nuvio.app.features.profiles.ProfileRepository
@@ -62,17 +63,19 @@ internal fun rememberAnimationToggle(
     }
     LaunchedEffect(repository, profileId, title, facts) {
         if (facts != null) {
+            val account = AccountWrites.ticket()
             withContext(Dispatchers.Default) {
-                runCatching { repository.observeFacts(profileId, title, facts) }
+                runCatching { repository.observeFacts(profileId, title, facts, account) }
                     .onFailure { log.w(it) { "Could not record title facts" } }
             }
         }
     }
     val state by flow.collectAsState()
     return AnimationToggleBinding(state) { value ->
+        val account = AccountWrites.ticket()
         toggleWriteScope.launch {
             // The repository keeps the previous value and surfaces the error on failure.
-            runCatching { repository.setExplicit(profileId, title, displayTitle, value, surface, facts) }
+            runCatching { repository.setExplicit(profileId, title, displayTitle, value, surface, facts, account) }
                 .onFailure { log.w(it) { "Animation choice not saved" } }
         }
     }

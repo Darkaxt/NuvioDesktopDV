@@ -243,6 +243,10 @@ object WatchedRepository {
     }
 
     private fun loadFromDisk(profileId: Int, preloaded: StoredWatchedPayload? = null) {
+        AccountWrites.write { install(profileId, preloaded) }
+    }
+
+    private fun install(profileId: Int, preloaded: StoredWatchedPayload?) {
         currentProfileId = profileId
         profileGeneration += 1L
         activeSource = WatchProgressSource.NUVIO_SYNC
@@ -1171,6 +1175,8 @@ object WatchedRepository {
     }
 
     private fun publish() {
+        val account = AccountWrites.ticket()
+        val generation = profileGeneration to sourceGeneration
         val (nuvioItems, providerItems) = itemsStore.read { storedNuvioItems, storedProviderItems, _, _ ->
             storedNuvioItems.values.toList() to storedProviderItems.mapValues { (_, itemsByKey) ->
                 itemsByKey.values.toList()
@@ -1195,13 +1201,13 @@ object WatchedRepository {
         val hasLoadedRemoteItems = activeSource.providerId
             ?.let(providersLoadedFromRemote::contains)
             ?: nuvioHasLoadedRemote
-        _fullyWatchedSeriesKeys.value = fullyWatchedSeriesKeys + expandedSiblingKeys
-        _uiState.value = WatchedUiState(
-            items = items,
-            watchedKeys = watchedKeys,
-            isLoaded = isLoaded,
-            hasLoadedRemoteItems = hasLoadedRemoteItems,
-        )
+        val shownKeys = fullyWatchedSeriesKeys + expandedSiblingKeys
+        AccountWrites.write(account) {
+            if (generation == profileGeneration to sourceGeneration) {
+                _fullyWatchedSeriesKeys.value = shownKeys
+                _uiState.value = WatchedUiState(items, watchedKeys, isLoaded, hasLoadedRemoteItems)
+            }
+        } ?: return
         log.i {
             "Watched publish source=$activeSource provider=${activeSource.providerId?.storageId ?: "nuvio"} " +
                 "items=${items.size} keys=${watchedKeys.size} fullyWatchedSeries=${fullyWatchedSeriesKeys.size} " +

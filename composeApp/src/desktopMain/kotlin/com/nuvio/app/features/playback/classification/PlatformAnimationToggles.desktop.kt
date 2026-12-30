@@ -1,5 +1,6 @@
 package com.nuvio.app.features.playback.classification
 
+import com.nuvio.app.core.sync.AccountWrites
 import com.nuvio.app.features.player.desktop.DesktopHostOs
 
 /** AnimeJaNai/SVP enhancements are Windows-only, so the toggle is shown only there. */
@@ -15,6 +16,7 @@ internal suspend fun playbackToggleState(
     profileId: String,
     title: com.nuvio.app.features.player.ActivePlaybackTitle.Value,
 ): kotlinx.coroutines.flow.StateFlow<AnimationToggleState> {
+    val account = AccountWrites.ticket()
     val toggles = DesktopAnimationToggles.repository
     toggles.load(profileId)
     val canonical = CanonicalTitle.of(title.parentMetaId, title.parentMetaType)
@@ -26,7 +28,7 @@ internal suspend fun playbackToggleState(
             val latest = com.nuvio.app.features.player.ActivePlaybackTitle.current
             if (latest == null || latest.parentMetaId != title.parentMetaId) break
             val facts = latest.facts ?: continue
-            toggles.observeFacts(profileId, canonical, facts)
+            toggles.observeFacts(profileId, canonical, facts, account)
             break
         }
     }

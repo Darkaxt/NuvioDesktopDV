@@ -1,5 +1,6 @@
 package com.nuvio.app.features.streams
 
+import com.nuvio.app.core.sync.AccountWrites
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -79,6 +80,7 @@ object StreamLinkCacheRepository {
         publishedAt: Long? = null,
         usenetSeason: Int? = null,
         usenetEpisode: Int? = null,
+        account: Long,
     ) {
         val entry = CachedStreamLink(
             url = url,
@@ -107,7 +109,7 @@ object StreamLinkCacheRepository {
             usenetEpisode = usenetEpisode,
         )
         val payload = json.encodeToString(CachedStreamLink.serializer(), entry)
-        StreamLinkCacheStorage.saveEntry(hashedKey(contentKey), payload)
+        AccountWrites.write(account) { StreamLinkCacheStorage.saveEntry(hashedKey(contentKey), payload) }
     }
 
     fun remove(contentKey: String) {

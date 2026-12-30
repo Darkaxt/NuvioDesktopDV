@@ -74,10 +74,11 @@ object UsenetPlayback {
      * the indexer key, never the engine link, which ends with its session. Addon releases are not
      * kept, since their providers come from the addon.
      */
-    fun rememberForReuse(contentKey: String, listed: StreamItem, contentLanguage: String?) {
+    fun rememberForReuse(contentKey: String, listed: StreamItem, contentLanguage: String?, account: Long) {
         if (!UsenetRepository.isSupported || listed.addonId != BUILT_IN_USENET_GROUP_ID) return
         val nzbUrl = listed.nzbUrl?.takeIf { it.isNotBlank() } ?: return
         StreamLinkCacheRepository.save(
+            account = account,
             contentKey = contentKey,
             url = "",
             streamName = listed.streamLabel,

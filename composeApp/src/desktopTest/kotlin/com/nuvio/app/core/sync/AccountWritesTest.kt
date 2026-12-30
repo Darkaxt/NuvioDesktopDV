@@ -54,4 +54,62 @@ class AccountWritesTest {
         assertNull(AccountWrites.write(during) { "saved" })
         assertEquals("saved", AccountWrites.write(AccountWrites.ticket()) { "saved" })
     }
+
+    @Test
+    fun savesOfDifferentStoresDoNotWaitForEachOther() {
+        val saving = CountDownLatch(1)
+        val finish = CountDownLatch(1)
+        val slow = thread { AccountWrites.write { saving.countDown(); finish.await(30, TimeUnit.SECONDS) } }
+        assertTrue(saving.await(30, TimeUnit.SECONDS))
+        val saved = CountDownLatch(1)
+        val tick = thread { AccountWrites.write { saved.countDown() } }
+        assertTrue(saved.await(5, TimeUnit.SECONDS), "a player's save waited for another store")
+        val wiped = CountDownLatch(1)
+        val cleanUp = thread { AccountWrites.cleanUp(wiped::countDown) }
+        assertFalse(wiped.await(200, TimeUnit.MILLISECONDS), "the clean-up did not wait for the slow save")
+        finish.countDown()
+        assertTrue(wiped.await(30, TimeUnit.SECONDS))
+        listOf(slow, tick, cleanUp).forEach(Thread::join)
+    }
+
+    @Test
+    fun aSaveThatHasBegunEndsWhileANewOneIsRefusedAtOnce() {
+        val saving = CountDownLatch(1)
+        val finish = CountDownLatch(1)
+        var nested: String? = null
+        val ticket = AccountWrites.ticket()
+        val save = thread {
+            AccountWrites.write(ticket) {
+                saving.countDown()
+                finish.await(30, TimeUnit.SECONDS)
+                nested = AccountWrites.write { AccountWrites.write(ticket) { "saved" } }
+            }
+        }
+        assertTrue(saving.await(30, TimeUnit.SECONDS))
+        val wiped = CountDownLatch(1)
+        val cleanUp = thread { AccountWrites.cleanUp(wiped::countDown) }
+        while (AccountWrites.write(ticket) { "saved" } != null) Thread.sleep(5)
+        assertEquals(1, wiped.count, "refused while the clean-up still waits")
+        finish.countDown()
+        assertTrue(wiped.await(30, TimeUnit.SECONDS), "the nested save and the clean-up wait for each other")
+        listOf(save, cleanUp).forEach(Thread::join)
+        assertEquals("saved", nested)
+    }
+
+    @Test
+    fun aSaveCanRunTheCleanUpItself() {
+        val done = CountDownLatch(1)
+        val order = mutableListOf<String>()
+        val save = thread {
+            AccountWrites.write {
+                AccountWrites.cleanUp { order += "wiped" }
+                AccountWrites.write { order += "saved" }
+            }
+            done.countDown()
+        }
+        assertTrue(done.await(30, TimeUnit.SECONDS), "the clean-up waits for the save that runs it")
+        save.join()
+        assertEquals(listOf("wiped"), order)
+        assertEquals("saved", AccountWrites.write { "saved" })
+    }
 }

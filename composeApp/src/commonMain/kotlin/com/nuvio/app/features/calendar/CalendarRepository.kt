@@ -2,6 +2,7 @@ package com.nuvio.app.features.calendar
 
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.auth.AuthRepository
+import com.nuvio.app.core.sync.AccountWrites
 import com.nuvio.app.core.auth.AuthState
 import com.nuvio.app.core.time.EpisodeReleaseDatePlatform
 import com.nuvio.app.core.time.parseEpisodeReleaseEpochMs
@@ -286,15 +287,18 @@ object CalendarRepository {
     }
 
     suspend fun expireAll() {
+        val account = AccountWrites.ticket()
         val current = withTimeoutOrNull(SOURCE_WAIT_MS) { syncScope.first() } ?: return
         val snapshot = ensureLoaded(current.profileId)
         save(
+            account,
             current.profileId,
             snapshot.copy(series = snapshot.series.map { it.copy(nextRefreshAt = 0L) }, retries = emptyMap()),
         )
     }
 
     private suspend fun runRefresh(only: Set<String>?) {
+        val account = AccountWrites.ticket()
         val current = withTimeoutOrNull(SOURCE_WAIT_MS) { syncScope.first() } ?: return
         var snapshot = ensureLoaded(current.profileId)
         if (only != null) {
@@ -306,7 +310,7 @@ object CalendarRepository {
             if (scoped.none { isCalendarDue(byId[it.contentId], snapshot.retries[it.contentId]?.retryAt, nowMs) }) return
         }
         _isRefreshing.value = true
-        if (current.account) snapshot = pullRemote(current, snapshot)
+        if (current.account) snapshot = pullRemote(account, current, snapshot)
 
         val tracked = withTimeoutOrNull(SOURCE_WAIT_MS) { targets.first() } ?: return
         val startedAt = EpisodeReleaseDatePlatform.nowEpochMs()
@@ -324,15 +328,15 @@ object CalendarRepository {
                 }.awaitAll()
             }
             snapshot = snapshot.withResults(results, EpisodeReleaseDatePlatform.nowEpochMs())
-            save(current.profileId, snapshot)
+            save(account, current.profileId, snapshot)
         }
 
-        if (current.account && snapshot.pending.isNotEmpty()) snapshot = pushPending(current, snapshot)
+        if (current.account && snapshot.pending.isNotEmpty()) snapshot = pushPending(account, current, snapshot)
         val trackedIds = tracked.mapTo(HashSet()) { it.contentId }
-        save(current.profileId, snapshot.pruned(trackedIds, EpisodeReleaseDatePlatform.nowEpochMs()))
+        save(account, current.profileId, snapshot.pruned(trackedIds, EpisodeReleaseDatePlatform.nowEpochMs()))
     }
 
-    private suspend fun pullRemote(current: SyncScope, snapshot: CalendarSnapshot): CalendarSnapshot {
+    private suspend fun pullRemote(account: Long, current: SyncScope, snapshot: CalendarSnapshot): CalendarSnapshot {
         val rows = try {
             CalendarSync.pull(current.profileId, calendarPullSince(snapshot.cursor))
         } catch (error: CancellationException) {
@@ -342,15 +346,15 @@ object CalendarRepository {
             return snapshot
         }
         val merged = snapshot.withRemote(rows)
-        save(current.profileId, merged)
+        save(account, current.profileId, merged)
         return merged
     }
 
-    private suspend fun pushPending(current: SyncScope, snapshot: CalendarSnapshot): CalendarSnapshot {
+    private suspend fun pushPending(account: Long, current: SyncScope, snapshot: CalendarSnapshot): CalendarSnapshot {
         val rows = snapshot.series.filter { it.contentId in snapshot.pending }
         return try {
             CalendarSync.push(current.profileId, rows)
-            snapshot.copy(pending = emptySet()).also { save(current.profileId, it) }
+            snapshot.copy(pending = emptySet()).also { save(account, current.profileId, it) }
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -366,7 +370,8 @@ object CalendarRepository {
 
     private suspend fun ensureLoaded(profileId: Int): CalendarSnapshot = loadMutex.withLock {
         loaded.value?.takeIf { it.profileId == profileId }?.snapshot
-            ?: readSnapshot(profileId).also { loaded.value = Loaded(profileId, it) }
+            ?: AccountWrites.write { readSnapshot(profileId).also { loaded.value = Loaded(profileId, it) } }
+            ?: CalendarSnapshot()
     }
 
     private fun readSnapshot(profileId: Int): CalendarSnapshot {
@@ -379,16 +384,16 @@ object CalendarRepository {
         }
     }
 
-    private suspend fun save(profileId: Int, snapshot: CalendarSnapshot) {
-        val changed = loadMutex.withLock {
-            val previous = loaded.value
-            if (previous == null || previous.profileId != profileId || previous.snapshot == snapshot) {
-                false
-            } else {
-                loaded.value = Loaded(profileId, snapshot)
-                true
+    /** [account] is the ticket from before the refresh began. */
+    private suspend fun save(account: Long, profileId: Int, snapshot: CalendarSnapshot) {
+        loadMutex.withLock {
+            AccountWrites.write(account) {
+                val previous = loaded.value
+                if (previous != null && previous.profileId == profileId && previous.snapshot != snapshot) {
+                    loaded.value = Loaded(profileId, snapshot)
+                    CalendarStorage.savePayload(profileId, json.encodeToString(CalendarSnapshot.serializer(), snapshot))
+                }
             }
         }
-        if (changed) CalendarStorage.savePayload(profileId, json.encodeToString(CalendarSnapshot.serializer(), snapshot))
     }
 }

@@ -1,5 +1,6 @@
 package com.nuvio.app.features.simkl
 
+import com.nuvio.app.core.sync.AccountWrites
 import co.touchlab.kermit.Logger
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.tracking.TrackingHistoryItem
@@ -197,6 +198,7 @@ object SimklProgressRepository {
         }
         if (sessionIds.isEmpty()) return
 
+        val account = AccountWrites.ticket()
         val removed = linkedSetOf<Long>()
         for (sessionId in sessionIds) {
             try {
@@ -217,7 +219,7 @@ object SimklProgressRepository {
                 }
             }
         }
-        SimklSyncRepository.commitPlaybackRemoval(removed)
+        SimklSyncRepository.commitPlaybackRemoval(removed, account)
     }
 
     private fun publish(syncState: SimklSyncUiState) {

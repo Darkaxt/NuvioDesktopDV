@@ -1,9 +1,14 @@
 package com.nuvio.app.features.downloads
 
+import com.nuvio.app.core.storage.DesktopStorage
 import com.nuvio.app.core.storage.LocalAccountDataCleaner
 import com.nuvio.app.features.debrid.DebridSettingsRepository
+import com.nuvio.app.features.streams.StreamItem
+import com.sun.net.httpserver.HttpServer
+import java.net.InetSocketAddress
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.Executors
 import kotlin.concurrent.thread
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -140,16 +145,104 @@ class DownloadsSignOutTest {
         }
     }
 
+    @Test
+    fun aDownloadThatWasPreparedForTheOldAccountIsNotStarted() {
+        val account = DownloadsRepository.ticket()
+        LocalAccountDataCleaner.wipe()
+        assertNull(enqueue(account), "accepted")
+        assertEquals(emptyList(), transfers)
+        assertEquals(emptyList(), DownloadsRepository.uiState.value.items)
+        assertNull(DownloadsStorage.loadPayload())
+
+        // Nor does it take the place of the next account's.
+        assertEquals(DownloadEnqueueResult.Started, enqueue(DownloadsRepository.ticket()))
+        assertNull(enqueue(account), "accepted")
+        assertEquals(listOf(false), transfers.map { it.cancelled })
+        assertEquals(1, DownloadsRepository.uiState.value.items.size)
+    }
+
+    @Test
+    fun aDownloadRemovedWhileItIsResumedIsNotStarted() {
+        start("a")
+        DownloadsRepository.pauseDownload("a")
+        val lock = DownloadsRepository.javaClass.getDeclaredField("lock").apply { isAccessible = true }.get(DownloadsRepository)
+        val resume = thread(start = false) { DownloadsRepository.resumeDownload("a") }
+        synchronized(lock) {
+            resume.start()
+            // It has found the item and waits to put it back on the list.
+            while (resume.state != Thread.State.BLOCKED) Thread.sleep(5)
+            DownloadsRepository.cancelDownload("a")
+        }
+        resume.join()
+        assertEquals(1, transfers.size, "started again")
+        assertEquals(emptyList(), DownloadsRepository.uiState.value.items)
+    }
+
+    @Test
+    fun aRunningTransferLeavesNoFile() {
+        DownloadsRepository.starter = realStarter
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.executor = Executors.newCachedThreadPool()
+        server.createContext("/a.mkv") { exchange ->
+            exchange.sendResponseHeaders(200, 1_000_000_000L)
+            runCatching {
+                val part = ByteArray(16_384)
+                while (true) {
+                    exchange.responseBody.write(part)
+                    exchange.responseBody.flush()
+                    Thread.sleep(1)
+                }
+            }
+            exchange.close()
+        }
+        server.start()
+        try {
+            save(listOf("a"), "http://127.0.0.1:${server.address.port}/a.mkv")
+            DownloadsRepository.resumeDownload("a")
+            val folder = DesktopStorage.rootDir.resolve("downloads").toFile()
+            val ends = System.nanoTime() + 30_000_000_000L
+            while (folder.listFiles().orEmpty().none { it.length() > 0 } && System.nanoTime() < ends) Thread.sleep(10)
+            assertEquals(1, folder.listFiles().orEmpty().size, "nothing was downloaded")
+            LocalAccountDataCleaner.wipe()
+            assertEquals(emptyList(), folder.listFiles().orEmpty().map { it.name })
+            Thread.sleep(500)
+            assertEquals(emptyList(), folder.listFiles().orEmpty().map { it.name })
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    private fun enqueue(account: Long) = DownloadsRepository.enqueueFromStream(
+        contentType = "movie",
+        videoId = "tt1",
+        parentMetaId = "tt1",
+        parentMetaType = "movie",
+        title = "T",
+        logo = null,
+        poster = null,
+        background = null,
+        seasonNumber = null,
+        episodeNumber = null,
+        episodeTitle = null,
+        episodeThumbnail = null,
+        stream = StreamItem(url = "https://one.example/a.mkv", addonName = "A", addonId = "a"),
+        account = account,
+    )
+
     private fun start(vararg ids: String) {
+        save(ids.toList(), "https://one.example/a.mkv")
+        ids.forEach(DownloadsRepository::resumeDownload)
+        assertEquals(ids.size, transfers.size)
+    }
+
+    private fun save(ids: List<String>, url: String) {
         DownloadsStorage.savePayload(
             ids.joinToString(",", """{"items":[""", "]}") { id ->
                 """{"id":"$id","contentType":"movie","parentMetaId":"tt$id","parentMetaType":"movie","videoId":"tt$id",
-                "title":"T","streamTitle":"S","providerName":"P","sourceUrl":"https://one.example/a.mkv",
+                "title":"T","streamTitle":"S","providerName":"P","sourceUrl":"$url",
                 "fileName":"$id.mkv","status":"Paused","createdAtEpochMs":1,"updatedAtEpochMs":1}"""
             },
         )
         DownloadsRepository.onProfileChanged()
-        ids.forEach(DownloadsRepository::resumeDownload)
-        assertEquals(ids.size, transfers.size)
     }
 }

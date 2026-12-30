@@ -1,5 +1,6 @@
 package com.nuvio.app.features.playback.classification
 
+import com.nuvio.app.core.sync.AccountWrites
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -66,12 +67,23 @@ class AnimationToggleRepository(
     /** Replays the profile ledger once; safe to call repeatedly. */
     suspend fun load(profileId: String) = loadMutex.withLock {
         if (synchronized(lock) { profileId in explicitByProfile }) return@withLock
+        val account = AccountWrites.ticket()
         val replay = ledger.replay(profileId)
-        synchronized(lock) {
-            explicitByProfile[profileId] = replay.latest.mapValues { it.value.animation }
-            ledgerErrors[profileId] = replay.error
+        AccountWrites.write(account) {
+            synchronized(lock) {
+                explicitByProfile[profileId] = replay.latest.mapValues { it.value.animation }
+                ledgerErrors[profileId] = replay.error
+            }
+            refreshProfile(profileId)
         }
-        refreshProfile(profileId)
+        Unit
+    }
+
+    /** After a sign-out: the next account has the same profile numbers. */
+    fun clearLocalState(): Unit = synchronized(lock) {
+        explicitByProfile.clear()
+        ledgerErrors.clear()
+        flows.clear()
     }
 
     /**
@@ -85,13 +97,20 @@ class AnimationToggleRepository(
         return flow.asStateFlow()
     }
 
-    fun observeFacts(profileId: String, title: CanonicalTitle, facts: TitleFacts) {
-        val previous = factsStore.load(profileId, title)
-        val merged = facts.mergedWithPrevious(previous?.facts)
-        if (previous == null || previous.facts != merged) {
-            val initial = previous?.initialSuggestedValue
-                ?: ContentClassifier.evaluate(merged, ruleSet().rules).suggestedAnimationToggle
-            factsStore.save(profileId, title, ObservedTitleFacts(merged, initial))
+    fun observeFacts(
+        profileId: String,
+        title: CanonicalTitle,
+        facts: TitleFacts,
+        account: Long = AccountWrites.ticket(),
+    ) {
+        AccountWrites.write(account) {
+            val previous = factsStore.load(profileId, title)
+            val merged = facts.mergedWithPrevious(previous?.facts)
+            if (previous == null || previous.facts != merged) {
+                val initial = previous?.initialSuggestedValue
+                    ?: ContentClassifier.evaluate(merged, ruleSet().rules).suggestedAnimationToggle
+                factsStore.save(profileId, title, ObservedTitleFacts(merged, initial))
+            }
         }
         synchronized(lock) { flows[flowKey(profileId, title)] }?.let { it.value = computeState(profileId, title) }
     }
@@ -107,9 +126,10 @@ class AnimationToggleRepository(
         value: Boolean,
         surface: AnimationToggleSurface,
         facts: TitleFacts? = null,
+        account: Long = AccountWrites.ticket(),
     ): Result<Unit> {
         load(profileId)
-        if (facts != null) observeFacts(profileId, title, facts)
+        if (facts != null) observeFacts(profileId, title, facts, account)
         return writeMutex.withLock {
             val previous = synchronized(lock) { explicitByProfile[profileId]?.get(title.key) }
             val observed = factsStore.load(profileId, title)
@@ -141,14 +161,18 @@ class AnimationToggleRepository(
                     studios = normalized?.studios.orEmpty().sorted(),
                 ),
             )
-            val outcome = runCatching { ledger.append(event) }
-            outcome.onSuccess {
-                synchronized(lock) {
-                    explicitByProfile[profileId] = explicitByProfile[profileId].orEmpty() + (title.key to value)
+            val outcome = runCatching { ledger.append(event, account) }
+            val writeError = outcome.exceptionOrNull()?.let { "Could not save Animation choice: ${it.message}" }
+            AccountWrites.write(account) {
+                outcome.onSuccess {
+                    synchronized(lock) {
+                        explicitByProfile[profileId] = explicitByProfile[profileId].orEmpty() + (title.key to value)
+                    }
+                }
+                flowFor(profileId, title).update {
+                    computeState(profileId, title).let { state -> state.copy(error = writeError ?: state.error) }
                 }
             }
-            val writeError = outcome.exceptionOrNull()?.let { "Could not save Animation choice: ${it.message}" }
-            flowFor(profileId, title).update { computeState(profileId, title).let { state -> state.copy(error = writeError ?: state.error) } }
             outcome
         }
     }

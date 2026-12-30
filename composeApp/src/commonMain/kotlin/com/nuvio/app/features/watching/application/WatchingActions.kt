@@ -1,6 +1,7 @@
 package com.nuvio.app.features.watching.application
 
 import com.nuvio.app.core.media.isEpisodicType
+import com.nuvio.app.core.sync.AccountWrites
 import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.details.MetaDetailsRepository
 import com.nuvio.app.features.details.MetaVideo
@@ -32,11 +33,16 @@ object WatchingActions {
             return
         }
 
+        val account = AccountWrites.ticket()
         val isCurrentlyWatched = WatchedRepository.isWatched(
             id = preview.id,
             type = preview.type,
         ) || WatchedRepository.isFullyWatchedSeries(id = preview.id, type = preview.type)
         val meta = MetaDetailsRepository.fetch(type = preview.type, id = preview.id)
+        AccountWrites.write(account) { applyPosterToggle(preview, meta, isCurrentlyWatched) }
+    }
+
+    private fun applyPosterToggle(preview: MetaPreview, meta: MetaDetails?, isCurrentlyWatched: Boolean) {
         if (meta == null) {
             if (isCurrentlyWatched) {
                 WatchedRepository.unmarkWatched(preview.toWatchedItem(markedAtEpochMs = 0L))
@@ -141,21 +147,21 @@ object WatchingActions {
     fun reconcileSeriesWatchedState(
         meta: MetaDetails,
         todayIsoDate: String = CurrentDateProvider.todayIsoDate(),
+        account: Long = AccountWrites.ticket(),
     ) {
         if (!meta.type.isEpisodicType()) return
 
-        WatchedRepository.reconcileSeriesWatchedState(
-            meta = meta,
-            todayIsoDate = todayIsoDate,
-            isEpisodeCompleted = { episode ->
-                WatchProgressRepository.progressForVideo(
-                    videoId = meta.episodePlaybackId(episode),
-                    parentMetaId = meta.id,
-                    seasonNumber = episode.season,
-                    episodeNumber = episode.episode,
-                )?.isCompleted == true
-            },
-        )
+        val isCompleted = { episode: MetaVideo ->
+            WatchProgressRepository.progressForVideo(
+                videoId = meta.episodePlaybackId(episode),
+                parentMetaId = meta.id,
+                seasonNumber = episode.season,
+                episodeNumber = episode.episode,
+            )?.isCompleted == true
+        }
+        AccountWrites.write(account) {
+            WatchedRepository.reconcileSeriesWatchedState(meta, todayIsoDate, isEpisodeCompleted = isCompleted)
+        }
     }
 
     fun onProgressEntryUpdated(entry: WatchProgressEntry, syncRemote: Boolean = true) {
@@ -173,6 +179,7 @@ object WatchingActions {
         WatchedRepository.markWatchedFromPlaybackCompletion(watchedItem, syncRemote = syncRemote)
 
         if (!syncRemote || !entry.isEpisode) return
+        val account = AccountWrites.ticket()
         actionScope.launch {
             val meta = runCatching {
                 MetaDetailsRepository.fetch(
@@ -181,12 +188,13 @@ object WatchingActions {
                 )
             }.getOrNull() ?: return@launch
 
-            reconcileSeriesWatchedState(meta = meta)
+            reconcileSeriesWatchedState(meta = meta, account = account)
         }
     }
 
     fun markContinueWatchingWatched(item: ContinueWatchingItem) {
         if (!item.canMarkWatched()) return
+        val account = AccountWrites.ticket()
         WatchedRepository.markWatched(item.toWatchedItem())
         WatchProgressRepository.clearProgress(
             videoId = item.videoId,
@@ -195,7 +203,7 @@ object WatchingActions {
         if (!item.parentMetaType.isEpisodicType()) return
         actionScope.launch {
             MetaDetailsRepository.fetch(type = item.parentMetaType, id = item.parentMetaId)
-                ?.let { meta -> reconcileSeriesWatchedState(meta) }
+                ?.let { meta -> reconcileSeriesWatchedState(meta, account = account) }
         }
     }
 

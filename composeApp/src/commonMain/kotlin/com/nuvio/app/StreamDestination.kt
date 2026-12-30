@@ -20,6 +20,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
+import com.nuvio.app.core.sync.AccountWrites
 import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.core.ui.nuvio
@@ -79,7 +80,7 @@ internal fun StreamDestination(
     route: StreamRoute,
     navController: NuvioNavigator,
     p2pEnabled: Boolean,
-    openExternalPlayback: suspend (PlayerLaunch) -> Boolean,
+    openExternalPlayback: suspend (PlayerLaunch, Long) -> Boolean,
     openExternalStreamUrl: (String) -> Boolean,
     onLandscapeLoadingChanged: (Boolean) -> Unit,
 ) {
@@ -95,6 +96,7 @@ internal fun StreamDestination(
     }
     val pauseDescription = launch.pauseDescription
     val streamRouteScope = rememberCoroutineScope()
+    val account = remember(route.launchId) { AccountWrites.ticket() }
     var autoPlayNavigationStarted by remember(route.launchId) { mutableStateOf(false) }
     var resolvingDebridStream by rememberSaveable(route.launchId) { mutableStateOf(false) }
     var resolvingYouTubeStream by rememberSaveable(route.launchId) { mutableStateOf(false) }
@@ -199,6 +201,7 @@ internal fun StreamDestination(
                 episode = launch.episodeNumber,
             )
             StreamLinkCacheRepository.save(
+                account = account,
                 contentKey = cacheKey,
                 url = "",
                 streamName = stream.streamLabel,
@@ -344,7 +347,7 @@ internal fun StreamDestination(
                     reuseNavigated = false
                     return@launch
                 }
-                UsenetPlayback.rememberForReuse(cacheKey, restored, resolveLaunchContentLanguage(cached.contentLanguage))
+                UsenetPlayback.rememberForReuse(cacheKey, restored, resolveLaunchContentLanguage(cached.contentLanguage), account)
                 val playerLaunch = PlayerLaunch(
                     profileId = launch.profileId,
                     title = launch.title,
@@ -379,7 +382,7 @@ internal fun StreamDestination(
                     sourceAutoSelected = true,
                 )
                 if (playerSettings.externalPlayerEnabled) {
-                    openExternalPlayback(playerLaunch)
+                    openExternalPlayback(playerLaunch, account)
                     StreamsRepository.cancelLoading()
                     StreamsRepository.setOverlayVisible(false)
                     return@launch
@@ -477,7 +480,7 @@ internal fun StreamDestination(
             if (externalPlayerSupported && playerSettings.externalPlayerEnabled && cached.clearKeys == null &&
                 playerSettings.canOpenExternally(playerLaunch.sourceHeaders)
             ) {
-                openExternalPlayback(playerLaunch)
+                openExternalPlayback(playerLaunch, account)
                 StreamsRepository.cancelLoading()
                 StreamsRepository.setOverlayVisible(false)
                 reuseNavigated = true
@@ -632,7 +635,7 @@ internal fun StreamDestination(
                 season = launch.seasonNumber,
                 episode = launch.episodeNumber,
             )
-            UsenetPlayback.rememberForReuse(cacheKey, selectedStream, resolveLaunchContentLanguage())
+            UsenetPlayback.rememberForReuse(cacheKey, selectedStream, resolveLaunchContentLanguage(), account)
         }
         if (playerSettings.streamReuseLastLinkEnabled && stream.serverTarget == null && !UsenetPlayback.isEngineUrl(sourceUrl)) {
             val cacheKey = StreamLinkCacheRepository.contentKey(
@@ -643,6 +646,7 @@ internal fun StreamDestination(
                 episode = launch.episodeNumber,
             )
             StreamLinkCacheRepository.save(
+                account = account,
                 contentKey = cacheKey,
                 url = sourceUrl,
                 streamName = stream.streamLabel,
@@ -699,7 +703,7 @@ internal fun StreamDestination(
         if (externalPlayerSupported && playerSettings.externalPlayerEnabled && stream.serverTarget == null &&
             stream.behaviorHints.clearKeys == null && playerSettings.canOpenExternally(playerLaunch.sourceHeaders)
         ) {
-            openExternalPlayback(playerLaunch)
+            openExternalPlayback(playerLaunch, account)
             StreamsRepository.consumeAutoPlay()
             StreamsRepository.cancelLoading()
             return@LaunchedEffect
@@ -760,7 +764,7 @@ internal fun StreamDestination(
                                 season = launch.seasonNumber,
                                 episode = launch.episodeNumber,
                             )
-                            UsenetPlayback.rememberForReuse(cacheKey, session.current, resolveLaunchContentLanguage())
+                            UsenetPlayback.rememberForReuse(cacheKey, session.current, resolveLaunchContentLanguage(), account)
                         }
                     }
                 } catch (cancelled: CancellationException) {
@@ -892,6 +896,7 @@ internal fun StreamDestination(
                 episode = launch.episodeNumber,
             )
             StreamLinkCacheRepository.save(
+                account = account,
                 contentKey = cacheKey,
                 url = sourceUrl,
                 streamName = stream.streamLabel,
@@ -951,7 +956,7 @@ internal fun StreamDestination(
             playerSettings.canOpenExternally(playerLaunch.sourceHeaders)
         ) {
             streamRouteScope.launch {
-                openExternalPlayback(playerLaunch)
+                openExternalPlayback(playerLaunch, account)
                 StreamsRepository.cancelLoading()
             }
             return

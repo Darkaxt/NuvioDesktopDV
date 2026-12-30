@@ -31,8 +31,8 @@ suspend fun resolveWatchedBadgesBulk(
     watchedItems: List<WatchedItem>,
     progressEntries: List<WatchProgressEntry>,
     todayIsoDate: String = CurrentDateProvider.todayIsoDate(),
+    account: Long = AccountWrites.ticket(),
 ): Boolean = withContext(Dispatchers.Default) {
-    val account = AccountWrites.ticket()
     val completedProgressVideoIds = progressEntries
         .asSequence()
         .filter { entry -> entry.isEffectivelyCompleted }
@@ -98,15 +98,16 @@ suspend fun resolveWatchedBadgesBulk(
     }.awaitAll()
     val resolvedStates = resolutions.filterNotNull().toMap(linkedMapOf())
 
-    AccountWrites.write(account) { WatchedRepository.updateFullyWatchedSeriesStates(resolvedStates) }
-        ?: return@withContext false
+    AccountWrites.write(account) {
+        WatchedRepository.updateFullyWatchedSeriesStates(resolvedStates)
+        expandFullyWatchedWithSiblings()
+    } ?: return@withContext false
     log.i { "Bulk badge resolution complete: resolved ${resolutions.count { it != null }}/${touchedSeriesIds.size}" }
 
-    expandFullyWatchedWithSiblings()
     resolutions.count { it != null } == touchedSeriesIds.size
 }
 
-fun expandFullyWatchedWithSiblings() {
+private fun expandFullyWatchedWithSiblings() {
     val siblingMap = getActiveProviderSiblingMap()
     if (siblingMap.isEmpty()) {
         WatchedRepository.setExpandedFullyWatchedSeriesKeys(emptySet())

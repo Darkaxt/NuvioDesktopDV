@@ -1,6 +1,7 @@
 package com.nuvio.app.features.trakt
 
 import co.touchlab.kermit.Logger
+import com.nuvio.app.core.sync.AccountWrites
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.tracking.TrackingProfileStore
 import com.nuvio.app.features.tracking.TrackingProviderId
@@ -279,8 +280,8 @@ internal object TraktSyncRepository : TrackingProfileStore {
         profileId == activeProfileId() && generation == profileGeneration
 
     /** Under the lock of a switch and of a deletion, so nothing late brings back a deleted profile's data. */
-    private inline fun ifCurrent(profileId: Int, generation: Long, block: () -> Unit) = synchronized(loadLock) {
-        if (isCurrent(profileId, generation)) block()
+    private inline fun ifCurrent(profileId: Int, generation: Long, crossinline block: () -> Unit) {
+        AccountWrites.write { synchronized(loadLock) { if (isCurrent(profileId, generation)) block() } }
     }
 
     private suspend fun buildProjection(snapshot: TraktSyncSnapshot): TraktSnapshotProjection =

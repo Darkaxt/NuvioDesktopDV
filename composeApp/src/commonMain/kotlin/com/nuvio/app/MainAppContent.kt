@@ -52,6 +52,7 @@ import androidx.navigation3.ui.LocalNavAnimatedContentScope
 import androidx.navigation3.ui.NavDisplay
 import androidx.navigationevent.DirectNavigationEventInput
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
+import com.nuvio.app.core.sync.AccountWrites
 import com.nuvio.app.features.simkl.SimklSyncRepository
 import com.nuvio.app.features.simkl.SimklMutationRepository
 import com.nuvio.app.features.simkl.activeRewatchSessionId
@@ -203,6 +204,7 @@ import com.nuvio.app.features.watching.application.canMarkWatched
 import com.nuvio.app.features.watchprogress.ContinueWatchingItem
 import com.nuvio.app.features.watchprogress.ContinueWatchingPreferencesRepository
 import com.nuvio.app.features.watchprogress.ResumePromptRepository
+import com.nuvio.app.features.watchprogress.WatchProgressPlaybackSession
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
 import com.nuvio.app.features.watchprogress.WatchProgressSourceCoordinator
 import com.nuvio.app.features.watchprogress.continueWatchingItemKey
@@ -447,13 +449,14 @@ internal fun MainAppContent(
             .map { state -> buildAddonCatalogRefreshSignature(state.addons) }
             .distinctUntilChanged()
             .collectLatest {
+                val account = AccountWrites.ticket()
                 val enabledAddons = AddonRepository.uiState.value.addons.enabledAddons()
                 if (enabledAddons.isWaitingForFirstEnabledManifest()) return@collectLatest
                 val definitions = withContext(Dispatchers.Default) {
                     buildHomeCatalogDefinitions(enabledAddons)
                 }
-                HomeCatalogSettingsRepository.syncCatalogs(enabledAddons, definitions)
-                HomeRepository.refresh(enabledAddons, definitions = definitions)
+                HomeCatalogSettingsRepository.syncCatalogs(enabledAddons, definitions, account)
+                AccountWrites.write(account) { HomeRepository.refresh(enabledAddons, definitions = definitions) }
             }
     }
 
@@ -753,6 +756,8 @@ internal fun MainAppContent(
     }
     var resumePromptItem by remember { mutableStateOf<ContinueWatchingItem?>(null) }
     var lastExternalPlayerLaunch by remember { mutableStateOf<PlayerLaunch?>(null) }
+    // Made when the player starts, so that it belongs to the account that started it.
+    var lastExternalSession by remember { mutableStateOf<WatchProgressPlaybackSession?>(null) }
     var lastExternalContentEndSeconds by remember { mutableStateOf<Double?>(null) }
     val activePlaybackProfileId = activeProfileIndex ?: ProfileRepository.activeProfileId
     PreloadAnimationToggles(activePlaybackProfileId)
@@ -760,7 +765,7 @@ internal fun MainAppContent(
         // Back from the external player: nothing plays its Usenet session any more.
         UsenetPlayback.release(lastExternalPlayerLaunch?.sourceUrl)
         if (result != null) {
-            val fallbackSession = lastExternalPlayerLaunch?.externalPlaybackSession()
+            val fallbackSession = lastExternalSession
             coroutineScope.launch {
                 recordExternalPlaybackProgress(
                     result = result,
@@ -873,17 +878,18 @@ internal fun MainAppContent(
             }
         }
 
-        suspend fun openExternalPlayback(launch: PlayerLaunch): Boolean {
+        suspend fun openExternalPlayback(launch: PlayerLaunch, account: Long = AccountWrites.ticket()): Boolean {
             if (!externalPlayerSupported) return false
 
             lastExternalPlayerLaunch = launch
+            lastExternalSession = launch.externalPlaybackSession(account)
 
             val bingeGroup = launch.bingeGroup
             if (bingeGroup != null && launch.parentMetaId.isNotBlank()) {
-                BingeGroupCacheRepository.save(launch.parentMetaId, bingeGroup)
+                AccountWrites.write(account) { BingeGroupCacheRepository.save(launch.parentMetaId, bingeGroup) }
             }
 
-            val baseRequest = launch.toExternalPlayerPlaybackRequest()
+            val baseRequest = launch.toExternalPlayerPlaybackRequest(account)
             val shouldForwardSubtitles = playerSettingsUiState.externalPlayerForwardSubtitles &&
                 !playerSettingsUiState.preferredSubtitleLanguage.equals(SubtitleLanguageOption.NONE, ignoreCase = true)
             val shouldSendSkipSegments = playerSettingsUiState.externalPlayerSendSkipSegments
@@ -991,6 +997,7 @@ internal fun MainAppContent(
             resumeProgressFraction: Float? = null,
             startFromBeginning: Boolean = false,
         ): Boolean {
+            val account = AccountWrites.ticket()
             return when (
                 val resolved = CloudLibraryRepository.resolvePlayback(
                     item = item,
@@ -1018,7 +1025,7 @@ internal fun MainAppContent(
                         initialProgressFraction = if (startFromBeginning) null else resumeProgressFraction,
                     )
                     if (externalPlayerSupported && playerSettingsUiState.externalPlayerEnabled) {
-                        openExternalPlayback(playerLaunch)
+                        openExternalPlayback(playerLaunch, account)
                         true
                     } else {
                         val launchId = PlayerLaunchStore.put(playerLaunch)
@@ -1834,6 +1841,7 @@ internal fun MainAppContent(
                         externalPlayerFailedText = externalPlayerFailedText,
                         onExternalPlayerLaunch = { launch, contentEndSeconds ->
                             lastExternalPlayerLaunch = launch
+                            lastExternalSession = launch.externalPlaybackSession()
                             lastExternalContentEndSeconds = contentEndSeconds
                         },
                         launchExternalPlayer = launchExternalPlayer,
