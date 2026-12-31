@@ -61,7 +61,6 @@ private const val WATCH_PROGRESS_METADATA_RETRY_BASE_DELAY_MS = 750L
 private const val WATCH_PROGRESS_DELTA_PAGE_SIZE = 900
 private const val WATCH_PROGRESS_DELTA_OPERATION_UPSERT = "upsert"
 private const val WATCH_PROGRESS_DELTA_OPERATION_DELETE = "delete"
-private const val WATCH_PROGRESS_REMOTE_WRITE_DEDUP_WINDOW_MS = 5_000L
 
 private data class RemoteMetadataResolutionResult(
     val key: WatchProgressMetadataKey,
@@ -200,54 +199,6 @@ internal data class WatchProgressDeltaDecision(
     val updatedEntry: WatchProgressEntry? = null,
     val clearsDirtyProgress: Boolean = false,
 )
-
-private data class RemoteProgressWriteKey(
-    val profileId: Int,
-    val progressKey: String,
-)
-
-private data class RemoteProgressWrite(
-    val entry: WatchProgressEntry,
-    val sentAtEpochMs: Long,
-)
-
-internal class RemoteProgressWriteDeduplicator(
-    private val windowMs: Long = WATCH_PROGRESS_REMOTE_WRITE_DEDUP_WINDOW_MS,
-) {
-    private val lock = SynchronizedObject()
-    private val recentWrites = mutableMapOf<RemoteProgressWriteKey, RemoteProgressWrite>()
-
-    fun shouldSend(
-        profileId: Int,
-        entry: WatchProgressEntry,
-        nowEpochMs: Long,
-    ): Boolean = synchronized(lock) {
-        recentWrites.entries.removeAll { (_, write) ->
-            val elapsedMs = nowEpochMs - write.sentAtEpochMs
-            elapsedMs < 0L || elapsedMs >= windowMs
-        }
-        val key = RemoteProgressWriteKey(
-            profileId = profileId,
-            progressKey = entry.resolvedProgressKey(),
-        )
-        val normalizedEntry = entry.copy(lastUpdatedEpochMs = 0L)
-        val previous = recentWrites[key]
-        if (previous?.entry == normalizedEntry) {
-            return@synchronized false
-        }
-        recentWrites[key] = RemoteProgressWrite(
-            entry = normalizedEntry,
-            sentAtEpochMs = nowEpochMs,
-        )
-        true
-    }
-
-    fun clear() {
-        synchronized(lock) {
-            recentWrites.clear()
-        }
-    }
-}
 
 object WatchProgressRepository {
     private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)

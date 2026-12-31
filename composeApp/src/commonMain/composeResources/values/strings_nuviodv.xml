@@ -152,4 +152,18 @@
     <string name="enhancement_performance_gpu">graphics %1$s of %2$s ms per frame</string>
     <string name="enhancement_performance_waiting">Measured while the video plays</string>
     <string name="enhancement_settings_desc">The same choices as in the player\'s Enhancements menu. Auto uses what is recommended for the video.</string>
+    <string name="byparr_title">Byparr</string>
+    <string name="byparr_description">Optional device-local relay for public metadata pages. Account, playback and add-on requests never use it.</string>
+    <string name="byparr_address">Byparr address (HTTP or HTTPS)</string>
+    <string name="byparr_invalid">Enter a valid HTTP or HTTPS service address without credentials, query or fragment.</string>
+    <string name="byparr_remove">Remove</string>
+    <string name="byparr_test">Test</string>
+    <string name="byparr_testing">Checking Byparr…</string>
+    <string name="byparr_ready">Byparr is ready.</string>
+    <string name="byparr_unavailable">Byparr is unavailable.</string>
+    <string name="byparr_not_configured">No Byparr address configured.</string>
+    <string name="byparr_timeout">Byparr connection timed out.</string>
+    <string name="byparr_unreachable">Could not connect to Byparr.</string>
+    <string name="byparr_wrong_service">The service did not return a valid Byparr readiness response.</string>
+    <string name="byparr_save_failed">Could not save Byparr settings. The previous address is unchanged.</string>
 </resources>

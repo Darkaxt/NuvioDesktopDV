@@ -80,6 +80,7 @@ internal fun LazyListScope.advancedSettingsContent(
     isTablet: Boolean,
     rememberLastProfileEnabled: Boolean,
 ) {
+    item { ByparrSettings(isTablet) }
     if (DesktopTraySettings.isSupported) {
         item {
             val closeToTray by remember { DesktopTraySettings.closeToTray }.collectAsStateWithLifecycle()

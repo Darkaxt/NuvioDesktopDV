@@ -15,6 +15,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
@@ -69,15 +70,20 @@ internal class CommentsRepositoryImpl(
         page: Int = 1,
         forceRefresh: Boolean = false,
         profileId: Int = activeProfileId(),
+        onPartial: (List<TraktCommentReview>) -> Unit = {},
     ): TraktCommentsPage {
         if (!AnimeIdResolver.isAnimeCandidate(meta)) return getTraktOnlyPage(meta, page, forceRefresh)
 
         // Every page of MyAnimeList is tried once before one that failed is asked again by a retry.
         val malFailures = linkedMapOf<MalPage, Throwable>()
-        var result = getCombinedPage(meta, page, forceRefresh, profileId, malFailures)
+        val publish: suspend (List<TraktCommentReview>) -> Unit = { items ->
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            if (profileId == activeProfileId()) onPartial(items)
+        }
+        var result = getCombinedPage(meta, page, forceRefresh, profileId, malFailures, publish)
         // A page can end with nothing found while seasons are left. The title page would take that for "no reviews".
         while (result.items.isEmpty() && result.currentPage < result.pageCount && profileId == activeProfileId()) {
-            val next = getCombinedPage(meta, result.currentPage + 1, forceRefresh = false, profileId, malFailures)
+            val next = getCombinedPage(meta, result.currentPage + 1, forceRefresh = false, profileId, malFailures, publish)
             if (next.currentPage <= result.currentPage) break
             result = next
         }
@@ -107,6 +113,7 @@ internal class CommentsRepositoryImpl(
         forceRefresh: Boolean,
         profileId: Int,
         malFailures: MutableMap<MalPage, Throwable>,
+        publish: suspend (List<TraktCommentReview>) -> Unit,
     ): TraktCommentsPage {
         val traktConnected = isTraktConnected()
         // A number that became known since can rule out what was found without it.
@@ -121,7 +128,7 @@ internal class CommentsRepositoryImpl(
         }
         val start = knownStart ?: SourceCursors(traktNextPage = if (traktConnected) 1 else null)
 
-        val outcome = fetchAnimeCombined(meta, page, forceRefresh, start, malFailures)
+        val outcome = fetchAnimeCombined(meta, page, forceRefresh, start, malFailures, publish)
 
         // Do not store results under a profile that is no longer active.
         if (profileId == activeProfileId()) {
@@ -154,6 +161,7 @@ internal class CommentsRepositoryImpl(
         forceRefresh: Boolean,
         cursors: SourceCursors,
         malFailures: MutableMap<MalPage, Throwable>,
+        publish: suspend (List<TraktCommentReview>) -> Unit,
     ): CombinedOutcome = coroutineScope {
         val hasDirectTraktId = TraktCommentsRepository.resolveDirectPathId(meta) != null ||
             (AnimeIdResolver.knownIds(meta).tmdb != null && TraktCommentsRepository.resolveTmdbCandidate(meta) != null)
@@ -188,6 +196,7 @@ internal class CommentsRepositoryImpl(
         val malPending = cursors.malPending
             ?: lookup.ids.malIds.map { MalPage(it) }.takeIf { it.isNotEmpty() || lookup.error == null }
         val malResult = if (malUsed && !malPending.isNullOrEmpty()) {
+            if (combined.isNotEmpty()) publish(combined.distinctBy { it.uniqueKey })
             fetchMyAnimeListPart(malPending, lookup.ids.fallbackSeasonLabelsByMalId() + seasonTitles, malFailures)
         } else {
             null
@@ -380,11 +389,13 @@ object CommentsRepository {
         page: Int = 1,
         forceRefresh: Boolean = false,
         profileId: Int = ProfileRepository.activeProfileId,
+        onPartial: (List<TraktCommentReview>) -> Unit = {},
     ): TraktCommentsPage = impl.getCommentsPage(
         meta = meta,
         page = page,
         forceRefresh = forceRefresh,
         profileId = profileId,
+        onPartial = onPartial,
     )
 
     suspend fun clearCache() = impl.clearCache()
