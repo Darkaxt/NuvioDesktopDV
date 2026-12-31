@@ -40,3 +40,8 @@ not only against the request that started it. Collected on 29 December 2026 from
   autotranslation."
 - 30 December 2026: "As far as I can tell, your sign-out issues fall directly under the deferral category. I don't see at any point that
   they are blockers of any type."
+
+**How far the apps move from the original**
+- 31 December 2026, asked whether to fix less and drop planned work: "We will keep it the way it is now". Of the ways to lower the
+  maintenance he chose one: "When an update touches a file we changed, take their version wherever it already solves the problem."
+  And: "going to a worse version makes little sense to me".

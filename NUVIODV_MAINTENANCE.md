@@ -34,6 +34,8 @@ Files that upstream also edits stay as close to upstream's text as possible: eve
 
 ## Merging upstream
 
+**Theirs wherever it is as good.** When an update touches a file we changed, compare both versions of our change first. Where upstream now solves the same problem at least as well, take theirs and drop our version, with its extra tests and files. Keep ours only where the user would lose something: a fixed fault comes back, or a feature or choice goes. Name in the merge commit what was dropped, and close or correct its documentation. This lowers the maintenance; it is not a reason to give up our improvements (owner, 31 December 2026).
+
 Keep these:
 
 - NuvioDV identity and RPDB, including the lookup by IMDb number first (`features/rpdb/RpdbImdbIds.kt`, the same file as in the mobile app). RPDB matches some new TMDB titles to another show.
