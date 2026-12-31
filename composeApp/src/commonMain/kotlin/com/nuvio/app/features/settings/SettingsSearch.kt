@@ -431,6 +431,15 @@ internal fun settingsSearchEntries(
     )
     addRow(
         page = SettingsPage.Advanced,
+        key = "byparr",
+        title = stringResource(Res.string.byparr_title),
+        description = stringResource(Res.string.byparr_description),
+        pageLabel = advancedPage,
+        section = stringResource(Res.string.byparr_title),
+        category = advancedCategory,
+    )
+    addRow(
+        page = SettingsPage.Advanced,
         key = "remember-last-profile",
         title = stringResource(Res.string.settings_advanced_remember_last_profile),
         description = stringResource(Res.string.settings_advanced_remember_last_profile_description),

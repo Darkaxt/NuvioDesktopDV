@@ -77,6 +77,7 @@ internal actual object PlatformLocalAccountDataCleaner {
 
     /** What belongs to the device, with the reason. */
     internal val staysOnTheDevice = mapOf(
+        "nuviodv_byparr" to "the optional relay address is set for this device, not a profile or account",
         "app_icon_settings" to "the launcher shows the icon, whoever is signed in",
         "nuvio_audio_sync_settings" to "how much this device may read and compute, for all profiles",
         "nuvio_download_live_notifications" to "the notifications of the downloads below",
