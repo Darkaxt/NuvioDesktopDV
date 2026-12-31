@@ -100,15 +100,52 @@ class ByparrClientTest {
         assertFalse(failure.message.orEmpty().contains(endpoint))
     }
 
+    @Test fun readinessDistinguishesSafeFailures() = runTest {
+        val offline = ByparrClient({ endpoint }) { _, _ -> error("private address $endpoint") }
+        assertEquals(ByparrReadiness.UNREACHABLE, offline.checkReady())
+        val slow = ByparrClient({ endpoint }) { _, _ -> delay(30_000); error("too late") }
+        assertEquals(ByparrReadiness.TIMED_OUT, slow.checkReady())
+        val connectTimeout = ByparrClient({ endpoint }) { _, _ -> throw ByparrNetworkTimeout() }
+        assertEquals(ByparrReadiness.TIMED_OUT, connectTimeout.checkReady())
+        val wrong = ByparrClient({ endpoint }) { url, _ -> PublicMetadataResponse(200, url, "not JSON") }
+        assertEquals(ByparrReadiness.WRONG_SERVICE, wrong.checkReady())
+        assertEquals(ByparrReadiness.NOT_CONFIGURED, ByparrClient({ null }) { _, _ -> error("unexpected") }.checkReady())
+    }
+
+    @Test fun matchingProviderRateLimitIsPreservedButServiceFailureIsNot() = runTest {
+        val limited = answer.replace("\"status\":200", "\"status\":429")
+            .replace("\"Content-Type\":\"text/html\"", "\"Retry-After\":\"30\"")
+        val client = ByparrClient({ endpoint }) { url, _ -> PublicMetadataResponse(200, url, limited) }
+        val response = client.render(page)
+        assertEquals(429, response.status)
+        assertEquals(mapOf("Retry-After" to "30"), response.headers)
+        val noDelay = ByparrClient({ endpoint }) { url, _ -> PublicMetadataResponse(200, url, limited.replace("30", "unknown")) }
+        assertEquals(emptyMap<String, String>(), noDelay.render(page).headers)
+        val wrongTitle = ByparrClient({ endpoint }) { url, _ -> PublicMetadataResponse(200, url, limited.replace("tt123", "tt456")) }
+        assertFailsWith<ByparrFailure> { wrongTitle.render(page) }
+        val relayLimited = ByparrClient({ endpoint }) { url, _ -> PublicMetadataResponse(429, url, limited) }
+        assertFailsWith<ByparrFailure> { relayLimited.render(page) }
+    }
+
+    @Test fun emptyRenderedDocumentIsRetryableFailure() = runTest {
+        for (body in listOf("", "   ")) {
+            val empty = answer.replace("<html>public text</html>", body)
+            val client = ByparrClient({ endpoint }) { url, _ -> PublicMetadataResponse(200, url, empty) }
+            assertFailsWith<ByparrFailure> { client.render(page) }
+        }
+        val populated = answer.replace("<html>public text</html>", "<html>No reviews</html>")
+        assertEquals(200, ByparrClient({ endpoint }) { url, _ -> PublicMetadataResponse(200, url, populated) }.render(page).status)
+    }
+
     @Test fun readinessAndCancellation() = runTest {
         val client = ByparrClient({ endpoint }) { url, body ->
             assertEquals("$endpoint/ready", url)
             assertNull(body)
             PublicMetadataResponse(200, url, """{"status":"ok","browser":{}}""")
         }
-        assertTrue(client.checkReady())
+        assertEquals(ByparrReadiness.READY, client.checkReady())
         val unavailable = ByparrClient({ endpoint }) { url, _ -> PublicMetadataResponse(302, url, "") }
-        assertFalse(unavailable.checkReady())
+        assertEquals(ByparrReadiness.WRONG_SERVICE, unavailable.checkReady())
         val canceled = ByparrClient({ endpoint }) { _, _ -> throw CancellationException("cancelled") }
         assertFailsWith<CancellationException> { canceled.render(page) }
         assertFailsWith<CancellationException> { canceled.checkReady() }

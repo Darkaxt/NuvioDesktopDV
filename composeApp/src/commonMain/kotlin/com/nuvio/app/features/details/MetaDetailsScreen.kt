@@ -173,7 +173,6 @@ import com.nuvio.app.features.tmdb.originalTmdbImageUrl
 import com.nuvio.app.features.trakt.TraktAuthRepository
 import com.nuvio.app.features.trakt.TraktCommentReview
 import com.nuvio.app.features.comments.AnimeIdResolver
-import com.nuvio.app.features.comments.CommentsRepository
 import com.nuvio.app.features.trakt.TraktCommentsSettings
 import com.nuvio.app.features.trakt.TraktConnectionMode
 import com.nuvio.app.features.simkl.SimklSyncRepository
@@ -421,26 +420,7 @@ fun MetaDetailsScreen(
             return@LaunchedEffect
         }
         if (!deferredMetaWorkAllowed) return@LaunchedEffect
-        val requestProfileId = shuffleProfileId
-        isCommentsLoading = true
-        commentsError = null
-        try {
-            val result = CommentsRepository.getCommentsPage(displayedMeta, page = 1, profileId = requestProfileId)
-            if (ProfileRepository.activeProfileId == requestProfileId) {
-                comments = result.items
-                commentsCurrentPage = result.currentPage
-                commentsPageCount = result.pageCount
-            }
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            if (ProfileRepository.activeProfileId == requestProfileId) {
-                commentsError = e.message ?: getString(Res.string.details_comments_load_failed)
-            }
-        }
-        if (ProfileRepository.activeProfileId == requestProfileId) {
-            isCommentsLoading = false
-        }
+        commentsState.loadPage(displayedMeta, page = 1, profileId = shuffleProfileId, replacePending = true)
     }
 
     LaunchedEffect(
@@ -1500,34 +1480,10 @@ fun MetaDetailsScreen(
                                         episodeListCurrentSeason = currentEpisodeListSeason,
                                         onEpisodeListSeasonSelect = { selectedEpisodeListSeason = it },
                                         onRetryComments = {
-                                            detailsScope.launch {
-                                                isCommentsLoading = true
-                                                commentsError = null
-                                                try {
-                                                    val result = CommentsRepository.getCommentsPage(meta, page = 1, forceRefresh = true)
-                                                    comments = result.items
-                                                    commentsCurrentPage = result.currentPage
-                                                    commentsPageCount = result.pageCount
-                                                } catch (e: Exception) {
-                                                    commentsError = e.message ?: getString(Res.string.details_comments_load_failed)
-                                                }
-                                                isCommentsLoading = false
-                                            }
+                                            detailsScope.launch { commentsState.loadPage(meta, 1, shuffleProfileId, forceRefresh = true) }
                                         },
                                         onLoadMoreComments = {
-                                            detailsScope.launch {
-                                                isCommentsLoadingMore = true
-                                                try {
-                                                    val nextPage = commentsCurrentPage + 1
-                                                    val result = CommentsRepository.getCommentsPage(meta, page = nextPage)
-                                                    val existingIds = comments.map { it.uniqueKey }.toSet()
-                                                    val newComments = result.items.filter { it.uniqueKey !in existingIds }
-                                                    comments = comments + newComments
-                                                    commentsCurrentPage = result.currentPage
-                                                    commentsPageCount = result.pageCount
-                                                } catch (_: Exception) { commentsPageCount = commentsCurrentPage }
-                                                isCommentsLoadingMore = false
-                                            }
+                                            detailsScope.launch { commentsState.loadPage(meta, commentsCurrentPage + 1, shuffleProfileId) }
                                         },
                                         onCommentClick = { review -> selectedComment = review },
                                         onTrailerClick = resolveTrailer,
@@ -1673,34 +1629,10 @@ fun MetaDetailsScreen(
                                         episodeListCurrentSeason = currentEpisodeListSeason,
                                         onEpisodeListSeasonSelect = { selectedEpisodeListSeason = it },
                                         onRetryComments = {
-                                            detailsScope.launch {
-                                                isCommentsLoading = true
-                                                commentsError = null
-                                                try {
-                                                    val result = CommentsRepository.getCommentsPage(meta, page = 1, forceRefresh = true)
-                                                    comments = result.items
-                                                    commentsCurrentPage = result.currentPage
-                                                    commentsPageCount = result.pageCount
-                                                } catch (e: Exception) {
-                                                    commentsError = e.message ?: getString(Res.string.details_comments_load_failed)
-                                                }
-                                                isCommentsLoading = false
-                                            }
+                                            detailsScope.launch { commentsState.loadPage(meta, 1, shuffleProfileId, forceRefresh = true) }
                                         },
                                         onLoadMoreComments = {
-                                            detailsScope.launch {
-                                                isCommentsLoadingMore = true
-                                                try {
-                                                    val nextPage = commentsCurrentPage + 1
-                                                    val result = CommentsRepository.getCommentsPage(meta, page = nextPage)
-                                                    val existingIds = comments.map { it.uniqueKey }.toSet()
-                                                    val newComments = result.items.filter { it.uniqueKey !in existingIds }
-                                                    comments = comments + newComments
-                                                    commentsCurrentPage = result.currentPage
-                                                    commentsPageCount = result.pageCount
-                                                } catch (_: Exception) { commentsPageCount = commentsCurrentPage }
-                                                isCommentsLoadingMore = false
-                                            }
+                                            detailsScope.launch { commentsState.loadPage(meta, commentsCurrentPage + 1, shuffleProfileId) }
                                         },
                                         onCommentClick = { review -> selectedComment = review },
                                         onTrailerClick = resolveTrailer,
@@ -2067,20 +1999,8 @@ fun MetaDetailsScreen(
                                     if (nextIndex < comments.size) {
                                         selectedComment = comments[nextIndex]
                                     }
-                                    if (nextIndex >= comments.size - 3 && commentsCurrentPage < commentsPageCount && !isCommentsLoadingMore) {
-                                        detailsScope.launch {
-                                            isCommentsLoadingMore = true
-                                            try {
-                                                val nextPage = commentsCurrentPage + 1
-                                                val result = CommentsRepository.getCommentsPage(meta, page = nextPage)
-                                                val existingIds = comments.map { it.uniqueKey }.toSet()
-                                                val newComments = result.items.filter { it.uniqueKey !in existingIds }
-                                                comments = comments + newComments
-                                                commentsCurrentPage = result.currentPage
-                                                commentsPageCount = result.pageCount
-                                            } catch (_: Exception) { commentsPageCount = commentsCurrentPage }
-                                            isCommentsLoadingMore = false
-                                        }
+                                    if (nextIndex >= comments.size - 3 && commentsCurrentPage < commentsPageCount && !isCommentsLoading && !isCommentsLoadingMore) {
+                                        detailsScope.launch { commentsState.loadPage(meta, commentsCurrentPage + 1, shuffleProfileId) }
                                     }
                                 },
                                 onDismiss = { selectedComment = null },

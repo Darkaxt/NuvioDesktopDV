@@ -161,4 +161,9 @@
     <string name="byparr_testing">Checking Byparr…</string>
     <string name="byparr_ready">Byparr is ready.</string>
     <string name="byparr_unavailable">Byparr is unavailable.</string>
+    <string name="byparr_not_configured">No Byparr address configured.</string>
+    <string name="byparr_timeout">Byparr connection timed out.</string>
+    <string name="byparr_unreachable">Could not connect to Byparr.</string>
+    <string name="byparr_wrong_service">The service did not return a valid Byparr readiness response.</string>
+    <string name="byparr_save_failed">Could not save Byparr settings. The previous address is unchanged.</string>
 </resources>

@@ -1,6 +1,9 @@
 package com.nuvio.app.core.network
 
 import io.ktor.client.plugins.timeout
+import io.ktor.client.plugins.HttpRequestTimeoutException
+import io.ktor.client.network.sockets.ConnectTimeoutException
+import io.ktor.client.network.sockets.SocketTimeoutException
 import io.ktor.client.request.header
 import io.ktor.client.request.prepareRequest
 import io.ktor.client.request.setBody
@@ -30,28 +33,35 @@ internal object Byparr {
     val address: String? get() = ByparrAddressStorage.load()?.let(::normalizeByparrAddress)
     fun setAddress(input: String): Boolean {
         val normalized = if (input.isBlank()) null else normalizeByparrAddress(input) ?: return false
-        ByparrAddressStorage.save(normalized)
-        return true
+        return runCatching { ByparrAddressStorage.save(normalized) }.isSuccess
     }
 
     val client = ByparrClient({ address }) { url, payload ->
-        relayHttp.prepareRequest(url) {
-            method = if (payload == null) HttpMethod.Get else HttpMethod.Post
-            header("Accept", "application/json")
-            if (payload != null) {
-                header("Content-Type", "application/json")
-                setBody(payload)
+        try {
+            relayHttp.prepareRequest(url) {
+                method = if (payload == null) HttpMethod.Get else HttpMethod.Post
+                header("Accept", "application/json")
+                if (payload != null) {
+                    header("Content-Type", "application/json")
+                    setBody(payload)
+                }
+                timeout {
+                    connectTimeoutMillis = 10_000
+                    requestTimeoutMillis = 115_000
+                    socketTimeoutMillis = 115_000
+                }
+            }.execute { response ->
+                PublicMetadataResponse(
+                    response.status.value, url,
+                    readBoundedResponseBody(response.bodyAsChannel(), response.contentLength()),
+                )
             }
-            timeout {
-                connectTimeoutMillis = 10_000
-                requestTimeoutMillis = 115_000
-                socketTimeoutMillis = 115_000
-            }
-        }.execute { response ->
-            PublicMetadataResponse(
-                response.status.value, url,
-                readBoundedResponseBody(response.bodyAsChannel(), response.contentLength()),
-            )
+        } catch (_: HttpRequestTimeoutException) {
+            throw ByparrNetworkTimeout()
+        } catch (_: ConnectTimeoutException) {
+            throw ByparrNetworkTimeout()
+        } catch (_: SocketTimeoutException) {
+            throw ByparrNetworkTimeout()
         }
     }
 }

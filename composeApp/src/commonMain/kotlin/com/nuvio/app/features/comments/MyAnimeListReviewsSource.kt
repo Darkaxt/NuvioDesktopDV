@@ -194,6 +194,10 @@ internal object MyAnimeListReviewsSource {
             )
             PublicMetadataResponse(direct.status, direct.url, direct.body, direct.headers)
         }
+        return reviewPageBody(at, response)
+    }
+
+    internal fun reviewPageBody(at: MalPage, response: PublicMetadataResponse): String? {
         if (at.page > 1 && response.status in 300..399) return null
         if (response.status == 429) {
             val retryAfter = parseRetryAfterSeconds(response.headers)

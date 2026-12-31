@@ -26,18 +26,22 @@ internal class ByparrClient(
     private val address: () -> String?,
     private val http: ByparrHttp,
 ) {
-    suspend fun checkReady(): Boolean {
-        val base = address()?.let(::normalizeByparrAddress) ?: return false
+    suspend fun checkReady(): ByparrReadiness {
+        val base = address()?.let(::normalizeByparrAddress) ?: return ByparrReadiness.NOT_CONFIGURED
         return try {
             withTimeoutOrNull(15_000) {
                 val result = http.request("$base/ready", null)
-                val answer = Json.parseToJsonElement(result.body) as? JsonObject
-                result.status in 200..299 && answer?.string("status") == "ok" && answer["browser"] is JsonObject
-            } ?: false
+                if (result.status !in 200..299) return@withTimeoutOrNull ByparrReadiness.WRONG_SERVICE
+                val answer = runCatching { Json.parseToJsonElement(result.body) as? JsonObject }.getOrNull()
+                if (answer?.string("status") == "ok" && answer["browser"] is JsonObject) ByparrReadiness.READY
+                else ByparrReadiness.WRONG_SERVICE
+            } ?: ByparrReadiness.TIMED_OUT
         } catch (e: CancellationException) {
             throw e
+        } catch (_: ByparrNetworkTimeout) {
+            ByparrReadiness.TIMED_OUT
         } catch (_: Exception) {
-            false
+            ByparrReadiness.UNREACHABLE
         }
     }
 
@@ -76,6 +80,8 @@ internal class ByparrClient(
             } ?: throw ByparrFailure("Byparr timed out")
         } catch (e: CancellationException) {
             throw e
+        } catch (_: ByparrNetworkTimeout) {
+            throw ByparrFailure("Byparr timed out")
         } catch (e: ByparrFailure) {
             throw e
         } catch (_: Exception) {
@@ -84,6 +90,11 @@ internal class ByparrClient(
         }
     }
 }
+
+/** Only application-defined categories; no private endpoint or remote diagnostic text. */
+internal enum class ByparrReadiness { READY, NOT_CONFIGURED, TIMED_OUT, UNREACHABLE, WRONG_SERVICE }
+
+internal class ByparrNetworkTimeout : IllegalStateException("Byparr timed out")
 
 internal class ByparrFailure(message: String) : IllegalStateException(message)
 
@@ -106,7 +117,7 @@ internal fun decodeByparrResponse(requestUrl: String, text: String): PublicMetad
     val status = (solution?.get("status") as? JsonPrimitive)?.intOrNull
     val body = solution?.string("response")
     val finalUrl = solution?.string("url")
-    if (answer.string("status") != "ok" || status == null || status !in 200..299 || body == null ||
+    if (answer.string("status") != "ok" || status == null || (status !in 200..299 && status != 429) ||
         finalUrl == null || !isPublicMetadataUrl(finalUrl)) {
         throw ByparrFailure("Byparr did not return an available public page")
     }
@@ -125,6 +136,14 @@ internal fun decodeByparrResponse(requestUrl: String, text: String): PublicMetad
     if (headers?.entries?.any { (key, value) -> key.equals("cf-mitigated", true) && (value as? JsonPrimitive)?.contentOrNull.equals("challenge", true) } == true) {
         throw ByparrFailure("Public metadata page unavailable")
     }
+    // Only the provider's validated rate-limit timing is passed back; relay HTTP failures are separate.
+    if (status == 429) {
+        val retry = headers?.entries?.firstOrNull { it.key.equals("retry-after", true) }
+            ?.value?.let { (it as? JsonPrimitive)?.contentOrNull?.trim()?.toLongOrNull() }
+            ?.takeIf { it > 0 }
+        return PublicMetadataResponse(status, finalUrl, "", retry?.let { mapOf("Retry-After" to it.toString()) }.orEmpty())
+    }
+    if (body.isNullOrBlank()) throw ByparrFailure("Byparr returned an empty document")
     val type = solution.string("contentType") ?: headers?.entries?.firstOrNull { it.key.equals("content-type", true) }
         ?.value?.let { (it as? JsonPrimitive)?.contentOrNull } ?: "text/html"
     if (!type.substringBefore(';').trim().equals("text/html", true) && !type.substringBefore(';').trim().equals("application/xhtml+xml", true)) {

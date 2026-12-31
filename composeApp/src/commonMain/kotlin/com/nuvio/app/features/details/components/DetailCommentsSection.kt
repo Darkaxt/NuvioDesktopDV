@@ -83,7 +83,7 @@ fun DetailCommentsSection(
         }
 
         when {
-            isLoading -> {
+            isLoading && comments.isEmpty() -> {
                 val loadingListState = rememberLazyListState()
                 LazyRow(
                     state = loadingListState,
@@ -100,7 +100,7 @@ fun DetailCommentsSection(
                 }
             }
 
-            !error.isNullOrBlank() -> {
+            !error.isNullOrBlank() && comments.isEmpty() -> {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         text = error,
@@ -146,7 +146,7 @@ fun DetailCommentsSection(
                             onClick = { onCommentClick(review) },
                         )
                     }
-                    if (isLoadingMore) {
+                    if (isLoading || isLoadingMore) {
                         item(key = "loading_more_comments") {
                             LoadingCommentCard()
                         }
