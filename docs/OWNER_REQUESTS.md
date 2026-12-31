@@ -45,3 +45,6 @@ not only against the request that started it. Collected on 29 December 2026 from
 - 31 December 2026, asked whether to fix less and drop planned work: "We will keep it the way it is now". Of the ways to lower the
   maintenance he chose one: "When an update touches a file we changed, take their version wherever it already solves the problem."
   And: "going to a worse version makes little sense to me".
+
+**One scale for scores**
+- 31 December 2026: "could we normalize the scores? That 3.0 is likely over 5.0, we also have over 10.0 and over 100"
