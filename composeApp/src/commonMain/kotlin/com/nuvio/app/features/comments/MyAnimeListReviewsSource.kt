@@ -1,6 +1,8 @@
 package com.nuvio.app.features.comments
 
 import co.touchlab.kermit.Logger
+import com.nuvio.app.core.network.Byparr
+import com.nuvio.app.core.network.PublicMetadataResponse
 import com.nuvio.app.features.addons.httpRequestRaw
 import com.nuvio.app.features.trakt.CommentSource
 import com.nuvio.app.features.trakt.TraktCommentReview
@@ -176,18 +178,22 @@ internal object MyAnimeListReviewsSource {
 
     private suspend fun defaultFetchPage(at: MalPage): String? {
         val firstPage = "https://myanimelist.net/anime/${at.malId}/x/reviews"
-        val response = httpRequestRaw(
-            method = "GET",
-            url = if (at.page == 1) firstPage else "$firstPage?p=${at.page}",
-            headers = mapOf(
-                "Accept" to "text/html,application/xhtml+xml",
-                "User-Agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-            ),
-            body = "",
-            // Past its last page MyAnimeList sends to the first one, whose reviews are shown already.
-            followRedirects = at.page == 1,
-            maxResponseBodyBytes = REVIEWS_MAX_RESPONSE_BYTES,
-        )
+        val url = if (at.page == 1) firstPage else "$firstPage?p=${at.page}"
+        val response = Byparr.client.get(url, followRedirects = at.page == 1) {
+            val direct = httpRequestRaw(
+                method = "GET",
+                url = url,
+                headers = mapOf(
+                    "Accept" to "text/html,application/xhtml+xml",
+                    "User-Agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+                ),
+                body = "",
+                // Past its last page MyAnimeList sends to the first one, whose reviews are shown already.
+                followRedirects = at.page == 1,
+                maxResponseBodyBytes = REVIEWS_MAX_RESPONSE_BYTES,
+            )
+            PublicMetadataResponse(direct.status, direct.url, direct.body, direct.headers)
+        }
         if (at.page > 1 && response.status in 300..399) return null
         if (response.status == 429) {
             val retryAfter = parseRetryAfterSeconds(response.headers)
