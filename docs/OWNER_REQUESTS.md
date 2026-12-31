@@ -48,3 +48,8 @@ not only against the request that started it. Collected on 29 December 2026 from
 
 **One scale for scores**
 - 31 December 2026: "could we normalize the scores? That 3.0 is likely over 5.0, we also have over 10.0 and over 100"
+
+**More comments, not only for anime**
+- 29 December 2026: "Another thing I am missing is more "comments", most animes have no critics at all."
+- 31 December 2026, about a film with one comment: "Where are the comments coming from? even [the reviews page of IMDb] shows more
+  anoymous comments", and the audience reviews of Rotten Tomatoes
